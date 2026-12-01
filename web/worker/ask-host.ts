@@ -17,7 +17,7 @@
 //
 // Pure apart from the fetch it is handed, with no Workers types, so worker/ and scripts/ both import it.
 import { backendConfig, backendGate, configRecord, type BackendConfig, type GateClosed, type GateOptions } from './ask-gate.ts';
-import { ChatRefused, ChatUnavailable, chatStream, wireMessages, type ChatMessage, type Fetcher } from './ask-chat.ts';
+import { ChatRefused, ChatUnavailable, chatStream, retryAfterSeconds, wireMessages, type ChatMessage, type Fetcher } from './ask-chat.ts';
 
 /** The word the host's errors and logs start with (`host_http_503`): never its URL or name. */
 export const HOST_LABEL = 'host';
@@ -179,7 +179,7 @@ export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: 
       } catch {
         throw new ChatUnavailable(`${HOST_LABEL}_fetch_failed`);
       }
-      if (response.status === 429) throw new ChatRefused(response.headers.get('retry-after'));
+      if (response.status === 429) throw new ChatRefused(HOST_LABEL, retryAfterSeconds(response.headers.get('retry-after')));
       if (!response.ok) throw new ChatUnavailable(`${HOST_LABEL}_http_${response.status}`);
       return await response.json();
     },
