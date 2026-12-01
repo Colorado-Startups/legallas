@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// Which redirect URIs may receive an authorization code (the owner, D5: Harvey, Microsoft and Claude; Gemini Enterprise's
-// callback, allowed from 2026-10-20, was removed on 2026-10-31). Checked twice: when a client registers
+// Which redirect URIs may receive an authorization code (Claude, Harvey, Microsoft, and Gemini once configured or
+// allowed by the room owner; Meta AI, Cursor, OpenAI, and xAI remain refused). Checked twice: when a client registers
 // (clientRegistrationCallback) and on every /authorize request, so static and Client ID Metadata Document clients,
 // which never pass through registration, are held to the same list.
 //
 // A refused registration's URI is kept for the owner (REFUSED_REDIRECT_PREFIX, 14 days, at most 20), who can
-// allow it on /admin/clients (ALLOWED_REDIRECT_PREFIX). mcp/index.ts merges the allowed ones into
-// MCP_REDIRECT_ALLOW through loadAllowedRedirects, so an allowed URI needs no redeploy.
+// allow it on /admin/clients (ALLOWED_REDIRECT_PREFIX). mcp/index.ts merges the allowed ones and the owner's
+// loopback OAuth toggle (LOOPBACK_KV_KEY) into MCP_REDIRECT_ALLOW through loadAllowedRedirects, so changes take effect
+// without a redeploy.
+import { STORED_NAME } from '../worker/stored-name.ts';
 import { notifyRefusedRedirect } from './alert.ts';
 import { ALLOWED_REDIRECT_PREFIX, DEFAULT_REDIRECT_ALLOW, REFUSED_REDIRECT_PREFIX, type McpEnv } from './contract.ts';
 
@@ -97,11 +99,16 @@ export function isReservedTestHost(host: string): boolean {
 }
 
 /**
- * Hosts of AI apps the room never connects (the owner, 2026-10-31: the only closed models are Claude, Copilot and Harvey):
- * OpenAI's ChatGPT, Google's Gemini and xAI's Grok (on x.ai, grok.com and x.com), each with every subdomain. Refused ahead of every list, so neither
- * MCP_REDIRECT_ALLOW nor the owner's Allow on /admin/clients can let one in. Open-weight models connect through other apps.
+ * Hosts of AI apps the room never connects (OpenAI ChatGPT, xAI Grok, Meta AI, and Cursor), each with every
+ * subdomain. Refused ahead of every list, so neither MCP_REDIRECT_ALLOW nor the owner's Allow on /admin/clients can
+ * let one in. Google / Gemini connectors and open-weight local apps stay permitted when allowlisted.
  */
-export const UNSUPPORTED_AI_HOSTS: readonly string[] = ['openai.com', 'chatgpt.com', 'chat.com', 'google.com', 'gemini.google', 'x.ai', 'grok.com', 'x.com', 'twitter.com'];
+export const UNSUPPORTED_AI_HOSTS: readonly string[] = [
+  'openai.com', 'chatgpt.com', 'chat.com',
+  'x.ai', 'grok.com', 'x.com', 'twitter.com',
+  'meta.ai', 'meta.com', 'facebook.com', 'instagram.com',
+  'cursor.com', 'cursor.sh',
+];
 
 /** True for a host on UNSUPPORTED_AI_HOSTS or under one. A trailing dot counts the same. */
 export function isUnsupportedAiHost(host: string): boolean {
@@ -176,13 +183,37 @@ export async function allowedRedirects(env: RedirectKv): Promise<StoredRedirect[
   return (await listStored(env, ALLOWED_REDIRECT_PREFIX)).rows;
 }
 
+/** KV toggle key set to "1" when the room owner enables loopback OAuth redirects (http://localhost, http://127.0.0.1). */
+export const LOOPBACK_KV_KEY = `${STORED_NAME}-admin:loopback`;
+export const LOOPBACK_REDIRECT_ENTRIES = 'http://localhost,http://127.0.0.1';
+
+/** True when the room owner enabled loopback OAuth redirects on /admin/clients; fails closed (false) on KV error. */
+export async function loopbackAllowed(env: RedirectKv): Promise<boolean> {
+  try {
+    return (await env.OAUTH_KV.get(LOOPBACK_KV_KEY)) === '1';
+  } catch (error) {
+    console.error('mcp_loopback_read_failed', error instanceof Error ? error.name : 'unknown');
+    return false;
+  }
+}
+
+/** Saves the room owner's loopback OAuth toggle in OAUTH_KV and returns the resulting enabled state. */
+export async function setLoopbackAllowed(env: RedirectKv, enabled: boolean): Promise<boolean> {
+  if (enabled) await env.OAUTH_KV.put(LOOPBACK_KV_KEY, '1');
+  else await env.OAUTH_KV.delete(LOOPBACK_KV_KEY);
+  console.warn('mcp_loopback_toggled', enabled ? 'on' : 'off');
+  return enabled;
+}
+
 /**
- * The owner-allowed URIs as MCP_REDIRECT_ALLOW entries, comma-joined, each marked exact. Never throws: a KV
- * failure logs a code and returns "" (fewer URIs allowed, never more).
+ * The owner-allowed URIs (and loopback entries when enabled by the owner) as MCP_REDIRECT_ALLOW entries, comma-joined.
+ * Never throws: a KV failure logs a code and returns "" (fewer URIs allowed, never more).
  */
 export async function loadAllowedRedirects(env: RedirectKv): Promise<string> {
   try {
-    return (await allowedRedirects(env)).map((row) => `${EXACT_MARK}${row.uri}`).join(',');
+    const entries = (await allowedRedirects(env)).map((row) => `${EXACT_MARK}${row.uri}`);
+    if ((await env.OAUTH_KV.get(LOOPBACK_KV_KEY)) === '1') entries.push('http://localhost', 'http://127.0.0.1');
+    return entries.join(',');
   } catch (error) {
     console.error('mcp_allowed_redirects_failed', error instanceof Error ? error.name : 'unknown');
     return '';

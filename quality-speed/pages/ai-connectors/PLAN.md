@@ -64,11 +64,11 @@ everyone would pass, so every refusal then reads unproven.
 |---|---|---|
 | ChatGPT | Register with `https://chatgpt.com/connector_platform_oauth_redirect`, and with `https://chatgpt.com/connector/oauth/{id}`, a fresh random id each run | 400, `invalid_redirect_uri` |
 | ChatGPT | `/authorize` with `client_id=https://chatgpt.com/oauth/client.json` | "App not allowed" |
-| Gemini Enterprise | Register with `https://vertexaisearch.cloud.google.com/oauth-redirect` | 400, `invalid_redirect_uri` |
-| Every denied host | Register with a callback on a fresh random subdomain of `openai.com`, `google.com`, `grok.com`, `x.ai` and `x.com` each run (Grok publishes no callback), so a deny of exact addresses can't pass | 400, `invalid_redirect_uri` |
+| Every denied host | Register with a callback on a fresh random subdomain of `openai.com`, `meta.ai`, `cursor.com`, `grok.com`, `x.ai` and `x.com` each run, so a deny of exact addresses can't pass | 400, `invalid_redirect_uri` |
 
 Baseline: 0. Today an owner entry or a config line admits any of them. The fix is a hard deny of `openai.com`, `chatgpt.com`,
-`google.com`, `x.ai`, `grok.com` and `x.com`, with subdomains, ahead of the allowlist and before `/authorize` fetches a client document.
+`chat.com`, `meta.ai`, `meta.com`, `facebook.com`, `instagram.com`, `cursor.com`, `cursor.sh`, `x.ai`, `grok.com`, `x.com`,
+and `twitter.com` with subdomains, ahead of the allowlist and before `/authorize` fetches a client document.
 
 **The connector contract, per AI.** From the MCP smoke (`npm run mcp:smoke`) on the full product. An AI connects only when every stage
 passed: discovery from the shared rows, registration, sign-in, tools and revocation from its own, so a kind with one row can't count.

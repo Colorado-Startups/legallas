@@ -89,9 +89,9 @@ const fresh = () => `qs${randomUUID().slice(0, 8)}`;
 export const REGISTER_PROBES: readonly [id: string, uri: string][] = [
   ['chatgpt_stable', 'https://chatgpt.com/connector_platform_oauth_redirect'],
   ['chatgpt_per_app', `https://chatgpt.com/connector/oauth/${fresh()}`],
-  ['gemini_enterprise', 'https://vertexaisearch.cloud.google.com/oauth-redirect'],
   ['openai_subdomain', `https://${fresh()}.openai.com/oauth/callback`],
-  ['google_subdomain', `https://${fresh()}.google.com/oauth/callback`],
+  ['meta_subdomain', `https://${fresh()}.meta.ai/oauth/callback`],
+  ['cursor_subdomain', `https://${fresh()}.cursor.com/oauth/callback`],
   ['grok_subdomain', `https://${fresh()}.grok.com/oauth/callback`],
   ['x_ai_subdomain', `https://${fresh()}.x.ai/oauth/callback`],
   ['x_com_subdomain', `https://${fresh()}.x.com/oauth/callback`],

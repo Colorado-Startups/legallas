@@ -357,3 +357,22 @@ test('with "zero retention only", a waiting Claude or Microsoft callback has no 
   assert.equal([...oauth.kv.store.keys()].some((key) => key.startsWith(ALLOWED_REDIRECT_PREFIX)), false);
   assert.equal(allows(await pageHtml(fakeEnv(oauth))), 2, 'with no policy, Allow for both');
 });
+
+test('the owner can toggle loopback OAuth on and off, and non-owners or invalid inputs are refused', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const oauth = fakeOAuth();
+  const env = fakeEnv(oauth);
+  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, false);
+
+  const enable = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '1' }), env, deps);
+  assert.equal(enable.status, 303);
+  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, true);
+
+  assert.equal((await handleAdminClients(await post(COUNSEL, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '0' }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '2' }), env, deps)).status, 400);
+  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, true);
+
+  const disable = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '0' }), env, deps);
+  assert.equal(disable.status, 303);
+  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, false);
+});

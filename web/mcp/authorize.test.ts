@@ -161,6 +161,14 @@ test("an unsupported AI's metadata document is refused before the library fetche
   await Promise.all(pending);
   assert.deepEqual(await refusedRedirects(env), []);
   assert.deepEqual(warn.mock.calls.map((call) => call.arguments)[0], ['mcp_redirect_refused', 'chatgpt.com']);
+
+  // Meta AI and Cursor are refused pre-fetch too; Google / Gemini callbacks are not on UNSUPPORTED_AI_HOSTS.
+  for (const blocked of ['https://cursor.sh/oauth/client.json', 'https://meta.ai/oauth/client.json']) {
+    const blockedUrl = authorizeUrl({ client_id: blocked, redirect_uri: 'https://cursor.sh/cb' });
+    const blockedRes = await handleAuthorize(await signedRequest(blockedUrl, COUNSEL), listed, withCapture);
+    assert.equal(blockedRes.status, 400);
+    assert.deepEqual(oauth.names(), [], `library read nothing for ${blocked}`);
+  }
 });
 
 test("a metadata-document client's unlisted callback reaches the owner's list from the consent page, and works once allowed", async (t) => {

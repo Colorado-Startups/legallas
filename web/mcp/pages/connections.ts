@@ -31,6 +31,36 @@ function connectionsTable(view: ConnectionsView): string {
     `\n<p>${DISCONNECT_CHECK}</p>`;
 }
 
+function createdTokenPanel(created: NonNullable<ConnectionsView['createdToken']>): string {
+  return `<div class="secret" role="status"><p><strong>Personal MCP token for ${escapeHtml(created.clientName)} (${escapeHtml(created.label)}):</strong></p>` +
+    `<p><code class="u-mono">${escapeHtml(created.token)}</code></p>` +
+    '<p>Copy this bearer token now. It is not shown again.</p></div>';
+}
+
+function personalTokensSection(view: ConnectionsView): string {
+  const created = view.createdToken ? createdTokenPanel(view.createdToken) : '';
+  const items = (view.tokens ?? [])
+    .map((t) => {
+      const ownerNote = view.isOwner ? ` (${escapeHtml(t.memberEmail)})` : '';
+      return `<li><span><strong>${escapeHtml(t.clientName)}</strong>: ${escapeHtml(t.label)}${ownerNote} ` +
+        `<span class="u-mono">${escapeHtml(t.tokenPrefix)}...</span></span>` +
+        `<form method="post" action="/connections">${hidden(FORM_FIELD, view.formToken)}${hidden('action', 'revoke_token')}${hidden('token_id', t.id)}` +
+        `<button class="btn btn--small" type="submit">Disconnect<span class="u-vh"> ${escapeHtml(t.label)}</span></button></form></li>`;
+    })
+    .join('');
+  const listed = items ? `<ul class="facts">${items}</ul>` : '<p class="empty">No personal MCP tokens yet.</p>';
+  const proposeBox = view.offerPropose
+    ? '<div class="field"><label><input type="checkbox" name="can_propose" value="1"> Allow this token to propose drafts or record checks for review</label></div>'
+    : '';
+  const createForm = `<form method="post" action="/connections">${hidden(FORM_FIELD, view.formToken)}${hidden('action', 'create_token')}` +
+    '<div class="field"><label for="token-label">Token name</label><input class="input" id="token-label" name="label" required maxlength="80" placeholder="MacBook Pro" autocomplete="off"></div>' +
+    '<div class="field"><label for="token-client">AI app</label><input class="input" id="token-client" name="client_name" required maxlength="80" placeholder="Antigravity / OpenCode / Zed" autocomplete="off"></div>' +
+    `${proposeBox}<div class="actions"><button class="btn btn--primary" type="submit">Create personal token</button></div></form>`;
+  return `<section aria-labelledby="personal-tokens-title"><h2 id="personal-tokens-title">Personal MCP tokens</h2>` +
+    '<p class="prose">Use a personal bearer token (<span class="u-mono">lgl_...</span>) for CLI tools, IDEs, and open-weight AI clients instead of browser OAuth.</p>' +
+    `${created}${listed}${createForm}</section>`;
+}
+
 /** The member's connections (the owner sees every member's), each with a Disconnect button. */
 export function renderConnectionsPage(view: ConnectionsView): string {
   const title = view.isOwner ? 'AI connections' : 'Your AI connections';
@@ -40,5 +70,5 @@ export function renderConnectionsPage(view: ConnectionsView): string {
   const notice = view.notice ? `<p class="notice" role="status">${escapeHtml(view.notice)}</p>` : '';
   const list = view.rows.length > 0 ? connectionsTable(view) : `<p class="empty">No AI apps are connected. <a href="${CONNECT_PATH}">How to connect your AI</a>.</p>`;
   const nav = view.isOwner ? [{ href: '/admin/clients', label: 'Registered clients' }] : [];
-  return frame({ title, who: view.memberEmail, nav, body: `<h1>${title}</h1>\n<p class="lead">${lead}</p>\n${notice}\n${list}` });
+  return frame({ title, who: view.memberEmail, nav, body: `<h1>${title}</h1>\n<p class="lead">${lead}</p>\n${notice}\n${list}\n${personalTokensSection(view)}` });
 }
