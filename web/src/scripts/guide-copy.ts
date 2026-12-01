@@ -176,10 +176,11 @@ export const GUIDE_COPY: Record<GuidePage, GuideCopy> = {
     ],
   },
   adventure: {
-    brief: ['Interactive formation workspace with a 3D stage, entity selector and deadline tracker linked to the room checklist.'],
+    brief: ['Six founder processes from entity setup to data room, fundraising, and conflict readiness, backed by your room checklist.'],
     orders: [
       { label: 'Formation next steps', question: ['Which formation documents and filings come first for a new startup?'] },
-      { label: 'Section 83(b) timing', question: ['How is the 30-day calendar window for a Section 83(b) election counted?'] },
+      { label: 'Diligence readiness', question: ['Which items are still missing from our data room and company checklist today?'] },
+      { label: 'Litigation hold check', question: ['Is a legal hold active and what immediate steps preserve records during a dispute?'] },
     ],
   },
 };
