@@ -4,7 +4,7 @@
 
 CREATE TABLE mcp_tokens (
   id           TEXT PRIMARY KEY CHECK (length(id) BETWEEN 8 AND 64 AND id NOT GLOB '*[^0-9A-Za-z_-]*'),
-  member_email TEXT NOT NULL REFERENCES members (email) CHECK (member_email = lower(member_email) AND length(member_email) BETWEEN 3 AND 254),
+  member_email TEXT NOT NULL REFERENCES members (email) ON DELETE CASCADE CHECK (member_email = lower(member_email) AND length(member_email) BETWEEN 3 AND 254),
   label        TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 80),
   client_name  TEXT NOT NULL CHECK (length(client_name) BETWEEN 1 AND 80),
   token_hash   TEXT NOT NULL UNIQUE CHECK (length(token_hash) = 64 AND token_hash NOT GLOB '*[^0-9a-f]*'),

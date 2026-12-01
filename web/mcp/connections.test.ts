@@ -239,3 +239,30 @@ test('members can create and disconnect personal MCP bearer tokens on /connectio
   assert.doesNotMatch(await delRes.text(), new RegExp(idMatch[1]));
   assert.equal(audits.at(-1)?.action, 'ai_disconnect');
 });
+
+test('personal token creation fails closed with 503 and mints no token when ai_connect audit fails', async (t: TestContext) => {
+  const logged: unknown[][] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => void logged.push(args));
+  const { env, sqlite } = setup();
+  const failingAudit = (async () => {
+    throw new Error('audit write failed');
+  }) as unknown as typeof aiAudit;
+  const body = new FormData();
+  body.set(FORM_FIELD, TOKEN);
+  body.set('action', 'create_token');
+  body.set('label', 'OpenCode');
+  body.set('client_name', 'OpenCode');
+  const res = await handleConnections(
+    new Request(`${ORIGIN}/connections`, {
+      method: 'POST',
+      headers: { cookie: `${FORM_COOKIE}=${TOKEN}`, origin: ORIGIN },
+      body,
+    }),
+    env,
+    ADA,
+    failingAudit,
+  );
+  assert.equal(res.status, 503);
+  assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM mcp_tokens').get() as { n: number }).n, 0);
+  assert.deepEqual(logged, [[JSON.stringify({ event: 'connections.audit_failed', code: 'Error' })]]);
+});

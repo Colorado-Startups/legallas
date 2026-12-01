@@ -25,7 +25,7 @@
 ```mermaid
 flowchart LR
   G["Guide<br/>steps"] --> C["Connect<br/>contract per AI"]
-  U["ChatGPT, Gemini, Grok"] -. refused .-> C
+  U["ChatGPT, Meta AI, Cursor, Grok"] -. refused .-> C
 ```
 
 ## Metrics
@@ -104,7 +104,7 @@ and "What the room's owner does once" (#158).
 | `unsupported_ai_refused`, `supported_ais_connecting`, `tool_list_tokens` | `metricTile` row |
 | `setup_steps_worst_ai` | `metricBullet`, under Speed |
 | Drill-down | `dotMatrix` per AI by stage and per probe, unproven cells red; `dataTable` of steps by AI |
-| Infographic | Guide to Connect, each full, part or empty; ChatGPT, Gemini and Grok at the gate, a red line while it lets them in |
+| Infographic | Guide to Connect, each full, part or empty; ChatGPT, Meta AI, Cursor and Grok at the gate, a red line while it lets them in |
 | Road to 100 | `roadTo100` from Fixes, scored with `core/score.ts` |
 | Every metric | `dataTable` with each run's link |
 

@@ -119,3 +119,13 @@ test('personal tokens minted before litigation conversion stop when converted, w
   assert.equal(stoppedByConversion(authBefore.props, at), true);
   assert.equal(stoppedByConversion(authAfter.props, at), false);
 });
+
+test('removing a member cascades cleanly to mcp_tokens when SQLite foreign_keys enforcement is enabled', async () => {
+  const { db, sqlite } = setup();
+  sqlite.exec('PRAGMA foreign_keys = ON');
+  const minted = await mintMcpToken(db, { memberEmail: COUNSEL, label: 'Zed', clientName: 'Zed' }, T0);
+  sqlite.prepare('DELETE FROM members WHERE email = ?').run(COUNSEL);
+  const count = sqlite.prepare('SELECT COUNT(*) AS n FROM mcp_tokens WHERE id = ?').get(minted.record.id) as { n: number };
+  assert.equal(count.n, 0);
+  assert.equal(await authenticateMcpToken(db, minted.token, T0), null);
+});

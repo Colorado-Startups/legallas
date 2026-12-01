@@ -120,16 +120,21 @@ async function createPersonalToken(request: Request, env: McpEnv, member: Member
     return message(400, 'Bad request', 'Enter both a token label and app name (1 to 80 characters).');
   }
   const canPropose = form.get('can_propose') === '1' && mayPropose(env, member);
-  const minted = await mintMcpToken(env.DB, { memberEmail: member.email, label, clientName, canPropose });
-  let notice = `Created personal token for ${minted.record.clientName}.`;
   try {
-    await audit(env, { email: member.email, action: 'ai_connect', documentId: null, via: minted.record.clientName, request });
+    await audit(env, { email: member.email, action: 'ai_connect', documentId: null, via: clientName, request });
   } catch (error) {
     console.error(JSON.stringify({ event: 'connections.audit_failed', code: errorCode(error) }));
-    notice = `Created personal token for ${minted.record.clientName}, but the activity log could not record it.`;
+    return message(503, 'Not connected', 'The activity log could not record this token. Nothing was created; try again.');
+  }
+  let minted;
+  try {
+    minted = await mintMcpToken(env.DB, { memberEmail: member.email, label, clientName, canPropose });
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'connections.create_failed', code: errorCode(error) }));
+    return message(503, 'Not connected', 'The personal token could not be saved. Try again.');
   }
   return renderPage(request, env, member, {
-    notice,
+    notice: `Created personal token for ${minted.record.clientName}.`,
     createdToken: { token: minted.token, label: minted.record.label, clientName: minted.record.clientName },
   });
 }
