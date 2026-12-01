@@ -208,3 +208,55 @@ test('a member who leaves mid-answer stops the answer quietly and keeps the char
   assert.equal(find('data-verdict').length, 0);
   assert.equal(questions(), RESEARCH_QUESTION_COST);
 });
+
+test('ASK_HOST handles both Research tool steps and final answer when enabled (even with empty eval_runs and short neurons)', async () => {
+  const { env, questions } = setup({ neuronsLeft: 0 });
+  (env as Record<string, unknown>).ASK_HOST = { enabled: true, zdr_confirmed: true, eval_runs: [], url: 'https://openrouter.ai/api/v1', model: 'z-ai/glm-5.3' };
+  (env as Record<string, unknown>).LEGALLAS_ASK_HOST_API_KEY = 'or-key';
+  const bodies: Record<string, unknown>[] = [];
+  const fetcher = (async (_url: string, init?: RequestInit) => {
+    const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    bodies.push(parsed);
+    if (!parsed.stream) {
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'DONE' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });
+    }
+    return new Response(
+      'data: {"choices":[{"delta":{"content":"- READ: Doe called Roe on April 1 [doc:D1 p:1]."}}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const chunks: ResearchChunk[] = [];
+  const outcome = await runResearchTurn(
+    { write: (chunk) => chunks.push(chunk) },
+    { env, email: MEMBER, client: { ip: null, userAgent: null }, local: false, question: QUESTION, history: [], fetcher },
+  );
+  assert.equal(outcome.ok, true);
+  assert.equal(bodies.length, 2, 'host called for tool step and streamed final answer');
+  assert.deepEqual(bodies[0]?.provider, { zdr: true, data_collection: 'deny' });
+  assert.equal(questions(), RESEARCH_QUESTION_COST);
+});
+
+test('ASK_GROQ answers the Research final turn when Workers AI neurons are short', async () => {
+  const { env, questions } = setup({ neuronsLeft: 1_000 });
+  (env as Record<string, unknown>).ASK_GROQ = { enabled: true, zdr_confirmed: true, eval_runs: [] };
+  (env as Record<string, unknown>).LEGALLAS_ASK_GROQ_API_KEY = 'groq-key';
+  const urls: string[] = [];
+  const fetcher = (async (url: string) => {
+    urls.push(String(url));
+    return new Response(
+      'data: {"choices":[{"delta":{"content":"- READ: Groq answered from seed evidence [doc:D1 p:1]."}}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+  }) as unknown as typeof fetch;
+
+  const chunks: ResearchChunk[] = [];
+  const outcome = await runResearchTurn(
+    { write: (chunk) => chunks.push(chunk) },
+    { env, email: MEMBER, client: { ip: null, userAgent: null }, local: false, question: QUESTION, history: [], fetcher },
+  );
+  assert.equal(outcome.ok, true);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0]!, /api\.groq\.com/);
+  assert.equal(questions(), RESEARCH_QUESTION_COST);
+});

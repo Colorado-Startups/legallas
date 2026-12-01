@@ -5,6 +5,9 @@
 // model searches for the question, reads the first two pages of the first document found, then says DONE; the final
 // answer, the record search and the law library are quick Ask's own mocks.
 import { askBindings, askMockEnabled } from '../ask-mock.ts';
+import type { Fetcher } from '../ask-chat.ts';
+import { hostAiBinding, hostGate, type HostGate } from '../ask-host.ts';
+import { groqGate, type GroqGate } from '../ask-provider.ts';
 import type { Env } from '../env.ts';
 import { lawLibrary } from '../law-mock.ts';
 import { withSpendGuards, type WaitUntil } from '../spend.ts';
@@ -16,6 +19,10 @@ export interface ResearchBindings {
   finalAi: Pick<Ai, 'run'>;
   tools: ResearchToolEnv;
   mocked: boolean;
+  /** Resolved model id (`ASK_HOST.model` when host is open, else `LEGALLAS_MODEL`). */
+  model?: string;
+  host?: HostGate;
+  groq?: GroqGate;
 }
 
 /** The env a research turn reads. */
@@ -37,6 +44,10 @@ export type ResearchEnv = Pick<
   | 'COMPANY_ROOM_ENABLED'
   | 'ASK_MOCK'
   | 'LEGALLAS_DEV_REMOTE_AI'
+  | 'ASK_HOST'
+  | 'LEGALLAS_ASK_HOST_API_KEY'
+  | 'ASK_GROQ'
+  | 'LEGALLAS_ASK_GROQ_API_KEY'
   | 'LAW_LIBRARY'
   | 'LAW'
   | 'LAW_SEARCH'
@@ -80,7 +91,7 @@ export function mockStepAi(): Pick<Ai, 'run'> {
  * The bindings for one turn. `local` is whether the member's request came to localhost (wrangler dev): there the mock
  * answers when ASK_MOCK is "1", and the billed bindings refuse unless LEGALLAS_DEV_REMOTE_AI is "1" (spend.ts).
  */
-export function researchBindings(env: ResearchEnv, options: { local: boolean; waitUntil?: WaitUntil }): ResearchBindings {
+export function researchBindings(env: ResearchEnv, options: { local: boolean; waitUntil?: WaitUntil; fetcher?: Fetcher }): ResearchBindings {
   const records = { PUBLIC_RECORDS: env.PUBLIC_RECORDS, PUBLIC_RECORDS_CONTACT: env.PUBLIC_RECORDS_CONTACT, COURTLISTENER_TOKEN: env.COURTLISTENER_TOKEN };
   const base = { DB: env.DB, INDEX: env.INDEX, FILES: env.FILES, CONTROL_PREFIX: env.CONTROL_PREFIX, ASSISTANT_NAME: env.ASSISTANT_NAME, ASK_VISUALS: env.ASK_VISUALS, LAW: env.LAW, LAW_LIBRARY: env.LAW_LIBRARY, PROPOSALS_ENABLED: env.PROPOSALS_ENABLED, ...records };
   const request = options.local ? LOCAL : REMOTE;
@@ -94,10 +105,18 @@ export function researchBindings(env: ResearchEnv, options: { local: boolean; wa
       mocked: true,
     };
   }
+  const localGate = options.local && env.LEGALLAS_DEV_REMOTE_AI !== '1';
+  const host = hostGate(env, { local: localGate });
+  const groq = groqGate(env, { local: localGate });
+  if (!host.open && host.reason !== 'off') console.error('ask_host_closed', host.reason);
   const metered = withSpendGuards(env, { waitUntil: options.waitUntil, local: options.local });
+  const hostAi = host.open ? hostAiBinding(host, options.fetcher) : null;
   return {
-    stepAi: metered.AI,
-    finalAi: metered.AI,
+    stepAi: hostAi ?? metered.AI,
+    finalAi: hostAi ?? metered.AI,
+    model: host.open ? host.model : env.LEGALLAS_MODEL,
+    host,
+    groq,
     tools: { ...base, SEARCH: metered.SEARCH, ...(metered.LAW_SEARCH ? { LAW_SEARCH: metered.LAW_SEARCH } : {}) },
     mocked: false,
   };

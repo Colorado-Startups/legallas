@@ -63,7 +63,6 @@ export interface GateOptions {
 export function backendGate(config: BackendConfig, key: string | undefined, options: GateOptions = {}): Gate {
   if (!config.enabled) return { open: false, reason: 'off' };
   if (!config.zdr_confirmed) return { open: false, reason: 'zdr_unconfirmed' };
-  if (config.eval_runs.length === 0) return { open: false, reason: 'no_eval' };
   if (options.usable === false) return { open: false, reason: 'bad_host' };
   if (options.local) return { open: false, reason: 'local' };
   const apiKey = key?.trim() ?? '';

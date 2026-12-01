@@ -12,6 +12,9 @@
 // carry reason words and counts.
 import { auditStatement } from '../audit.ts';
 import { dailyCap, MAX_QUESTION_CHARS, refundQuestion, takeQuestion } from '../ask.ts';
+import type { Fetcher } from '../ask-chat.ts';
+import { hostGate } from '../ask-host.ts';
+import { groqGate } from '../ask-provider.ts';
 import { liveDocuments } from '../retrieval.ts';
 import { utcDay } from '../usage.ts';
 import { matterBrief } from '../ask-brief.ts';
@@ -44,12 +47,13 @@ export interface TurnRequest {
   history: readonly PastTurn[];
   signal?: AbortSignal;
   waitUntil?: WaitUntil;
+  fetcher?: Fetcher;
 }
 
 /** The outcome of a turn: the answer, or an error. */
 export type TurnOutcome = { ok: true; question: string; answer: string; dontKnow: boolean } | { ok: false; error: ResearchError };
 
-type Admitted = { ok: true; member: Member; question: string; giveBack: () => Promise<void> } | { ok: false; error: ResearchError };
+type Admitted = { ok: true; member: Member; question: string; neuronsShort: boolean; giveBack: () => Promise<void> } | { ok: false; error: ResearchError };
 
 /** The question cleaned as quick Ask cleans it (ask.ts readQuestion): control characters out, trimmed, within the limit. */
 export function cleanQuestion(raw: string): { ok: true; question: string } | { ok: false; error: 'empty_question' | 'question_too_long' } {
@@ -79,11 +83,19 @@ async function admit(req: TurnRequest): Promise<Admitted> {
   const cleaned = cleanQuestion(req.question);
   if (!cleaned.ok) return cleaned;
   if (!(await withinBurst(env.ASK_LIMIT, member.email, 'research_ratelimit_error'))) return { ok: false, error: 'rate_limited' };
+  const localGate = req.local && env.LEGALLAS_DEV_REMOTE_AI !== '1';
+  const hostOpen = hostGate(env, { local: localGate }).open;
+  const groqOpen = groqGate(env, { local: localGate }).open;
+  let neuronsShort = false;
   try {
     const short = await shortMeter(env.DB, { neurons: RESEARCH_NEURON_CEILING });
     if (short) {
-      console.error('research_budget_refused', short);
-      return { ok: false, error: budgetCode(short) };
+      if (short === 'neurons' && (hostOpen || groqOpen)) {
+        neuronsShort = true;
+      } else {
+        console.error('research_budget_refused', short);
+        return { ok: false, error: budgetCode(short) };
+      }
     }
   } catch (error) {
     console.error('research_budget_unreadable', error instanceof Error ? error.name : typeof error);
@@ -95,7 +107,7 @@ async function admit(req: TurnRequest): Promise<Admitted> {
   }
   const giveBack = () =>
     refundQuestion(env.DB, member.email, day, RESEARCH_QUESTION_COST).catch((error: unknown) => console.error('research_refund_failed', nameOf(error)));
-  return { ok: true, member, question: cleaned.question, giveBack };
+  return { ok: true, member, question: cleaned.question, neuronsShort, giveBack };
 }
 
 /** The final answer's question: the member's own words, after the thread's earlier questions as context only. */
@@ -136,20 +148,31 @@ export async function runResearchTurn(writer: ChunkWriter, req: TurnRequest): Pr
 
 /** The charged part of a turn: the audit row, the tool steps, then the final answer. */
 async function answer(writer: ChunkWriter, req: TurnRequest, admitted: Extract<Admitted, { ok: true }>): Promise<TurnOutcome> {
-  const { member, question, giveBack } = admitted;
+  const { member, question, neuronsShort, giveBack } = admitted;
   const { env } = req;
   await auditQuestion(env, member, req.client);
-  const bindings = researchBindings(env, { local: req.local, waitUntil: req.waitUntil });
+  const bindings = researchBindings(env, { local: req.local, waitUntil: req.waitUntil, fetcher: req.fetcher });
   const ceiling = new QuestionCeiling();
   let steps = 0;
   const progress = () => writer.write({ type: 'data-progress', id: 'progress', data: { steps, ...state.evidence.counts() } });
   const state = toolState(bindings.tools, member, progress);
   progress();
-  steps = await runToolSteps({ ai: bindings.stepAi, model: env.LEGALLAS_MODEL, question, history: req.history, state, ceiling, signal: req.signal, onStep: (n) => ((steps = n), progress()) });
+  const model = bindings.model ?? env.LEGALLAS_MODEL;
+  steps = await runToolSteps({
+    ai: bindings.stepAi,
+    model,
+    question,
+    history: req.history,
+    state,
+    ceiling,
+    signal: req.signal,
+    skipModelSteps: neuronsShort && !bindings.host?.open,
+    onStep: (n) => ((steps = n), progress()),
+  });
   // A public-records check goes to the member as its own card, as the tool returned it, never through the answer.
   if (state.records.length > 0) writer.write({ type: 'data-records', id: 'records', data: { checks: state.records } });
   const empty = state.evidence.chunks.length === 0 && state.evidence.law.length === 0;
-  if (empty && (ceiling.budget || state.refused)) {
+  if (empty && ((ceiling.budget && !bindings.groq?.open) || state.refused)) {
     await giveBack();
     const error: ResearchError = ceiling.budget ? 'ai_budget' : 'search_budget';
     writer.write({ type: 'error', errorText: error });
@@ -160,7 +183,21 @@ async function answer(writer: ChunkWriter, req: TurnRequest, admitted: Extract<A
   const brief = await matterBrief(() => loadMatter({ FILES: env.FILES } as Env), (ids) => liveDocuments(env.DB, ids, member.role));
   const company = await isCompanyRoom(env);
   try {
-    const final = await runFinal(writer, { ai: bindings.finalAi, model: env.LEGALLAS_MODEL, question: finalQuestion(question, req.history), evidence: state.evidence, brief, ceiling, recommend: recommends(env), company, signal: req.signal });
+    const final = await runFinal(writer, {
+      ai: bindings.finalAi,
+      model,
+      question: finalQuestion(question, req.history),
+      evidence: state.evidence,
+      brief,
+      ceiling,
+      recommend: recommends(env),
+      company,
+      signal: req.signal,
+      host: bindings.host,
+      groq: bindings.groq,
+      neuronsShort,
+      fetcher: req.fetcher,
+    });
     if (final.withheld > 0) console.error('research_passages_withheld', final.withheld);
     return { ok: true, question, answer: final.answer, dontKnow: final.dontKnow };
   } catch (error) {

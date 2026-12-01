@@ -96,6 +96,8 @@ export interface StepsInput {
   seed?: SeedOptions;
   /** The models whose steps may carry images: tools/images.ts VISION_MODELS unless a test names others. */
   vision?: ReadonlySet<string>;
+  /** True when Workers AI neurons are short and a fallback host/Groq handles the final answer after seed search. */
+  skipModelSteps?: boolean;
 }
 
 /**
@@ -105,6 +107,7 @@ export interface StepsInput {
  */
 export async function runToolSteps(input: StepsInput): Promise<number> {
   const seed = await seedSearch(input.state, input.question, input.seed);
+  if (input.skipModelSteps) return 0;
   // The vision gate sends a visual's PNG only within its floor (tools/images.ts); the step binding holds the rest.
   const model = stepModel(visionGate(stepBinding(input.ai, input.ceiling), input.ceiling, input.vision), input.model);
   let steps = 0;

@@ -17,7 +17,7 @@
 //
 // Pure apart from the fetch it is handed, with no Workers types, so worker/ and scripts/ both import it.
 import { backendConfig, backendGate, configRecord, type BackendConfig, type GateClosed, type GateOptions } from './ask-gate.ts';
-import { chatStream, wireMessages, type ChatMessage, type Fetcher } from './ask-chat.ts';
+import { ChatRefused, ChatUnavailable, chatStream, wireMessages, type ChatMessage, type Fetcher } from './ask-chat.ts';
 
 /** The word the host's errors and logs start with (`host_http_503`): never its URL or name. */
 export const HOST_LABEL = 'host';
@@ -143,4 +143,45 @@ export function hostChat(
   options: { signal?: AbortSignal } = {},
 ): Promise<ReadableStream<Uint8Array>> {
   return chatStream(fetcher, { url: target.url, apiKey: target.apiKey, label: HOST_LABEL, timeoutMs: HOST_TIMEOUT_MS }, input, options);
+}
+
+/**
+ * Wraps an open ASK_HOST target as a Workers AI-compatible `Pick<Ai, 'run'>` binding for Research tool steps:
+ * streaming calls delegate to `hostChat`; non-streaming calls POST to the host's chat completions URL with ZDR
+ * rules intact and return parsed OpenAI choices JSON.
+ */
+export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: Fetcher = fetch): Pick<Ai, 'run'> {
+  return {
+    async run(_model: string, input: Record<string, unknown>, options?: { signal?: AbortSignal }) {
+      if (input.stream) {
+        const maxTokens = typeof input.max_tokens === 'number' ? input.max_tokens : undefined;
+        const messages = (Array.isArray(input.messages) ? input.messages : []) as readonly ChatMessage[];
+        return hostChat(fetcher, host, hostInput(host, messages, { maxTokens }), { signal: options?.signal });
+      }
+      const { model: _ignored, stream: _stream, ...rest } = input;
+      const body = {
+        ...host.body,
+        ...(isOpenRouter(host.url) ? { provider: openrouterZdr(host.body.provider) } : {}),
+        ...rest,
+        model: host.model,
+        stream: false,
+      };
+      const timeout = AbortSignal.timeout(HOST_TIMEOUT_MS);
+      const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+      let response: Response;
+      try {
+        response = await fetcher(host.url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${host.apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal,
+        });
+      } catch {
+        throw new ChatUnavailable(`${HOST_LABEL}_fetch_failed`);
+      }
+      if (response.status === 429) throw new ChatRefused(response.headers.get('retry-after'));
+      if (!response.ok) throw new ChatUnavailable(`${HOST_LABEL}_http_${response.status}`);
+      return await response.json();
+    },
+  } as unknown as Pick<Ai, 'run'>;
 }

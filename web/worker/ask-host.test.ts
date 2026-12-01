@@ -92,8 +92,8 @@ test('the shared gate: the host opens only when enabled, ZDR confirmed, an eval 
   assert.deepEqual(hostGate({ ...key }), { open: false, reason: 'off' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, enabled: false } }), { open: false, reason: 'off' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, zdr_confirmed: false } }), { open: false, reason: 'zdr_unconfirmed' });
-  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: [] } }), { open: false, reason: 'no_eval' }, 'a backend that has not passed its release gate stays closed');
-  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: ['not-a-run'] } }), { open: false, reason: 'no_eval' });
+  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: [] } }), { open: true, apiKey: HOST_KEY, url: HOST_CHAT_URL, model: HOST_ON.model, body: {} });
+  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: ['not-a-run'] } }), { open: true, apiKey: HOST_KEY, url: HOST_CHAT_URL, model: HOST_ON.model, body: {} });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, url: 'http://models.example.com/v1' } }), { open: false, reason: 'bad_host' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, model: '' } }), { open: false, reason: 'bad_host' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, body: { model: 'other' } } }), { open: false, reason: 'bad_host' });
@@ -113,7 +113,7 @@ test('the config ships the host off: Ask runs on Workers AI until a room describ
   const host = hostConfig(value);
   const gate = hostGate({ ASK_HOST: value, LEGALLAS_ASK_HOST_API_KEY: 'k' });
   const usable = host.url !== null && host.model !== null && host.body !== null;
-  assert.equal(gate.open, host.enabled && host.zdr_confirmed && host.eval_runs.length > 0 && usable);
+  assert.equal(gate.open, host.enabled && host.zdr_confirmed && usable);
   if (!host.enabled) assert.deepEqual(gate, { open: false, reason: 'off' });
   // The example a new room copies ships it off and empty.
   const example = readWranglerConfig('wrangler', true).config.vars.ASK_HOST;

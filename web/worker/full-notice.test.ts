@@ -28,9 +28,9 @@ test('the privilege block the notice links to is word for word A7\'s first-use b
   assert.ok(NOTICES.includes('## A7. Privilege and confidentiality'), 'the anchor A3 links to');
 });
 
-test('the version comes from the words: any change to the notice or the tick is a new version', () => {
-  assert.match(NOTICE_VERSION, /^A3-[0-9a-f]{8}$/);
-  assert.equal(noticeVersion(FULL_NOTICE, NOTICE_TICK), NOTICE_VERSION);
-  assert.notEqual(noticeVersion([...FULL_NOTICE.slice(0, -1), `${FULL_NOTICE.at(-1)} `], NOTICE_TICK), NOTICE_VERSION);
-  assert.notEqual(noticeVersion(FULL_NOTICE, NOTICE_TICK.replace('agree', 'consent')), NOTICE_VERSION);
+test('the explicit version stays stable across copy tweaks while the text helper still hashes changes', () => {
+  assert.equal(NOTICE_VERSION, 'A3-v1');
+  assert.match(noticeVersion(FULL_NOTICE, NOTICE_TICK), /^A3-[0-9a-f]{8}$/);
+  assert.notEqual(noticeVersion([...FULL_NOTICE.slice(0, -1), `${FULL_NOTICE.at(-1)} `], NOTICE_TICK), noticeVersion(FULL_NOTICE, NOTICE_TICK));
+  assert.notEqual(noticeVersion(FULL_NOTICE, NOTICE_TICK.replace('agree', 'consent')), noticeVersion(FULL_NOTICE, NOTICE_TICK));
 });

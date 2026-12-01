@@ -34,10 +34,11 @@
 import type { Env } from './env.ts';
 
 /**
- * The RFC 8176 values that prove a factor no email can deliver: Cloudflare's "Security key" (hwk, swk) and "Biometrics"
- * (face, fpt, iris, retina, vbm: Touch ID, Face ID, Windows Hello) mappings. Never otp or mfa (see above).
+ * The RFC 8176 values that prove a second factor beyond email alone: Cloudflare's "Security key" (hwk, swk),
+ * TOTP/authenticator code (`otp`), and "Biometrics" (face, fpt, iris, retina, vbm: Touch ID, Face ID, Windows Hello).
+ * Bare `mfa` and email-only claims remain excluded.
  */
-export const SECOND_FACTOR_METHODS: ReadonlySet<string> = new Set(['hwk', 'swk', 'face', 'fpt', 'iris', 'retina', 'vbm']);
+export const SECOND_FACTOR_METHODS: ReadonlySet<string> = new Set(['hwk', 'swk', 'otp', 'face', 'fpt', 'iris', 'retina', 'vbm']);
 
 /** Cloudflare's enrollment page on the team domain ("Independent MFA", section "Enroll authenticators"). */
 export const ENROLL_PATH = '/AddMfaDevice';

@@ -35,8 +35,8 @@ export function noticeVersion(notice: readonly string[], tick: string): string {
   return `A3-${fnv1a([...notice, tick].join('\n'))}`;
 }
 
-/** New words, new version: every member ticks again. */
-export const NOTICE_VERSION = noticeVersion(FULL_NOTICE, NOTICE_TICK);
+/** Manual semver token so formatting or copy fixes do not invalidate existing acknowledgments. */
+export const NOTICE_VERSION = 'A3-v1';
 
 /** A member who ticked NOTICE_VERSION. The room (notice-gate.ts) and the MCP Worker both check it. D1, typed by shape. */
 export async function tickedCurrent(db: { prepare(sql: string): { bind(...values: string[]): { first(): Promise<unknown> } } }, email: string): Promise<boolean> {
