@@ -309,7 +309,7 @@ async function toggleLoopback(request: Request, env: McpEnv, form: FormData): Pr
   const raw = form.get('enabled');
   if (raw !== '0' && raw !== '1') return messagePage(400, 'Invalid setting', 'Reload the page and try again.');
   await setLoopbackAllowed(env, raw === '1');
-  return new Response(null, { status: 303, headers: { location: redirectTarget(request) } });
+  return seeOther(request);
 }
 
 async function submit(request: Request, env: McpEnv): Promise<Response> {
