@@ -47,6 +47,7 @@ const PINNED: Readonly<Record<string, string>> = {
   '0028_d1_timestamp_checks.sql': '29992f48fd315ae40d1284b4e59df93455af9eed0ef0b5e709491a20c1146e24',
   '0029_rule_changes.sql': 'b7105f4c74aa1227eb63df58a08738ca1de39d4dd58fba7dafbe1ed85d8d4ba2',
   '0030_company_settings.sql': '6bd949ae35edb901cd06d1daf64e0e57627cb0330f678ad60ed66a8db96cd751',
+  '0031_mcp_tokens.sql': 'eec41dad2e296fa208eac25260af3a79cb3228f6b3e2a98ba561743c0c7382f1',
 };
 
 /** Rebuilt a table before this rule existed. Pinned above, so they can't change; no other migration may do it. */

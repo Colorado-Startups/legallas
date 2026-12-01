@@ -20,7 +20,7 @@ test('the lab\'s child processes never get the job\'s token', () => {
 });
 
 test('every denied host is probed, inside the registration limit with the control', () => {
-  for (const host of ['openai.com', 'google.com', 'grok.com', 'x.ai', 'x.com']) {
+  for (const host of ['openai.com', 'meta.ai', 'cursor.com', 'grok.com', 'x.ai', 'x.com']) {
     assert.ok(REGISTER_PROBES.some(([, uri]) => new URL(uri).hostname.endsWith(`.${host}`)), host);
   }
   assert.ok(REGISTER_PROBES.length + 1 <= 10);

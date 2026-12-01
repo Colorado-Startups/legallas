@@ -15,12 +15,14 @@ import {
   isReservedTestHost,
   isStorableRedirect,
   loadAllowedRedirects,
+  loopbackAllowed,
   MAX_STORED_REDIRECTS,
   mergeRedirectAllow,
   recordRefusedRedirect,
   refusedRedirects,
   REFUSED_TTL_SECONDS,
   removeAllowedRedirect,
+  setLoopbackAllowed,
 } from './redirects.ts';
 
 const CB = 'https://connect.vendor.app/oauth/callback';
@@ -300,4 +302,33 @@ test('only a request whose handler reads the allowlist lists KV: GET, HEAD and O
   assert.equal(await at('/authorize', 'GET'), `=${CB}`);
   assert.equal(await at('/admin/clients', 'GET'), `=${CB}`);
   assert.equal(lists, 3);
+});
+
+test('setLoopbackAllowed toggles http://localhost and http://127.0.0.1 cleanly in loadAllowedRedirects without extra KV lists', async (t: TestContext) => {
+  t.mock.method(console, 'warn', () => {});
+  const { env: e } = env();
+  assert.equal(await loopbackAllowed(e), false);
+  assert.equal(await loadAllowedRedirects(e), '');
+
+  assert.equal(await setLoopbackAllowed(e, true), true);
+  assert.equal(await loopbackAllowed(e), true);
+  const loaded = await loadAllowedRedirects(e);
+  assert.equal(isAllowedRedirect('http://127.0.0.1:19876/mcp/oauth/callback', { MCP_REDIRECT_ALLOW: loaded }), true);
+  assert.equal(isAllowedRedirect('http://localhost:6274/oauth/callback', { MCP_REDIRECT_ALLOW: loaded }), true);
+
+  assert.equal(await setLoopbackAllowed(e, false), false);
+  assert.equal(await loopbackAllowed(e), false);
+  assert.equal(await loadAllowedRedirects(e), '');
+});
+
+test('Gemini callbacks wait for owner approval, while Meta and Cursor callbacks are never captured', async (t: TestContext) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const { env: e, kv: k, sent } = env();
+  await recordRefusedRedirect(e, 'https://vertexaisearch.cloud.google.com/oauth-redirect', NOW);
+  await recordRefusedRedirect(e, 'https://meta.ai/oauth/callback', NOW);
+  await recordRefusedRedirect(e, 'https://cursor.sh/oauth/callback', NOW);
+  assert.equal((await refusedRedirects(e)).map((r) => r.uri).length, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(k.store.has(refusedKey('https://vertexaisearch.cloud.google.com/oauth-redirect')), true);
+  assert.ok(warn.mock.calls.some((c) => c.arguments[1] === 'unsupported_ai'));
 });
