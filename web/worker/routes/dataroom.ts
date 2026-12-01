@@ -152,7 +152,7 @@ export async function storeRoomMarkdown(
 export async function readStarterSummary(db: D1Database, role: Parameters<typeof canPerform>[0]): Promise<StarterSummary> {
   const { results } = await db
     .prepare(
-      `SELECT folder, name FROM documents WHERE removed_at IS NULL AND source = 'mirror' AND ${NOT_HIDDEN_SQL} AND ${privilegeFilter(role)}`,
+      `SELECT folder, name FROM documents WHERE removed_at IS NULL AND source = 'mirror' AND ${NOT_HIDDEN_SQL}${privilegeFilter(role)}`,
     )
     .all<{ folder: string; name: string }>();
 
