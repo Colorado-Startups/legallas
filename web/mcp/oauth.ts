@@ -3,6 +3,7 @@
 // handlers without loading the library (which imports `cloudflare:workers`). mcp/index.ts passes the result to
 // `new OAuthProvider(...)`. The library serves discovery, /token and /register; this file routes the rest.
 import type { ClientRegistrationCallbackResult, OAuthProviderOptions } from '@cloudflare/workers-oauth-provider';
+import { SKILL_ZIP_PATH, skillFolder } from './claude-plugin.ts';
 import { handleAdminClients } from './admin-clients.ts';
 import { handleAuthorize, messagePage, requireMember, type GateDeps } from './authorize.ts';
 import { handleConnections } from './connections.ts';
@@ -137,6 +138,8 @@ export async function route(request: Request, env: McpEnv, deps: GateDeps = {}):
       case SECURITY_PATH:
         // The security brief with this room's names; no live settings (mcp/pages/security.ts).
         return publicPage(request, () => renderSecurityPage());
+      case SKILL_ZIP_PATH:
+        return skillFolder(request, env);
       default: {
         // A page a package added (mcp/extensions.ts; pro: the Copilot agent package), else the 404 page.
         const page = addedPage(pathname);

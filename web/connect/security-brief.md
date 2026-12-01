@@ -7,10 +7,10 @@ steps for members and IT are public at https://mcp.room.example.com/connect.
 ## In one paragraph
 
 legallas-mcp is a read-only remote MCP server. It lets a person who is already a member of the room use
-Harvey, Microsoft Copilot or Claude to search and read the room: its documents, the visuals and the comment
-threads, as text. Claude can also receive small original files and images of the visuals, one at a time on
-request. Each member signs in as themselves with an email code, plus a security key or biometric where the room
-requires one; the server checks their room membership on every
+Harvey, Microsoft Copilot, Claude, Gemini, or approved desktop and open-weight tools to search and read the room: its
+documents, the visuals and the comment threads, as text. Claude, desktop apps, and Gemini can also receive small original
+files and images of the visuals, one at a time on request. Each member signs in as themselves with an email code, plus a
+security key or biometric where the room requires one; the server checks their room membership on every
 call, cannot write anything while the room's three optional tools stay off (their default, see Optional tools), and
 logs who read which document and each original file or visual image it sent, without storing what they asked. It runs
 no AI model of its own: the member's AI tool does the reasoning under their organization's agreements with that provider.
@@ -57,8 +57,8 @@ and every original file or visual image sent is written to the audit log.
 | OAuth | OAuth 2.1 authorization code flow. PKCE is S256 only (the OAuth library, `@cloudflare/workers-oauth-provider` 1.2.4, refuses `plain`), and required of every client without a secret; a client with a secret (such as the per-firm Microsoft client) may sign in without it. Metadata per RFC 8414 and RFC 9728; dynamic client registration per RFC 7591 (Harvey, Copilot Studio); Client ID Metadata Documents (Claude); one static client per firm for Microsoft's Teams Developer Portal |
 | Self-registration | Each room sets this. When open, Harvey and Copilot Studio register themselves, with guards: only allowlisted callback URLs are accepted, client metadata is capped at 4 KB and the app name at 80 characters, and a registration left unused for 30 days expires. A registration, or a sign-in from an app that never registers, with a callback outside the allowlist is refused; the owner is alerted and can allow it with one click |
 | Rate limits | Per client IP: 10 registrations a minute on `/register` and 120 token requests a minute on `/token` (higher because each AI provider's servers share a few addresses). Excess requests get HTTP 429 |
-| Tokens | Audience-bound to `https://mcp.room.example.com/mcp` (RFC 8707). Access tokens last 1 hour. Refresh tokens rotate on use and expire 30 days after sign-in however often they are used; then a new email code is required. Tokens are stored only as hashes; grant details are encrypted |
-| Which apps | Sign-in redirects are accepted only for Harvey (its own domains, `harvey.ai` and its subdomains), Microsoft (Teams and Power Platform / Copilot Studio) and Claude (claude.ai and claude.com). Any other app is refused. Callbacks to the member's own machine (loopback, as Claude Code uses) are off by default, because any program on that machine could use them; the owner turns them on only on request |
+| Tokens | Audience-bound to `https://mcp.room.example.com/mcp` (RFC 8707). Access tokens last 1 hour. Refresh tokens rotate on use and expire 30 days after sign-in however often they are used; then a new email code is required. Tokens are stored only as hashes; grant details are encrypted. Members can also create revocable personal bearer tokens (`lgl_...`) at `https://mcp.room.example.com/connections` (stored hashed in D1) for desktop tools such as Antigravity, OpenCode, Ollama, Zed, and Goose |
+| Which apps | Sign-in redirects are accepted for Harvey (`harvey.ai` and subdomains), Microsoft (Teams and Power Platform / Copilot Studio), Claude (`claude.ai` and `claude.com`), and Gemini (`vertexaisearch.cloud.google.com`, `gemini.google.com`, `aistudio.google.com`). Any other app is refused unless added by the owner. Loopback callbacks (`127.0.0.1` / `localhost`, classified as `desktop`) are off by default and enabled only on request; Claude, `desktop` (loopback and personal tokens), and `gemini` receive standard responses and small images |
 | Microsoft client | Each firm that uses the Copilot agent gets its own client ID and secret from the owner, entered in the firm's own Teams Developer Portal registration. Deleting that client on the owner's `/admin/clients` page revokes that firm alone, at once |
 | Origin | The AI tools call the server from their own servers and normally send no browser Origin. For a request from an Origin outside the allowlist (Claude, Microsoft and Harvey hosts), each room sets this: refused, or logged only. Tokens are bearer tokens, not cookies, so a web page cannot ride on a member's connection |
 | Consent | A consent page names the app before access is granted (**Connect <app>** or **Cancel**), and asks the member to cancel if someone else sent them the link. Members see and revoke their connections at `https://mcp.room.example.com/connections` |
@@ -137,7 +137,7 @@ This brief answers the questions about this link; the firm's review of its own A
 
 - **Can the AI tool see documents the member cannot?** No. It sees exactly what that member sees in the room.
 - **Can one member's connection be used by a colleague?** No. Each connection belongs to one signed-in member and one app.
-- **Can the AI tool get the original files?** Claude can, one at a time when it asks, as the file itself when it is
+- **Can the AI tool get the original files?** Claude, desktop apps (loopback OAuth or personal tokens), and Gemini can, one at a time when they ask, as the file itself when it is
   a PNG, JPEG or WebP file of up to about 75 KB (images also at most one megapixel), and at most 200
   files and visual images per member per day. Other tools get the text. Each one is logged, and no download link
   is ever handed out.

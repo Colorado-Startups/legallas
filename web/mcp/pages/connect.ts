@@ -372,6 +372,29 @@ const OPEN_WEIGHT = `<section class="cx-tool prose" id="open-weight" aria-labell
 <h3>What you do</h3>
 ${list(OPEN_WEIGHT_STEPS.you)}
 <p>The kits: unzip the skill folder on the card into <code>~/.agents/skills/</code>.</p>
+<details class="cx-it" id="open-weight-wizard">
+<summary>Personal bearer token and client configs (Antigravity, OpenCode, Ollama, Zed, Goose)</summary>
+<div>
+<h4>Personal bearer token (any desktop AI, IDE or CLI)</h4>
+<p>Instead of browser OAuth, open <a href="/connections">Your AI connections</a>, sign in with your room email, and create a personal MCP token (<code>lgl_...</code>). Personal tokens receive standard responses and visual images, and can be revoked anytime.</p>
+<h4>Client configs with a personal token</h4>
+<p><strong>Antigravity</strong> (<code>~/.gemini/antigravity/mcp_config.json</code>):</p>
+<pre class="cx-pre"><code>{"mcpServers":{"legallas":{"serverUrl":"${MCP_RESOURCE}","headers":{"Authorization":"Bearer lgl_YOUR_TOKEN"}}}}</code></pre>
+<p><strong>OpenCode</strong> (<code>~/.config/opencode/opencode.json</code> remote block):</p>
+<pre class="cx-pre"><code>{"mcp":{"legallas":{"type":"remote","url":"${MCP_RESOURCE}","headers":{"Authorization":"Bearer lgl_YOUR_TOKEN"}}}}</code></pre>
+<p><strong>Zed</strong> (<code>settings.json</code> <code>context_servers</code>):</p>
+<pre class="cx-pre"><code>{"context_servers":{"legallas":{"settings":{"url":"${MCP_RESOURCE}","headers":{"Authorization":"Bearer lgl_YOUR_TOKEN"}}}}}</code></pre>
+<p><strong>Goose</strong> (<code>~/.config/goose/config.yaml</code> <code>streamable_http</code>) and <strong>Ollama / CLI</strong>:</p>
+<pre class="cx-pre"><code>npx mcp-remote ${MCP_RESOURCE} --header "Authorization: Bearer lgl_YOUR_TOKEN"</code></pre>
+<p>Unzip <a href="${SKILL_ZIP_PATH}">the skill folder</a> into <code>~/.agents/skills/</code> for all six kits.</p>
+<h4>Zero-data-retention model hosts</h4>
+<table class="cx-trouble"><thead><tr><th scope="col">Host</th><th scope="col">Setting</th></tr></thead><tbody>
+<tr><td>Ollama / LM Studio</td><td>Weights run locally on your machine; nothing sent to external LLM APIs</td></tr>
+<tr><td>OpenRouter ZDR</td><td>Enable account ZDR toggles; pin US endpoints with <code>"zdr":true,"data_collection":"deny"</code></td></tr>
+<tr><td>Gemini Enterprise</td><td>Registered <code>https://</code> Google callbacks receive standard responses and visual images</td></tr>
+</tbody></table>
+</div>
+</details>
 </section>`;
 
 /** Every main path, for the panel's counts and the tests: the tools', then OpenCode's. */
@@ -399,7 +422,7 @@ function cardAction(id: AiId, options: ConnectPageOptions): string {
     case 'harvey':
       return `<p class="cx-note">Bring Your Own MCP, for your admin:</p><p>Name <code class="cx-copy">${HARVEY_NAME}</code></p><p>URL ${LINK}</p><p>Authentication <strong>OAuth</strong></p>`;
     case 'open-weight':
-      return `${copyBox(OPENCODE_CONFIG)}${kits(SKILL_ZIP_PATH, 'The skill folder, with the six kits')}`;
+      return `${copyBox(OPENCODE_CONFIG)}<p><a href="${SKILL_ZIP_PATH}">The skill folder, with the six kits</a> &middot; <a href="/connections">Create a personal token</a></p>`;
   }
 }
 

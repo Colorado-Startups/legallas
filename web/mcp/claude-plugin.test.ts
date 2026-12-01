@@ -66,16 +66,19 @@ test('HEAD has no body; any other method is refused', async () => {
   }
 });
 
-test('/connect links the plugin on the Claude card and in its Owner steps, the skill folder on the OpenCode card, only when offered', () => {
+test('/connect links the Claude plugin when offered and always offers the skill folder on OpenCode', () => {
+  const core = renderConnectPage();
   const offered = renderConnectPage({ claudePlugin: true });
-  const card = (id: string) => offered.slice(offered.indexOf(`data-ai="${id}"`), offered.indexOf('</li>', offered.indexOf(`data-ai="${id}"`)));
+  const card = (page: string, id: string) => page.slice(page.indexOf(`data-ai="${id}"`), page.indexOf('</li>', page.indexOf(`data-ai="${id}"`)));
   assert.equal(offered.split(`href="${CLAUDE_PLUGIN_PATH}"`).length - 1, 2, 'once for a member, once for an Owner');
-  assert.ok(card('claude').includes(`href="${CLAUDE_PLUGIN_PATH}"`), 'on the Claude card');
+  assert.ok(card(offered, 'claude').includes(`href="${CLAUDE_PLUGIN_PATH}"`), 'on the Claude card');
   const it = offered.slice(offered.indexOf('id="claude-it"'), offered.indexOf('</details>', offered.indexOf('id="claude-it"')));
   assert.ok(it.includes(`href="${CLAUDE_PLUGIN_PATH}"`), 'in the Owner steps');
-  assert.equal(offered.split(`href="${SKILL_ZIP_PATH}"`).length - 1, 1);
-  assert.ok(card('open-weight').includes(`href="${SKILL_ZIP_PATH}"`), 'on the OpenCode card');
-  for (const path of [CLAUDE_PLUGIN_PATH, SKILL_ZIP_PATH]) assert.ok(!renderConnectPage().includes(path), `a core-only room does not offer ${path}`);
+  assert.ok(!core.includes(CLAUDE_PLUGIN_PATH), `a core-only room does not offer ${CLAUDE_PLUGIN_PATH}`);
+  for (const page of [core, offered]) {
+    assert.ok(page.includes(`href="${SKILL_ZIP_PATH}"`), `skill zip linked even without pro`);
+    assert.ok(card(page, 'open-weight').includes(`href="${SKILL_ZIP_PATH}"`), 'on the OpenCode card');
+  }
 });
 
 test('GET the skill folder alone: legallas/ at the top, the same files as the plugin\'s skills/legallas/, in the room\'s prefix', async () => {
