@@ -812,17 +812,14 @@ jobs:
         env:
           PLANNED: ${{ needs.plan.outputs.matrix }}
         run: node quality-speed/core/merge.ts --fresh "$RUNNER_TEMP/records" --state "$RUNNER_TEMP/state-in" --out "$RUNNER_TEMP/state" --planned "$PLANNED" --copy-page-files
-      # The Process page (quality-speed/process/README.md): Legallas's maps, each step scored by this run's metrics, built
-      # by Git Crafter actions/pages at a pinned commit. Skipped until quality-speed/process/ is on the branch.
+      # The Process page (quality-speed/process/README.md): Legallas's maps, each step scored by this run's metrics, rendered
+      # by quality-speed/process/render.ts. Skipped until quality-speed/process/ is on the branch.
       - name: Process page data
         if: hashFiles('quality-speed/process/config.json') != ''
         run: node quality-speed/process/adapt.ts --state "$RUNNER_TEMP/state"
       - name: Process page
         if: hashFiles('quality-speed/process/config.json') != ''
-        uses: SoulCraft-Org/git-crafter/actions/pages@d3c15df43c8e373f431f4bf9800339e7c995494e # v4.6.4
-        with:
-          pages: process
-          config: quality-speed/process/config.json
+        run: node quality-speed/process/render.ts
       # Only main adds to the history, before the build, so a failed build leaves no gap in the scores. Overwriting deletes a
       # copy a lane planted, and history-fetch.ts takes only a run's newest in any case.
       - name: Keep the history
