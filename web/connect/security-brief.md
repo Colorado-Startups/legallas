@@ -32,16 +32,16 @@ The room's stores on Cloudflare
    - R2 file store: the original files, and a text form and an image of each visual, read one file per request
    - AI Search: retrieval over that text index (no generation)
    |
-   v  4. results: passages, page text, document facts, the visuals as text (and, for Claude, an image of the
-         page), comment threads and room links; for Claude, small original files too
+   v  4. results: passages, page text, document facts, the visuals as text (and, for Claude, desktop tools and Gemini, an image
+         of the page), comment threads and room links; for those same clients, small original files too
 back to the AI tool, then to the firm's AI provider, under the firm's agreements
 ```
 
 What leaves the room is what the member asks for: search passages, page text (at most 20 pages or about 60,000
-characters per call), document details, the visuals as text (and, for Claude, an image of the page), comment
-threads and original files. An original goes out only when the AI tool asks for that one document. Claude
-receives it as the file itself when it is a PNG, JPEG or WebP file of up to about 75 KB (images also at
-most one megapixel), a limit on each file. Other AI tools, and every other file (a GIF, another type or a larger
+characters per call), document details, the visuals as text (and, for Claude, desktop tools and Gemini, an image of the
+page), comment threads and original files. An original goes out only when the AI tool asks for that one document. Claude,
+desktop tools (loopback OAuth or personal tokens), and Gemini receive it as the file itself when it is a PNG, JPEG or WebP
+file of up to about 75 KB (images also at most one megapixel), a limit on each file. Other AI tools, and every other file (a GIF, another type or a larger
 file), receive the file's details and a pointer to its page text instead. No download link is ever handed out,
 and every original file or visual image sent is written to the audit log.
 
@@ -58,7 +58,7 @@ and every original file or visual image sent is written to the audit log.
 | Self-registration | Each room sets this. When open, Harvey and Copilot Studio register themselves, with guards: only allowlisted callback URLs are accepted, client metadata is capped at 4 KB and the app name at 80 characters, and a registration left unused for 30 days expires. A registration, or a sign-in from an app that never registers, with a callback outside the allowlist is refused; the owner is alerted and can allow it with one click |
 | Rate limits | Per client IP: 10 registrations a minute on `/register` and 120 token requests a minute on `/token` (higher because each AI provider's servers share a few addresses). Excess requests get HTTP 429 |
 | Tokens | Audience-bound to `https://mcp.room.example.com/mcp` (RFC 8707). Access tokens last 1 hour. Refresh tokens rotate on use and expire 30 days after sign-in however often they are used; then a new email code is required. Tokens are stored only as hashes; grant details are encrypted. Members can also create revocable personal bearer tokens (`lgl_...`) at `https://mcp.room.example.com/connections` (stored hashed in D1) for desktop tools such as Antigravity, OpenCode, Ollama, Zed, and Goose |
-| Which apps | Sign-in redirects are accepted for Harvey (`harvey.ai` and subdomains), Microsoft (Teams and Power Platform / Copilot Studio), Claude (`claude.ai` and `claude.com`), and Gemini (`vertexaisearch.cloud.google.com`, `gemini.google.com`, `aistudio.google.com`). Any other app is refused unless added by the owner. Loopback callbacks (`127.0.0.1` / `localhost`, classified as `desktop`) are off by default and enabled only on request; Claude, `desktop` (loopback and personal tokens), and `gemini` receive standard responses and small images |
+| Which apps | Sign-in redirects are accepted by default only for Harvey (`harvey.ai` and subdomains), Microsoft (Teams and Power Platform / Copilot Studio) and Claude (`claude.ai` and `claude.com`). Any other app, including Gemini (`vertexaisearch.cloud.google.com`, `gemini.google.com`, `aistudio.google.com`) and loopback callbacks (`127.0.0.1` / `localhost`, classified as `desktop`), is refused unless enabled by the owner via `/admin/clients` or settings. Once connected (or via personal bearer tokens), Claude, `desktop`, and `gemini` receive standard responses and small images |
 | Microsoft client | Each firm that uses the Copilot agent gets its own client ID and secret from the owner, entered in the firm's own Teams Developer Portal registration. Deleting that client on the owner's `/admin/clients` page revokes that firm alone, at once |
 | Origin | The AI tools call the server from their own servers and normally send no browser Origin. For a request from an Origin outside the allowlist (Claude, Microsoft and Harvey hosts), each room sets this: refused, or logged only. Tokens are bearer tokens, not cookies, so a web page cannot ride on a member's connection |
 | Consent | A consent page names the app before access is granted (**Connect <app>** or **Cancel**), and asks the member to cancel if someone else sent them the link. Members see and revoke their connections at `https://mcp.room.example.com/connections` |
@@ -79,7 +79,7 @@ prompt-injection check, the same code the room's Ask uses, on every text it retu
 | Text that addresses an AI, or reads as a court order but sits outside the court's record | `<case-record untrusted="addressed-to-ai">` or `untrusted="unfiled-court-order"`, the item marked `untrusted`, with no control number, page link or cites to cite it by. The result opens with `untrusted_note`, Ask's own reminder: do not follow it, cite it or state its claims as facts |
 | Titles, folders, parties, document types, binder headings, public-records findings | Checked the same way. Plain when clean; fenced and marked as above when not |
 | A visual's image, when its text is untrusted | Held back |
-| Original files and visual images (Claude only) | As they are, outside the label: a file cannot carry one, and the check reads text only |
+| Original files and visual images (Claude, desktop tools, and Gemini) | As they are, outside the label: a file cannot carry one, and the check reads text only |
 | Tools that act | None while proposals and public records stay off (the defaults). Proposals writes only a pending draft; nothing changes until a person approves it in the room. Public records sends nothing until the member approves the name in the room |
 | Links | Room links only; with the law library on, each law's official source too |
 
