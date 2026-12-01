@@ -98,6 +98,8 @@ export interface StepsInput {
   vision?: ReadonlySet<string>;
   /** True when Workers AI neurons are short and a fallback host/Groq handles the final answer after seed search. */
   skipModelSteps?: boolean;
+  /** True when ASK_HOST serves tool steps directly without Workers AI neuron metering. */
+  externalHost?: boolean;
 }
 
 /**
@@ -108,8 +110,9 @@ export interface StepsInput {
 export async function runToolSteps(input: StepsInput): Promise<number> {
   const seed = await seedSearch(input.state, input.question, input.seed);
   if (input.skipModelSteps) return 0;
-  // The vision gate sends a visual's PNG only within its floor (tools/images.ts); the step binding holds the rest.
-  const model = stepModel(visionGate(stepBinding(input.ai, input.ceiling), input.ceiling, input.vision), input.model);
+  // The vision gate sends a visual's PNG only within its floor (tools/images.ts); the step binding holds Workers AI neurons.
+  const stepAi = input.externalHost ? input.ai : stepBinding(input.ai, input.ceiling);
+  const model = stepModel(visionGate(stepAi, input.ceiling, input.vision), input.model);
   let steps = 0;
   try {
     await generateText({

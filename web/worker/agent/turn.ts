@@ -167,6 +167,7 @@ async function answer(writer: ChunkWriter, req: TurnRequest, admitted: Extract<A
     ceiling,
     signal: req.signal,
     skipModelSteps: neuronsShort && !bindings.host?.open,
+    externalHost: bindings.host?.open === true,
     onStep: (n) => ((steps = n), progress()),
   });
   // A public-records check goes to the member as its own card, as the tool returned it, never through the answer.
