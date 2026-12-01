@@ -13,6 +13,7 @@ import {
   levelProgress,
   mergeActIState,
   mergeJourneyState,
+  parseChecklistTelemetry,
   type EntityDecisionView,
 } from './quests-model.ts';
 
@@ -22,6 +23,9 @@ test('Startup Journey spans 6 processes, 24 quests, 12 important Runes, and 12 F
   assert.equal(JOURNEY_RUNES.length, 12);
   assert.equal(FOUNDER_TRIALS.length, 12);
   assert.ok(JOURNEY_RUNES.every((r) => r.important === true));
+  for (const q of PROCESS_QUESTS) {
+    assert.doesNotMatch(q.deepLinkLabel, /\blegolas\b/i, q.id);
+  }
   for (const trial of FOUNDER_TRIALS) {
     assert.equal(trial.options.filter((o) => o.correct).length, 1, trial.id);
   }
@@ -115,4 +119,13 @@ test('formatEmberClock handles all 5 EmberStatus states cleanly', () => {
   const filed = formatEmberClock({ ...base, election83bFiled: true, emberStatus: 'filed' });
   assert.equal(filed.status, 'filed');
   assert.equal(filed.badgeText, 'Filed');
+});
+
+test('parseChecklistTelemetry reads top-level ServedChecklist counts and items length', () => {
+  assert.deepEqual(
+    parseChecklistTelemetry({ counts: { in_place: 5, missing: 2 }, items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }),
+    { matched: 5, total: 3 },
+  );
+  assert.equal(parseChecklistTelemetry({ view: { counts: { in_place: 1, total: 2 } } }), null);
+  assert.equal(parseChecklistTelemetry(null), null);
 });

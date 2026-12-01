@@ -441,7 +441,7 @@ export const PROCESS_QUESTS: readonly ProcessQuestDef[] = [
     summary: 'Model valuation caps, discounts, MFN clauses, and pro-rata rights before executing term sheets.',
     xpReward: 150,
     deepLink: '/ask/',
-    deepLinkLabel: 'Ask Legolas',
+    deepLinkLabel: 'Open Ask',
   },
   {
     id: 'fund-formd-bluesky',
@@ -1040,6 +1040,14 @@ const RANK_TITLES = [
   'Venture Strategist',
   'Citadel Commander',
 ] as const;
+
+export function parseChecklistTelemetry(payload: unknown): { matched: number; total: number } | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const obj = payload as { counts?: { in_place?: unknown }; items?: unknown };
+  const inPlace = obj.counts?.in_place;
+  if (typeof inPlace !== 'number' || !Array.isArray(obj.items)) return null;
+  return { matched: inPlace, total: obj.items.length };
+}
 
 export function levelProgress(totalXp: number): { level: number; xpInLevel: number; xpForNext: number; pct: number; rank: string } {
   const safeXp = Math.max(0, Math.floor(totalXp));

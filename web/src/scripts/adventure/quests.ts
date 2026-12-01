@@ -10,6 +10,7 @@ import {
   formatEmberClock,
   levelProgress,
   mergeJourneyState,
+  parseChecklistTelemetry,
   type EntityDecisionView,
   type FounderTrialDef,
   type MergedProcessQuest,
@@ -45,6 +46,7 @@ let telemetry: TelemetryState = {
   starterFolders: [],
 };
 const trialFeedback = new Map<string, { selectedId: string; correct: boolean; explanation: string }>();
+const savingTrials = new Set<string>();
 
 function syncBeacons(controller: StageController | null, tracks: ReturnType<typeof mergeJourneyState>): void {
   if (!controller?.setTrackStates) return;
@@ -205,6 +207,7 @@ function renderTrials(
       btn.type = 'button';
       btn.className = 'c-button hud-trial-btn';
       btn.textContent = opt.label;
+      btn.disabled = savingTrials.has(trial.id);
       if (feedback?.selectedId === opt.id) {
         btn.setAttribute('aria-pressed', 'true');
         btn.dataset.trialChoice = opt.correct ? 'right' : 'wrong';
@@ -353,6 +356,7 @@ async function submitTrialAnswer(
   explanation: string,
   controller: StageController | null,
 ): Promise<void> {
+  if (savingTrials.has(trial.id)) return;
   trialFeedback.set(trial.id, { selectedId: optionId, correct, explanation });
   const statusEl = doc.querySelector<HTMLElement>('[data-hud-status]');
   if (!correct) {
@@ -363,6 +367,8 @@ async function submitTrialAnswer(
 
   const saved = cachedQuests.quests.find((q) => q.id === trial.id);
   const alreadyXp = (saved?.xp ?? 0) > 0;
+  savingTrials.add(trial.id);
+  renderBoard(doc, controller);
   try {
     const res = await fetch(`/api/quests/${encodeURIComponent(trial.id)}/progress`, {
       method: 'POST',
@@ -383,10 +389,16 @@ async function submitTrialAnswer(
       if (statusEl) statusEl.textContent = `Cleared "${trial.title}"${alreadyXp ? '' : ` (+${trial.xpReward} XP)`}.`;
       return;
     }
+    if (statusEl) {
+      statusEl.textContent =
+        res.status === 403 ? 'Read-only role: trial feedback shown locally.' : 'Could not save trial progress.';
+    }
   } catch {
-    // Render local feedback below if offline or read-only.
+    if (statusEl) statusEl.textContent = 'Network error while saving trial progress.';
+  } finally {
+    savingTrials.delete(trial.id);
+    renderBoard(doc, controller);
   }
-  renderBoard(doc, controller);
 }
 
 async function updateQuestProgress(
@@ -443,7 +455,7 @@ async function refreshTelemetry(doc: Document): Promise<void> {
       totalDocuments: number;
       folders: { id: string; title: string; guidePresent: boolean; fileCount: number }[];
     }>('/api/dataroom/starter'),
-    fetchJsonSafe<{ view?: { counts?: { in_place?: number; total?: number } } }>('/api/checklist'),
+    fetchJsonSafe<unknown>('/api/checklist'),
     fetchJsonSafe<{ proposals?: unknown[] }>('/api/proposals?view=pending'),
     fetchJsonSafe<{ hold: unknown | null; custodians: unknown[] }>('/api/hold'),
   ]);
@@ -455,9 +467,10 @@ async function refreshTelemetry(doc: Document): Promise<void> {
     telemetry.starterInitialized = starter.initialized;
     telemetry.totalDocuments = starter.totalDocuments;
   }
-  if (checklist?.view?.counts) {
-    telemetry.checklistMatched = checklist.view.counts.in_place ?? 0;
-    telemetry.checklistTotal = checklist.view.counts.total ?? 0;
+  const checklistTelemetry = parseChecklistTelemetry(checklist);
+  if (checklistTelemetry) {
+    telemetry.checklistMatched = checklistTelemetry.matched;
+    telemetry.checklistTotal = checklistTelemetry.total;
   }
   if (proposals?.proposals) {
     telemetry.pendingProposals = proposals.proposals.length;
