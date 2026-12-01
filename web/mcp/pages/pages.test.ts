@@ -138,6 +138,16 @@ test('connections lists rows with ISO dates and a Disconnect form carrying the f
   // A Disconnect lost to an expired sign-in comes back as a plain GET; the line under the list says how to tell.
   assert.ok(html.includes('</table></div>\n<p>When it works, the page says Disconnected. If the app is still listed, choose Disconnect again.</p>'), 'the check under the list');
   assert.ok(!renderConnections({ ...connections, rows: [] }).includes('choose Disconnect again'), 'not with nothing to disconnect');
+  const exampleBearer = ['lgl', '00000000000000000000'].join('_');
+  const withToken = renderConnections({
+    ...connections,
+    rows: [],
+    createdToken: { token: exampleBearer, label: 'Laptop', clientName: 'OpenCode' },
+    tokens: [{ id: 'tok-1', memberEmail: 'counsel@example.com', label: 'Laptop', clientName: 'OpenCode', tokenPrefix: exampleBearer.slice(0, 12), createdAt: '2026-12-01T00:00:00Z', lastUsedAt: null, expiresAt: null }],
+  });
+  assert.ok(withToken.includes(exampleBearer));
+  assert.ok(!withToken.includes('<table'));
+  assert.ok(!withToken.includes('Revoke'));
 });
 
 test('the owner view adds the member column; an empty list says so in one sentence', () => {
@@ -157,7 +167,8 @@ test('admin clients shows the one-time secret, the list, delete and create forms
   assert.ok(html.includes(`name="${FIELDS.action}" value="create"`));
   assert.ok(html.includes(`name="${FIELDS.clientName}"`));
   assert.ok(html.includes(`name="${FIELDS.redirectUris}"`));
-  assert.equal(html.split(`name="${FORM_FIELD}" value="${TOKEN}"`).length - 1, 2);
+  assert.equal(html.split(`name="${FORM_FIELD}" value="${TOKEN}"`).length - 1, 3);
+  assert.ok(html.includes(`name="${FIELDS.action}" value="toggle_loopback"`));
   assert.ok(!renderAdminClients({ ...admin, created: undefined }).includes('not shown again'));
   assert.ok(html.includes('<a href="/admin/clients?list=static" aria-current="page">Created here</a>'));
   assert.ok(html.includes('<a href="/admin/clients?list=all">All clients</a>'));
@@ -178,7 +189,9 @@ test('All clients offers Delete old smoke clients with the form token and notes 
   assert.ok(all.includes('>Delete old smoke clients</button>'));
   assert.ok(all.includes('<span class="u-mono">legallas-smoke</span>'));
   assert.ok(all.includes('Clients created here are never deleted.'));
-  assert.equal(all.split(`name="${FORM_FIELD}" value="${TOKEN}"`).length - 1, 3, 'the sweep, a delete and the create form');
+  assert.equal(all.split(`name="${FORM_FIELD}" value="${TOKEN}"`).length - 1, 4, 'the sweep, a delete, loopback toggle, and the create form');
+  assert.ok(renderAdminClientsPage({ ...admin, loopback: true }).includes('Disable loopback OAuth'));
+  assert.ok(renderAdminClientsPage({ ...admin, loopback: false }).includes('Enable loopback OAuth'));
   assert.ok(!all.includes('<p class="notice"'));
   assert.ok(!renderAdminClientsPage(admin).includes('sweep_smoke'), 'not on Created here');
   const note = (swept: NonNullable<SmokeSweepView['swept']>) => renderAdminClientsPage({ ...admin, created: undefined, list: 'all', swept });

@@ -174,7 +174,7 @@ const unchecked = () => messagePage(502, 'App details unavailable', 'The counsel
 function refusedRedirect(uri: string, capture?: (uri: string) => void): Response {
   logRefusedRedirect(uri);
   if (isUnsupportedAiUri(uri)) {
-    return messagePage(400, 'App not allowed', 'ChatGPT, Gemini and Grok can\'t connect to the counsel room, and the owner can\'t allow them. Connect with Claude, Microsoft Copilot or Harvey instead.');
+    return messagePage(400, 'App not allowed', "ChatGPT, Grok, Meta AI and Cursor can't connect to the counsel room, and the owner can't allow them. Connect with Claude, Microsoft Copilot, Gemini or Harvey instead.");
   }
   try {
     capture?.(uri);
