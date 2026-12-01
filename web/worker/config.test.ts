@@ -117,14 +117,17 @@ test('generation never goes through an AI gateway: no Worker code imports the AI
   }
 });
 
-test('the research chat ships dark, and so do the visuals in Ask', () => {
-  assert.equal(config.vars.RESEARCH_ENABLED, '0');
-  assert.equal(config.vars.ASK_VISUALS, '0');
+test('the research chat, Ask visuals, recommendations, proposals, and checklist ship on (#106)', () => {
+  const vars = example ? config.vars : readWranglerConfig('wrangler', true).config.vars;
+  assert.equal(vars.RESEARCH_ENABLED, '1');
+  assert.equal(vars.ASK_VISUALS, '1');
+  assert.equal(vars.RECOMMEND, '1');
+  assert.equal(vars.PROPOSALS_ENABLED, '1');
+  assert.equal(vars.CHECKLIST_ENABLED, '1');
 });
 
-test('deal rooms ship off: the example never sets ROOMS_ENABLED, so a room turns guests on deliberately', { skip: !example && 'a room config is in this checkout' }, () => {
-  assert.equal(config.vars.ROOMS_ENABLED, undefined);
-  assert.equal(raw.includes('ROOMS_ENABLED'), false);
+test('deal rooms ship on in the example while preserving cross-Worker parity', { skip: !example && 'a room config is in this checkout' }, () => {
+  assert.equal(config.vars.ROOMS_ENABLED, '1');
 });
 
 test('deal rooms are on in both Workers or in neither: a guest\'s AI never connects where the room has rooms off (#10)', () => {
@@ -132,7 +135,7 @@ test('deal rooms are on in both Workers or in neither: a guest\'s AI never conne
   const example = !hasRoomConfig('wrangler') || !hasRoomConfig('wrangler.mcp');
   const [room, mcp] = (['wrangler', 'wrangler.mcp'] as const).map((base) => roomsEnabled(readWranglerConfig(base, example).config.vars));
   assert.equal(mcp, room, `ROOMS_ENABLED: room Worker ${room ? 'on' : 'off'}, MCP Worker ${mcp ? 'on' : 'off'}`);
-  if (example) assert.equal(room, false, 'the examples ship deal rooms off');
+  if (example) assert.equal(room, true, 'the examples ship deal rooms on');
 });
 
 test('the control prefix is a secret, never a var', () => {

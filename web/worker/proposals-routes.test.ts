@@ -258,8 +258,8 @@ test('a visual: previewed and served only in a frame under the visual CSP, appro
   assert.equal(await landed.text(), stored);
 });
 
-test('both examples ship with proposals off, so a new room starts without them', () => {
+test('both examples ship with proposals enabled (#106)', () => {
   for (const base of ['wrangler', 'wrangler.mcp'] as const) {
-    assert.equal(readWranglerConfig(base, true).config.vars.PROPOSALS_ENABLED, '0', base);
+    assert.equal(readWranglerConfig(base, true).config.vars.PROPOSALS_ENABLED, '1', base);
   }
 });

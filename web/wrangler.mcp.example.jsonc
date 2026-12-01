@@ -67,14 +67,16 @@
     "LAW_LIBRARY": "1",
     // "1": the instructions ask a connected AI for every option and a recommendation (worker/recommend.ts, issue #19).
     // Set it on both Workers together. Rollback: "0".
-    "RECOMMEND": "0",
+    "RECOMMEND": "1",
     // "1": the consent page offers "propose", and a connection whose member ticks it lists legallas_propose_draft
     // (mcp/tools/propose.ts), the one tool that writes: a pending proposal for that member to approve in the room, nothing
     // else. Set it on both Workers together. "0": the read-only tools only.
-    "PROPOSALS_ENABLED": "0",
+    "PROPOSALS_ENABLED": "1",
     // "1", with PROPOSALS_ENABLED: a connection that may propose also lists legallas_propose_checklist, a change to whether
     // a checklist item applies, for the owner to approve in the room. Set it the same as in wrangler.jsonc.
-    "CHECKLIST_ENABLED": "0",
+    "CHECKLIST_ENABLED": "1",
+    // "1": guests invited to a room may connect their own AI (worker/rooms.ts). Keep matched with wrangler.jsonc.
+    "ROOMS_ENABLED": "1",
     // "1": members may check a person or company in public records before a deal (worker/public-records.ts). A check
     // sends the name out of the room only after the member approves it on the room's /checks/ page. "0", the default,
     // keeps it off, so a room turns it on by choice. Set the three settings the same in wrangler.jsonc and
