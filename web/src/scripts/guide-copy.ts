@@ -137,6 +137,51 @@ export const GUIDE_COPY: Record<GuidePage, GuideCopy> = {
       },
     ],
   },
+  checklist: {
+    brief: ['Documents startups commonly keep, grouped by stage, with dates worked out from the company facts.'],
+    orders: [
+      { label: 'What to prioritize', question: ['Which missing checklist items matter most at the current stage?'] },
+      { label: 'Upcoming deadlines', question: ['Which calendar deadlines apply next based on the dates in this room?'] },
+    ],
+  },
+  entity: {
+    brief: ['Side-by-side comparison of Colorado LLC, Colorado C corp and Delaware C corp across key factors and statutes.'],
+    orders: [
+      { label: 'Compare LLC and C corp', question: ['What are the main legal and governance differences between a Colorado LLC and a Delaware C corp?'] },
+      { label: 'Founder stock elections', question: ['What filing deadlines apply to founder stock elections after incorporation?'] },
+    ],
+  },
+  proposals: {
+    brief: ['Drafts and checklist changes proposed by connected AI tools wait here until a member approves or rejects them.'],
+    orders: [
+      { label: 'Summarize pending drafts', question: ['What changes do the pending proposals make, and which sources do they cite?'] },
+    ],
+  },
+  hold: {
+    brief: ['Track litigation hold notices, custodian lists and acknowledgments in one audit log.'],
+    orders: [
+      { label: 'Hold status', question: ['Which custodians have acknowledged the active legal hold, and who is still pending?'] },
+    ],
+  },
+  checks: {
+    brief: ['Look up a person or company in public records; nothing leaves the room until a member approves the search.'],
+    orders: [
+      { label: 'Recent checks', question: ['What public records filings are referenced in the documents in this room?'] },
+    ],
+  },
+  activity: {
+    brief: ['Read-only ledger of sign-ins, AI tool connections, notice acknowledgments and room actions.'],
+    orders: [
+      { label: 'Recent access', question: ['What recent activity and AI connections are recorded in this room?'] },
+    ],
+  },
+  adventure: {
+    brief: ['Interactive formation workspace with a 3D stage, entity selector and deadline tracker linked to the room checklist.'],
+    orders: [
+      { label: 'Formation next steps', question: ['Which formation documents and filings come first for a new startup?'] },
+      { label: 'Section 83(b) timing', question: ['How is the 30-day calendar window for a Section 83(b) election counted?'] },
+    ],
+  },
 };
 
 /** Whether a value is one of the guide pages. */

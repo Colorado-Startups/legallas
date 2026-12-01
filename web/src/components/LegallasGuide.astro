@@ -17,11 +17,12 @@ interface Props {
   page: GuidePage;
 }
 const { page } = Astro.props;
+const CASE_ONLY_GUIDES = new Set<GuidePage>(['overview', 'complaint', 'regulator', 'chronology', 'people', 'binder', 'visual', 'doc', 'claims']);
 // The generic text, shown until the matter fills in names (and kept when it never does).
 const { brief, orders } = briefingFor(page, guideValues(null));
 ---
 
-<aside class="guide-band" aria-label="Guide" data-guide={page} data-case-only>
+<aside class="guide-band" aria-label="Guide" data-guide={page} data-case-only={CASE_ONLY_GUIDES.has(page) ? '' : undefined}>
   <div class="c-guide">
     {/* Two art slots (DESIGN.md section 7): the bust in its arched window, or below 48rem the small Legallas. */}
     <div class="c-guide__art companion-art guide-band__bust" data-guide-art aria-hidden="true"><LegallasStills width={88} /></div>

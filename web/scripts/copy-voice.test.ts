@@ -218,7 +218,7 @@ test('every A1 "Don\'t say" phrase is banned, or left out with a reason', () => 
   assert.deepEqual([...LEFT_OUT.keys()].filter((phrase) => caught(phrase) || !phrases.includes(phrase)), [], 'drop these from LEFT_OUT');
 });
 
-const ADVENTURE_VOICE_RELAXED = /^(?:src\/(?:components\/adventure|pages\/quests)\/|worker\/(?:routes\/quests|game-)[a-z0-9-]*\.ts$)/;
+const ADVENTURE_VOICE_RELAXED = /^(?:src\/(?:components\/adventure|pages\/(?:quests|adventure)|scripts\/adventure)\/|worker\/(?:routes\/quests|game-)[a-z0-9-]*\.ts$)/;
 const STRICT_VOICE_ALWAYS: ReadonlyArray<readonly [string, RegExp]> = VOICE.filter(([what]) => what === 'an em dash');
 
 test('no product text breaks the voice or wording rules', () => {
@@ -240,6 +240,8 @@ test('no product text breaks the voice or wording rules', () => {
 
 test('Adventure routes and components stay UPL-compliant while permitting quest vocabulary', () => {
   assert.equal(ADVENTURE_VOICE_RELAXED.test('src/components/adventure/QuestCard.astro'), true);
+  assert.equal(ADVENTURE_VOICE_RELAXED.test('src/pages/adventure/index.astro'), true);
+  assert.equal(ADVENTURE_VOICE_RELAXED.test('src/scripts/adventure/stage-3d.ts'), true);
   assert.equal(ADVENTURE_VOICE_RELAXED.test('worker/routes/quests.ts'), true);
   assert.equal(ADVENTURE_VOICE_RELAXED.test('src/pages/index.astro'), false);
   const adventureSample = 'Start the Entity Forge quest and earn XP toward Level 2.';

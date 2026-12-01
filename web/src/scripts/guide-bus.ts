@@ -6,7 +6,25 @@
 // whose guide-copy.ts holds the words.
 
 /** The pages that carry the guide band (Room.astro's `guide` prop). /ask has the companion itself. */
-export const GUIDE_PAGES = ['overview', 'complaint', 'regulator', 'chronology', 'people', 'documents', 'binder', 'visual', 'doc', 'claims'] as const;
+export const GUIDE_PAGES = [
+  'overview',
+  'complaint',
+  'regulator',
+  'chronology',
+  'people',
+  'documents',
+  'binder',
+  'visual',
+  'doc',
+  'claims',
+  'checklist',
+  'entity',
+  'proposals',
+  'hold',
+  'checks',
+  'activity',
+  'adventure',
+] as const;
 /** A page the guide can sit on. */
 export type GuidePage = (typeof GUIDE_PAGES)[number];
 

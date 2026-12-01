@@ -41,7 +41,10 @@ export default defineConfig({
       rollupOptions: {
         output: {
           codeSplitting: {
-            groups: [{ name: 'markdown-it', test: /node_modules[\\/](markdown-it|mdurl|uc\.micro|linkify-it|punycode\.js|entities)[\\/]/ }],
+            groups: [
+              { name: 'markdown-it', test: /node_modules[\\/](markdown-it|mdurl|uc\.micro|linkify-it|punycode\.js|entities)[\\/]/ },
+              { name: 'three', test: /node_modules[\\/]three[\\/]/ },
+            ],
           },
         },
       },
