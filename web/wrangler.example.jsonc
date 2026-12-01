@@ -67,20 +67,21 @@
     // "1": Ask also searches the law library (worker/law.ts; public law in its own bucket and AI Search instance,
     // never the record's). Needs the LAW and LAW_SEARCH bindings below. Rollback: "0" and deploy.
     "LAW_LIBRARY": "1",
-    // The research chat (worker/agent/, D10): "0" off until Wave 2; "1" on over a WebSocket; "http" on over an HTTP
-    // stream, if the Wave 1 probe shows Access refusing WebSockets. Rollback: "0" and deploy.
-    "RESEARCH_ENABLED": "0",
-    // "1": Ask also retrieves the visual binder's text (D8), set only after a replica eval shows no hard-gate loss.
-    "ASK_VISUALS": "0",
-    // "1": Ask gives every option and a recommendation (worker/recommend.ts, issue #19), set only after a replica eval
-    // with it on passes. Set it on both Workers together. Rollback: "0".
-    "RECOMMEND": "0",
+    // The research chat (worker/agent/, D10): "1" on over a WebSocket; "http" on over an HTTP stream if Access
+    // refuses WebSockets. Rollback: "0" and deploy.
+    "RESEARCH_ENABLED": "1",
+    // "1": Ask also retrieves the visual binder's text (D8). Rollback: "0".
+    "ASK_VISUALS": "1",
+    // "1": Ask gives every option and a recommendation (worker/recommend.ts, issue #19). Set it on both Workers together. Rollback: "0".
+    "RECOMMEND": "1",
     // "1": the room serves proposals (worker/proposals.ts, docs/design/propose-and-approve.md): a member's AI proposes
     // drafts and that member approves or rejects them on /proposals/. Set it on both Workers together. Rollback: "0".
-    "PROPOSALS_ENABLED": "0",
+    "PROPOSALS_ENABLED": "1",
     // "1": the room serves the company checklist (worker/checklist.ts) on /checklist/. Entity type and formation date are in
     // the room config. Rollback: "0".
-    "CHECKLIST_ENABLED": "0",
+    "CHECKLIST_ENABLED": "1",
+    // "1": members may invite guests to deal and matter rooms (worker/rooms.ts). Set it the same in wrangler.mcp.jsonc.
+    "ROOMS_ENABLED": "1",
     // "1": members may check a person or company in public records before a deal (worker/public-records.ts). A check
     // sends the name out of the room only after the member approves it on the room's /checks/ page. "0", the default,
     // keeps it off, so a room turns it on by choice. Set the three settings the same in wrangler.jsonc and

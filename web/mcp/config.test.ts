@@ -155,7 +155,9 @@ test('the example deploys the full product and, filled in, fails closed: checked
   assert.deepEqual([sample.config.vars.TEAM_DOMAIN, sample.config.vars.POLICIES_PUBLISHED, sample.config.vars.COPILOT_REFERENCE_ID], ['', '0', '']);
   // And keeps everything until the room sets a retention schedule (worker/data-retention.ts).
   assert.deepEqual([sample.config.vars.RETAIN_SIGNINS_DAYS, sample.config.vars.RETAIN_AUDIT_DAYS_AFTER_CLOSE], ['', '']);
-  // And ships deal rooms off, like the room Worker's example: a room turns them on in both Workers together (#10).
-  assert.equal(sample.config.vars.ROOMS_ENABLED, undefined);
-  assert.equal(sample.raw.includes('ROOMS_ENABLED'), false);
+  // And ships deal rooms and collaboration features enabled in parity with wrangler.example.jsonc (#106).
+  assert.equal(sample.config.vars.ROOMS_ENABLED, '1');
+  assert.equal(sample.config.vars.RECOMMEND, '1');
+  assert.equal(sample.config.vars.PROPOSALS_ENABLED, '1');
+  assert.equal(sample.config.vars.CHECKLIST_ENABLED, '1');
 });
