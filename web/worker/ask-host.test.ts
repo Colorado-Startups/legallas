@@ -11,6 +11,7 @@ import {
   chatUrl,
   HOST_BODY_CHARS,
   HOST_MAX_TOKENS,
+  hostAiBinding,
   hostChat,
   hostConfig,
   hostGate,
