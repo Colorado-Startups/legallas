@@ -3,33 +3,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { testDb } from '../sqlite-d1.ts';
-import type { Env, Member } from '../env.ts';
+import type { Env } from '../env.ts';
 import { handle } from '../room.ts';
+import { HOST, roomsEnv, SAME_ORIGIN } from '../rooms-fixtures.ts';
 import { addCalendarDays, countdownStatus, daysRemaining, levelFromXp } from './quests.ts';
 
-const HOST = 'https://legallas.example.test';
 const OWNER = 'owner@example.test';
 const COUNSEL = 'counsel@example.test';
 const STRANGER = 'stranger@example.test';
-const SAME_ORIGIN = { Origin: HOST, 'Sec-Fetch-Site': 'same-origin' };
 const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext;
 
 function room() {
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'owner', 'Founder')").run(OWNER);
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', 'Counsel')").run(COUNSEL);
-  const envFor = (email: string) =>
-    ({
-      DB: db,
-      ASSETS: { fetch: async () => new Response('missing', { status: 404 }) } as unknown as Fetcher,
-      TEAM_DOMAIN: '',
-      ACCESS_AUD: '',
-      TIME_ZONE: 'UTC',
-      LEGALLAS_DEV_IDENTITY: email,
-    }) as unknown as Env;
+  const envFor = (email: string) => ({ ...roomsEnv(db, email).env, TIME_ZONE: 'UTC' }) as Env;
   const call = (email: string, method: string, path: string, body?: unknown) =>
     handle(
-      new Request(`http://localhost${path}`, {
+      new Request(`${HOST}${path}`, {
         method,
         headers: { ...SAME_ORIGIN, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
