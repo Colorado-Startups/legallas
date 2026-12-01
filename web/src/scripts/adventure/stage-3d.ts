@@ -559,14 +559,17 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     }
   };
 
+  const clearSpark = () => {
+    if (!activeSpark) return;
+    scene.remove(activeSpark.points);
+    activeSpark.points.geometry.dispose();
+    (activeSpark.points.material as THREE.Material).dispose();
+    activeSpark = null;
+  };
+
   const spawnBurst = (trackId?: string) => {
     if (paused) return;
-    if (activeSpark) {
-      scene.remove(activeSpark.points);
-      activeSpark.points.geometry.dispose();
-      (activeSpark.points.material as THREE.Material).dispose();
-      activeSpark = null;
-    }
+    clearSpark();
     const anchor = monuments.get(trackId ?? '')?.group.position ?? new THREE.Vector3(0, floorY, 0);
     const count = 28;
     const positions = new Float32Array(count * 3);
@@ -694,10 +697,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       posAttr.needsUpdate = true;
       (activeSpark.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - activeSpark.age / activeSpark.duration);
       if (activeSpark.age >= activeSpark.duration) {
-        scene.remove(activeSpark.points);
-        activeSpark.points.geometry.dispose();
-        (activeSpark.points.material as THREE.Material).dispose();
-        activeSpark = null;
+        clearSpark();
       }
     }
 
@@ -843,6 +843,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('change', onControlChange);
       for (const el of pinElements) el.remove();
+      clearSpark();
       controls.dispose();
       renderer.dispose();
     },

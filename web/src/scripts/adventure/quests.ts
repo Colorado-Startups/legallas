@@ -5,7 +5,7 @@
 //   POST /api/dataroom/starter, /api/dataroom/artifact, /api/proposals/:id/save-to-room
 import { openAsk } from '../ask-drawer.ts';
 import { assistantName } from '../room-names.ts';
-import type { StageController, TrackVisualState } from './boot.ts';
+import type { StageController } from './boot.ts';
 import {
   ENTITY_TO_CHECKLIST_TYPE,
   PROCESS_TRACKS,
@@ -23,10 +23,10 @@ import {
   type ProposalLite,
   type QuestsSummaryResponse,
   type RoomSnapshot,
+  type TrackVisualState,
 } from './quests-model.ts';
 
 let selectedTrack: ProcessTrackId = 'entity-forge';
-let cachedQuests: QuestsSummaryResponse = { quests: [], recentEvents: [], totalXp: 0, level: 1, entity: null };
 const snapshot: RoomSnapshot = {
   entity: null,
   starterInitialized: false,
@@ -327,7 +327,6 @@ async function refreshAll(doc: Document, controller: StageController | null): Pr
   ]);
 
   if (questsRes) {
-    cachedQuests = questsRes;
     snapshot.entity = questsRes.entity;
     renderEmberAndForge(doc, questsRes.entity);
   }
@@ -436,6 +435,8 @@ export async function mountFormationHud(doc: Document = document, controller: St
   forgeForm?.addEventListener('submit', (event) => {
     event.preventDefault();
     void (async () => {
+      const submitBtn = forgeForm.querySelector<HTMLButtonElement>('[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       const data = new FormData(forgeForm);
       const entityPath = String(data.get('entityPath') || 'undecided') as EntityPath;
       const rawDate = String(data.get('incorporationDate') || '').trim();
@@ -473,6 +474,8 @@ export async function mountFormationHud(doc: Document = document, controller: St
         if (forgeStatus) forgeStatus.textContent = 'Saved Entity Forge, 83(b) Ember Clock, and Company Checklist.';
       } catch {
         if (forgeStatus) forgeStatus.textContent = 'Network error saving Entity Forge.';
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     })();
   });
