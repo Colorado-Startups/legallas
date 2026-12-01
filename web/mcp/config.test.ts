@@ -52,8 +52,9 @@ test('each request is capped at 5 s of CPU as a cost guard', () => {
   assert.deepEqual(config.limits, { cpu_ms: 5000 });
 });
 
-test('the OAuth library gets its KV binding and can fetch client metadata documents', () => {
+test('the OAuth library gets its KV binding and can fetch client metadata documents without leaking process.env', () => {
   assert.ok(config.kv_namespaces.some((kv: { binding: string }) => kv.binding === 'OAUTH_KV'));
+  assert.ok(config.compatibility_flags.includes('nodejs_compat_do_not_populate_process_env'));
   assert.ok(config.compatibility_flags.includes('global_fetch_strictly_public'));
 });
 

@@ -146,7 +146,12 @@ test('a visual by slug or id returns its text as case data, its tab and room lin
   assert.equal(value.text, '<case-record>\n# Doe route map\nCopperline delivers 212 meals to the Roe Commissary.\n</case-record>');
   const image = out.content.find((item) => item.type === 'image') as { data: string; mimeType: string };
   assert.deepEqual([image.mimeType, new Uint8Array(Buffer.from(image.data, 'base64'))], ['image/png', PNG]);
-  assert.deepEqual(claude.audits, [{ action: 'ai_read', documentId: 'vis-route-map' }, { action: 'download', documentId: 'vis-route-map' }], 'the PNG is a byte pull');
+  assert.deepEqual(claude.audits, [{ action: 'ai_read', documentId: 'vis-route-map' }]);
+  assert.deepEqual(
+    claude.sqlite.prepare("SELECT action, document_id FROM audit_log WHERE action = 'download'").all().map((row) => ({ ...row })),
+    [{ action: 'download', document_id: 'vis-route-map' }],
+    'the PNG is a byte pull',
+  );
 
   for (const clientKind of ['microsoft', 'harvey', 'unknown']) {
     const other = await call(context(DOE, { clientKind }).ctx, { id: 'vis-route-map' });
@@ -175,6 +180,28 @@ test('at the daily download cap the text still comes back, without the PNG and w
   assert.deepEqual([value.image_embedded, value.image_reason], [false, 'download_limit']);
   assert.match(value.text, /Copperline delivers 212 meals to the Roe Commissary\./);
   assert.deepEqual(audits, [{ action: 'ai_read', documentId: 'vis-route-map' }], 'no download is audited when none is sent');
+});
+
+test('parallel visual pulls reserve atomically so the daily download cap cannot be raced', async () => {
+  const { ctx, sqlite } = context(DOE);
+  const now = new Date();
+  ctx.now = now;
+  const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const insert = sqlite.prepare('INSERT INTO audit_log (ts, email, action, document_id, via) VALUES (?, ?, ?, ?, ?)');
+  for (let i = 0; i < DAILY_DOWNLOAD_CAP - 2; i += 1) insert.run(dayStart, ctx.member.email, 'download', `doc-${i}`, 'Claude');
+
+  const results = await Promise.all(Array.from({ length: 5 }, () => call(ctx, { id: 'route-map' })));
+  const sent = results.filter((out) => out.content.some((item) => item.type === 'image'));
+  const held = results.filter((out) => body(out).image_reason === 'download_limit');
+  assert.deepEqual([sent.length, held.length], [2, 3]);
+  const total = (sqlite.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'download' AND ts >= ?").get(dayStart) as { n: number }).n;
+  assert.equal(total, DAILY_DOWNLOAD_CAP);
+});
+
+test('when the visual download row cannot be reserved, the call fails closed without sending the PNG', async () => {
+  const { ctx, sqlite } = context(DOE);
+  sqlite.exec("CREATE TRIGGER block_visual_download BEFORE INSERT ON audit_log WHEN NEW.action = 'download' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+  await assert.rejects(call(ctx, { id: 'route-map' }), { message: 'mcp_audit_failed' });
 });
 
 test('a text cursor belongs to its visual', async () => {

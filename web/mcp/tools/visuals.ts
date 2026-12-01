@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { utcDay } from '../../worker/usage.ts';
 import { findVisualRow, loadBinder, readVisualAi, type LoadedBinder, type VisualRow } from '../../worker/visual-ai.ts';
 import { visualPath, type RoomSection, type RoomVisual } from '../../worker/visuals.ts';
-import { downloadsToday } from '../audit.ts';
+import { downloadsToday, reserveDownload } from '../audit.ts';
 import { DAILY_DOWNLOAD_CAP, MAX_CHARS_PER_READ, ROOM_ORIGIN, type ResultLimits, type ToolContext, type ToolDefinition } from '../contract.ts';
 import { caseData, caseField, decodeCursor, docLink, embeddable, encodeCursor, fitToProfile, formatControl, imageResult, jsonResult, limitsFor, retrievedOn, toolError } from '../format.ts';
 import { canRead, forbidden } from './documents.ts';
@@ -190,11 +190,14 @@ async function viewOne(ctx: ToolContext, loaded: LoadedBinder, key: string, curs
   const png = ai.png && embeddable(ai.png.byteLength) ? ai.png : null;
   // An untrusted visual's image would carry the same words to the model, so it is held back like its cites.
   const held = png !== null && reason !== null;
-  const capped = png !== null && !held && (await downloadsToday(ctx.env.DB, ctx.member.email, utcDay(ctx.now))) >= DAILY_DOWNLOAD_CAP;
+  const underCap = png !== null && !held && (await downloadsToday(ctx.env.DB, ctx.member.email, utcDay(ctx.now))) < DAILY_DOWNLOAD_CAP;
+  const reserved =
+    underCap &&
+    (await reserveDownload(ctx.env.DB, { email: ctx.member.email, documentId: row.id, via: ctx.props.clientName }, DAILY_DOWNLOAD_CAP, utcDay(ctx.now)));
+  const capped = png !== null && !held && !reserved;
   const image = png === null ? {} : held ? { image_embedded: false, image_reason: 'untrusted' } : capped ? { image_embedded: false, image_reason: 'download_limit', note: DOWNLOAD_LIMIT_NOTE } : { image_embedded: true };
   const value = fitText({ ...facts, ...image }, row.id, ai.text, offset, limitsFor(ctx.profile, TEXT_LIMITS).maxChars, reason);
   if (png === null || held || capped) return jsonResult(value);
-  await ctx.audit('download', row.id);
   return imageResult(value, { data: base64(png), mimeType: 'image/png' });
 }
 
