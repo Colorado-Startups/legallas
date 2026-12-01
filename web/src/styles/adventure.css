@@ -1,0 +1,137 @@
+/*
+  Adventure stage & Night Citadel workspace (src/pages/adventure/index.astro).
+  Uses tokens from tokens.css only; Night Citadel activates only when html[data-theme='night-citadel'] is toggled.
+*/
+
+.adv {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.adv-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.adv-head__copy {
+  max-width: var(--measure);
+}
+
+.adv-head__copy .t-h1 {
+  margin: 0 0 var(--space-1);
+}
+
+.adv-head__lead {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.adv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.adv-stage-card {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(20rem, 28rem) auto;
+  overflow: hidden;
+  background: var(--surface);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius);
+}
+
+:root[data-theme='night-citadel'] .adv-stage-card {
+  border-color: var(--brass-rule);
+}
+
+.adv-stage__viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 20rem;
+  background: radial-gradient(circle at 50% 35%, var(--forest-tint), var(--panel));
+}
+
+.adv-stage__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.adv-stage__fallback {
+  display: grid;
+  place-items: center;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-5);
+  text-align: center;
+  color: var(--ink-2);
+}
+
+.adv-stage__svg {
+  width: min(100%, 16rem);
+  height: auto;
+  color: var(--forest);
+}
+
+.adv-stage__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-4);
+  background: var(--panel);
+  border-top: var(--hairline) solid var(--rule);
+}
+
+.adv-stage__status {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.adv-hud {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.adv-hud__placeholder {
+  padding: var(--space-4);
+  background: var(--surface);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.adv-hud__placeholder p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.adv-hud__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 48rem) {
+  .adv-stage-card {
+    grid-template-rows: minmax(16rem, 22rem) auto;
+  }
+
+  .adv-stage__viewport {
+    min-height: 16rem;
+  }
+}
+
+@media print {
+  .adv-toolbar {
+    display: none;
+  }
+}

@@ -20,7 +20,8 @@ const CSP: Record<HeaderKind, string> = {
     "img-src 'self' data: blob:",
     "media-src 'self'",
     "font-src 'self'",
-    "connect-src 'self'",
+    // blob: lets Three.js ImageBitmapLoader read embedded GLB textures.
+    "connect-src 'self' blob:",
     "worker-src 'self' blob:",
     "frame-src 'self'",
     "object-src 'none'",

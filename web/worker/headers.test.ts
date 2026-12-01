@@ -42,7 +42,7 @@ test('the page CSP is pinned: wasm may compile, nothing may eval, the network st
       "img-src 'self' data: blob:",
       "media-src 'self'",
       "font-src 'self'",
-      "connect-src 'self'",
+      "connect-src 'self' blob:",
       "worker-src 'self' blob:",
       "frame-src 'self'",
       "object-src 'none'",
@@ -53,7 +53,7 @@ test('the page CSP is pinned: wasm may compile, nothing may eval, the network st
   );
   const directive = (name: string) => csp('page').split('; ').find((d) => d.startsWith(`${name} `));
   assert.equal(directive('script-src'), "script-src 'self' 'wasm-unsafe-eval'", 'no CDN for the Rive wasm');
-  assert.equal(directive('connect-src'), "connect-src 'self'", 'blocks the runtime falling back to a CDN');
+  assert.equal(directive('connect-src'), "connect-src 'self' blob:", 'allows same-origin and blob GLB textures, never remote CDNs');
   assert.doesNotMatch(csp('page'), /'unsafe-eval'|'unsafe-inline'|https?:/);
 });
 

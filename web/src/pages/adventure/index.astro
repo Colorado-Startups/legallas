@@ -1,0 +1,60 @@
+---
+// Adventure mode stage (/adventure/): lazy-loaded Three.js WebGL stage backed by authenticated R2 GLB assets
+// (/api/adventure/assets/avatar and table), procedural 3D fallback, static SVG fallback, Night Citadel toggle, and
+// Pause motion control.
+import Room from '../../layouts/Room.astro';
+import '../../styles/adventure.css';
+---
+
+<Room title="Adventure" guide="adventure">
+  <section class="adv" aria-labelledby="adv-title">
+    <header class="adv-head">
+      <div class="adv-head__copy">
+        <h1 id="adv-title" class="t-h1">Adventure</h1>
+        <p class="t-small adv-head__lead">
+          Interactive formation workspace with a 3D stage, entity planning tools, and checklist tracking.
+        </p>
+      </div>
+      <div class="adv-toolbar">
+        <button type="button" class="c-button" data-theme-toggle aria-pressed="false">Night Citadel</button>
+        <button type="button" class="c-button" data-stage-pause aria-pressed="false">Pause motion</button>
+        <button type="button" class="c-button c-button--quiet" data-stage-reset>Reset view</button>
+        <a class="c-button c-button--quiet" href="/">Chambers</a>
+      </div>
+    </header>
+
+    <div class="adv-stage-card">
+      <div class="adv-stage__viewport" data-adventure-stage>
+        <div class="adv-stage__fallback" data-stage-fallback>
+          <svg class="adv-stage__svg" viewBox="0 0 240 160" aria-hidden="true" focusable="false">
+            <ellipse cx="120" cy="134" rx="88" ry="14" fill="none" stroke="currentColor" stroke-width="2" />
+            <path d="M52 126l26-66 42-22 42 22 26 66" fill="none" stroke="currentColor" stroke-width="2" />
+            <circle cx="94" cy="78" r="14" fill="none" stroke="currentColor" stroke-width="2" />
+            <rect x="132" y="92" width="46" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2" />
+          </svg>
+          <p class="t-small">Static stage view ready when WebGL is paused or unavailable.</p>
+        </div>
+      </div>
+      <div class="adv-stage__bar">
+        <p class="t-caption adv-stage__status" data-stage-status role="status">Preparing stage.</p>
+        <a class="t-caption" href="/checklist/">Open checklist</a>
+      </div>
+    </div>
+
+    <div class="adv-hud" data-quest-hud>
+      <section class="adv-hud__placeholder" aria-labelledby="adv-hud-title">
+        <h2 id="adv-hud-title" class="t-h2">Act I Formation Workspace</h2>
+        <p class="t-small">
+          Entity selection, 30-day Section 83(b) tracking, and checklist workflows connect directly to your room records.
+        </p>
+        <div class="adv-hud__links">
+          <a class="c-button c-button--primary" href="/entity/">Compare entities</a>
+          <a class="c-button" href="/checklist/">Company checklist</a>
+          <a class="c-button c-button--quiet" href="/documents/">Documents</a>
+        </div>
+      </section>
+    </div>
+  </section>
+</Room>
+
+<script src="../../scripts/adventure/boot.ts"></script>

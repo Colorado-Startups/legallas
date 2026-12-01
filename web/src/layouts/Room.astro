@@ -37,6 +37,7 @@ const path = Astro.url.pathname;
 const under = (...prefixes: string[]) => prefixes.some((prefix) => path.startsWith(prefix));
 const onActivity = path.startsWith('/activity');
 const onProposals = path.startsWith('/proposals');
+const onAdventure = path.startsWith('/adventure');
 
 // The matter config is gitignored, so CI and fresh clones build with the generic banner (scripts/room-config.ts).
 const banner = config?.banner ?? 'Confidential. Attorney Eyes Only.';
@@ -114,6 +115,9 @@ const assistantAttr = names.assistantName === DEFAULT_ASSISTANT_NAME ? undefined
           </ul>
         </nav>
         <div class="c-header__tools">
+          <a class="c-button c-button--quiet c-header__mode" href={onAdventure ? '/' : '/adventure/'} data-mode-toggle>
+            {onAdventure ? 'Chambers' : 'Adventure'}
+          </a>
           <button type="button" class="c-button c-button--primary" data-ask-open aria-keyshortcuts="Control+K Meta+K">
             <span class="c-header__glyph" data-glyph-slot aria-hidden="true"><LegallasGlyph size={20} /></span>
             <span>Ask</span>

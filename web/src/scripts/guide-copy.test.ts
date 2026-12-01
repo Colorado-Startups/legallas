@@ -94,6 +94,8 @@ test('an against id or violation id that does not resolve, or a value with contr
 
 test('isGuidePage accepts the page keys only', () => {
   assert.equal(isGuidePage('overview'), true);
+  assert.equal(isGuidePage('adventure'), true);
+  assert.equal(isGuidePage('checklist'), true);
   assert.equal(isGuidePage('ask'), false);
   assert.equal(isGuidePage(undefined), false);
 });
