@@ -148,7 +148,7 @@ test('a visual by slug or id returns its text as case data, its tab and room lin
   assert.deepEqual([image.mimeType, new Uint8Array(Buffer.from(image.data, 'base64'))], ['image/png', PNG]);
   assert.deepEqual(claude.audits, [{ action: 'ai_read', documentId: 'vis-route-map' }]);
   assert.deepEqual(
-    claude.sqlite.prepare("SELECT action, document_id FROM audit_log WHERE action = 'download'").all(),
+    claude.sqlite.prepare("SELECT action, document_id FROM audit_log WHERE action = 'download'").all().map((row) => ({ ...row })),
     [{ action: 'download', document_id: 'vis-route-map' }],
     'the PNG is a byte pull',
   );
