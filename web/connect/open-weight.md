@@ -10,8 +10,8 @@ pages and cite them back. Read-only.
 
 | Your model runs | What leaves your computer | Good for |
 |---|---|---|
-| On your computer (LM Studio) | Only OpenCode's calls to the room | The most private; needs 16 GB of memory |
-| On OpenRouter | Your questions and what the room returns, to OpenRouter and the model's host. Zero retention there has one exception, below | Any computer |
+| On your computer (Ollama / LM Studio) | Only your client's MCP calls to the room | The most private; needs local GPU or unified memory |
+| On OpenRouter (ZDR) | Your questions and what the room returns, to OpenRouter and a pinned US host. Zero retention exception below | Any computer |
 
 Only open-weight models, such as NVIDIA's Nemotron, OpenAI's gpt-oss, Google's Gemma or Meta's Llama. The only closed models
 allowed are Claude, Copilot and Harvey, so never GPT, Gemini or Grok. The room can't check this for you: once desktop apps are
@@ -87,10 +87,64 @@ OpenCode picks them up as one skill folder, `legallas`. Download it from the set
 `.agents/skills/` in one project; `~/.claude/skills/` works too. Then ask for a kit by name, for example "Build a
 matter board from the room." The same folder is in the Legallas repository at `web/connect/skill/legallas/`.
 
+## Personal bearer tokens (Antigravity, OpenCode, Ollama, Zed, Goose)
+
+Instead of browser OAuth, any desktop app, IDE, or CLI tool can connect with a personal bearer token (`lgl_...`). Personal tokens map to the `desktop` client profile (`standard` responses and embedded visual images, matching Claude), are stored hashed in D1, and can be revoked individually:
+
+1. Open `https://mcp.room.example.com/connections` and sign in with your room email.
+2. Under **Personal MCP tokens**, name your machine (for example `Laptop`) and your AI client (`Antigravity`, `OpenCode`, `Zed`, `Goose`, or `Ollama`), then choose **Create personal token**.
+3. Copy the token shown once (`lgl_...`) into one of the configs below:
+
+**Antigravity** (`~/.gemini/antigravity/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "legallas": {
+      "serverUrl": "https://mcp.room.example.com/mcp",
+      "headers": { "Authorization": "Bearer lgl_YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+**OpenCode** (`~/.config/opencode/opencode.json` remote server with bearer header):
+
+```json
+{
+  "mcp": {
+    "legallas": {
+      "type": "remote",
+      "url": "https://mcp.room.example.com/mcp",
+      "headers": { "Authorization": "Bearer lgl_YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+**Zed** (`settings.json` under `context_servers`):
+
+```json
+{
+  "context_servers": {
+    "legallas": {
+      "settings": {
+        "url": "https://mcp.room.example.com/mcp",
+        "headers": { "Authorization": "Bearer lgl_YOUR_TOKEN" }
+      }
+    }
+  }
+}
+```
+
+**Goose** (`~/.config/goose/config.yaml`): set `type: streamable_http`, `uri: https://mcp.room.example.com/mcp`, and `headers: { Authorization: "Bearer lgl_YOUR_TOKEN" }`.
+
+**Ollama / CLI bridges**: pair local weights (or cloud ZDR providers) with `npx mcp-remote https://mcp.room.example.com/mcp --header "Authorization: Bearer lgl_YOUR_TOKEN"`.
+
 ## What the room's owner does once
 
 1. Allow desktop apps: add `http://127.0.0.1` to `MCP_REDIRECT_ALLOW` in the room's MCP settings (`web/wrangler.mcp.jsonc`),
-   then deploy. Any program on a member's computer can then start a sign-in, so leave it out until a member needs it.
+   then deploy. Any program on a member's computer can then start a sign-in, so leave it out until a member needs it. (Personal bearer tokens on `/connections` do not require changing `MCP_REDIRECT_ALLOW`.)
 
 In a room set to zero retention only (`AI_POLICY` set to `"zdr"`, `mcp/retention.ts`), also confirm each member: check with
 them that their setup matches "Before you start" and step 1 above, then add their OpenCode client ID (listed on

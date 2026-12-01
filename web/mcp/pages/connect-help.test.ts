@@ -286,10 +286,10 @@ test('connect is self-contained: no scripts, no style attributes, no em dashes, 
   assert.ok(!connectHtml.includes('—') && !decodeURIComponent(urls(connectHtml).join(' ')).includes('—'), 'no em dashes, in mailto bodies too');
   assert.ok(!connectHtml.replace('<!doctype html>', '').includes('!'), 'no exclamation marks');
   assert.ok(!connectHtml.includes('prefers-color-scheme') && connectHtml.includes('color-scheme:light'));
-  // 40 KB until the panel (2026-11-06): one action per AI with the room's link in it, the OpenCode config included.
+  // 42 KB until #110 (2026-12-01): added personal bearer token wizard, desktop client configs, and ZDR host table.
   for (const [name, page] of [['unset', connectHtml], ['shared registration', sharedHtml], ['pro, shared registration', proHtml]] as const) {
     const bytes = new TextEncoder().encode(page).length;
-    assert.ok(bytes < 42_000, `${name}: ${bytes} bytes`);
+    assert.ok(bytes < 45_000, `${name}: ${bytes} bytes`);
   }
   const labelled = new Set([...connectHtml.matchAll(/<label for="([^"]+)">/g)].map((m) => m[1]));
   for (const m of connectHtml.matchAll(/<input class="input" id="([^"]+)"/g)) assert.ok(labelled.has(m[1]), m[1]);
