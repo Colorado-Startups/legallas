@@ -145,12 +145,17 @@ export function hostChat(
   return chatStream(fetcher, { url: target.url, apiKey: target.apiKey, label: HOST_LABEL, timeoutMs: HOST_TIMEOUT_MS }, input, options);
 }
 
+/** Structural Workers AI-compatible interface with no ambient Workers types so `scripts/` can import this module. */
+export interface HostAiRun {
+  run(model: string, input: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<unknown>;
+}
+
 /**
- * Wraps an open ASK_HOST target as a Workers AI-compatible `Pick<Ai, 'run'>` binding for Research tool steps:
- * streaming calls delegate to `hostChat`; non-streaming calls POST to the host's chat completions URL with ZDR
- * rules intact and return parsed OpenAI choices JSON.
+ * Wraps an open ASK_HOST target as a Workers AI-compatible `run` binding for Research tool steps: streaming calls
+ * delegate to `hostChat`; non-streaming calls POST to the host's chat completions URL with ZDR rules intact and
+ * return parsed OpenAI choices JSON.
  */
-export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: Fetcher = fetch): Pick<Ai, 'run'> {
+export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: Fetcher = fetch): HostAiRun {
   return {
     async run(_model: string, input: Record<string, unknown>, options?: { signal?: AbortSignal }) {
       if (input.stream) {
@@ -183,5 +188,5 @@ export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: 
       if (!response.ok) throw new ChatUnavailable(`${HOST_LABEL}_http_${response.status}`);
       return await response.json();
     },
-  } as unknown as Pick<Ai, 'run'>;
+  };
 }

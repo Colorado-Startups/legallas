@@ -110,7 +110,7 @@ export function researchBindings(env: ResearchEnv, options: { local: boolean; wa
   const groq = groqGate(env, { local: localGate });
   if (!host.open && host.reason !== 'off') console.error('ask_host_closed', host.reason);
   const metered = withSpendGuards(env, { waitUntil: options.waitUntil, local: options.local });
-  const hostAi = host.open ? hostAiBinding(host, options.fetcher) : null;
+  const hostAi = host.open ? (hostAiBinding(host, options.fetcher) as unknown as Pick<Ai, 'run'>) : null;
   return {
     stepAi: hostAi ?? metered.AI,
     finalAi: hostAi ?? metered.AI,
