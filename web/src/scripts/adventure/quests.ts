@@ -37,6 +37,7 @@ let selectedMission: FounderMissionId = 'launch';
 let selectedTrack: ProcessTrackId = 'entity-forge';
 let folderSyncedTrack: ProcessTrackId | null = null;
 let lastUploadedDoc: { id: string; path: string; controlSeq: number | null } | null = null;
+let lastMatchedItemId: string | null = null;
 let pendingChecklistMatch: { itemId: string; folder: string } | null = null;
 let nextActionKind: MissionActionKind = 'focus-station';
 let nextActionTrack: ProcessTrackId = 'entity-forge';
@@ -126,6 +127,35 @@ async function runChecklistMutation(
   }
 }
 
+async function matchDocumentToChecklist(
+  doc: Document,
+  controller: StageController | null,
+  itemId: string,
+  documentId: string,
+  statusTarget: HTMLElement | null,
+  successMessage: string,
+  restoreUploaded: { id: string; path: string; controlSeq: number | null } | null,
+): Promise<boolean> {
+  const prevMatchedId = lastMatchedItemId;
+  lastUploadedDoc = null;
+  lastMatchedItemId = itemId;
+  const ok = await runChecklistMutation(
+    doc,
+    controller,
+    '/api/checklist/matches',
+    'POST',
+    { itemId, documentId, signed: 'yes' },
+    statusTarget,
+    successMessage,
+  );
+  if (!ok) {
+    lastUploadedDoc = restoreUploaded;
+    lastMatchedItemId = prevMatchedId;
+    renderAll(doc, controller);
+  }
+  return ok;
+}
+
 async function uploadRoomFile(
   doc: Document,
   controller: StageController | null,
@@ -190,15 +220,14 @@ async function uploadRoomFile(
 
   const uploaded = result.data;
   if (autoMatchItemId) {
-    lastUploadedDoc = null;
-    await runChecklistMutation(
+    await matchDocumentToChecklist(
       doc,
       controller,
-      '/api/checklist/matches',
-      'POST',
-      { itemId: autoMatchItemId, documentId: uploaded.id, signed: 'yes' },
+      autoMatchItemId,
+      uploaded.id,
       statusEl,
       `Uploaded ${uploaded.path}${uploaded.controlSeq ? ` (#${uploaded.controlSeq})` : ''} and marked checklist item In place.`,
+      null,
     );
     return;
   }
@@ -257,9 +286,10 @@ function renderStationChecklist(
 ): void {
   const list = doc.querySelector<HTMLElement>(`[data-station-checklist="${trackId}"]`);
   if (!list) return;
+  const prio = (item: ChecklistItemLite) => (item.id === lastMatchedItemId ? -1 : (CHKL_PRIORITY[item.status] ?? 9));
   const visible = items
     .filter((i) => i.status !== 'not_yet')
-    .sort((a, b) => (CHKL_PRIORITY[a.status] ?? 9) - (CHKL_PRIORITY[b.status] ?? 9));
+    .sort((a, b) => prio(a) - prio(b));
   if (visible.length === 0) {
     const empty = doc.createElement('li');
     empty.className = 't-caption hud-muted';
@@ -268,7 +298,7 @@ function renderStationChecklist(
     return;
   }
   const statusEl = doc.querySelector<HTMLElement>('[data-upload-status]');
-  const rows = visible.slice(0, 8).map((item) => {
+  const rows = visible.slice(0, 10).map((item) => {
     const li = doc.createElement('li');
     li.className = 'hud-mini-row';
     li.dataset.checklistItemId = item.id;
@@ -884,16 +914,15 @@ export async function mountFormationHud(doc: Document = document, controller: St
     if (!uploaded || !itemId) return;
     void (async () => {
       if (matchBtn) matchBtn.disabled = true;
-      const ok = await runChecklistMutation(
+      await matchDocumentToChecklist(
         doc,
         controller,
-        '/api/checklist/matches',
-        'POST',
-        { itemId, documentId: uploaded.id, signed: 'yes' },
+        itemId,
+        uploaded.id,
         statusEl,
         `Matched ${uploaded.path} to checklist item.`,
+        uploaded,
       );
-      if (ok) lastUploadedDoc = null;
       if (matchBtn) matchBtn.disabled = false;
     })();
   });
