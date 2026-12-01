@@ -1,46 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
-// Lazy Three.js stage for /adventure/. Loads private R2 GLB slots (/api/adventure/assets/avatar and table) when
-// present and falls back cleanly to procedural Three.js geometry so Apache-2.0 checkouts render without binaries.
-// Renders 6 clickable Realm Beacons mapped to the Startup Founder Journey processes with Raycaster focus and particle
-// celebration bursts.
+// Living 3D War Room stage for /adventure/:
+// - Loads private R2 GLB assets (avatar.glb + table.glb) with clean procedural fallbacks
+// - Builds 6 distinct architectural monuments around the Realm Table that physically grow from real company readiness
+// - Walks the character avatar between stations (playing Walking clip only while moving, then standing attentively)
+// - Projects interactive 3D waypoint label pins over each monument synchronized with Raycaster click & hover
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { StageController, TrackVisualState } from './boot.ts';
+import type { StageController, StageWorldState } from './boot.ts';
+import type { EmberStatus, TrackVisualState } from './quests-model.ts';
 
 export interface StageOptions {
   paused: boolean;
   nightCitadel: boolean;
+  pinLayer?: HTMLElement | null;
   onStatus: (text: string) => void;
   onSelectTrack?: (trackId: string) => void;
 }
 
-const DEFAULT_CAMERA = new THREE.Vector3(0.45, 2.05, 4.35);
-const DEFAULT_TARGET = new THREE.Vector3(0, 0.88, 0);
+const DEFAULT_CAMERA = new THREE.Vector3(0.35, 2.55, 4.75);
+const DEFAULT_TARGET = new THREE.Vector3(0, 0.72, 0);
 
-interface BeaconLayout {
+interface StationSpec {
   id: string;
-  anchor: [number, number, number];
+  shortLabel: string;
+  angle: number;
+  radius: number;
   camera: [number, number, number];
   target: [number, number, number];
+  pinHeight: number;
 }
 
-const BEACON_LAYOUTS: readonly BeaconLayout[] = [
-  { id: 'entity-forge', anchor: [1.32, 0.16, 0.56], camera: [2.25, 1.95, 2.55], target: [0.68, 0.82, 0.24] },
-  { id: 'dataroom-vault', anchor: [0.68, 0.16, 1.24], camera: [1.25, 2.05, 3.35], target: [0.35, 0.85, 0.52] },
-  { id: 'ip-team', anchor: [-0.88, 0.16, 1.16], camera: [-1.65, 1.95, 3.25], target: [-0.42, 0.92, 0.44] },
-  { id: 'commercial-ops', anchor: [-1.42, 0.16, -0.22], camera: [-2.45, 2.05, 2.35], target: [-0.55, 0.88, -0.05] },
-  { id: 'fundraising-round', anchor: [-0.52, 0.16, -1.26], camera: [-1.15, 2.25, 2.95], target: [-0.22, 0.9, -0.35] },
-  { id: 'litigation-shield', anchor: [1.02, 0.16, -1.04], camera: [1.95, 2.1, 2.75], target: [0.46, 0.88, -0.28] },
+const STATIONS: readonly StationSpec[] = [
+  { id: 'entity-forge', shortLabel: '1. Entity', angle: 0.48, radius: 1.66, camera: [2.55, 1.95, 2.35], target: [0.85, 0.65, 0.42], pinHeight: 0.92 },
+  { id: 'dataroom-vault', shortLabel: '2. Data Room', angle: 1.22, radius: 1.66, camera: [1.35, 2.05, 3.45], target: [0.35, 0.72, 0.78], pinHeight: 0.95 },
+  { id: 'ip-team', shortLabel: '3. Team & IP', angle: 2.04, radius: 1.66, camera: [-1.45, 2.05, 3.35], target: [-0.42, 0.72, 0.72], pinHeight: 0.92 },
+  { id: 'commercial-ops', shortLabel: '4. Ops', angle: 2.86, radius: 1.66, camera: [-2.65, 1.95, 2.1], target: [-0.88, 0.68, 0.2], pinHeight: 0.88 },
+  { id: 'fundraising-round', shortLabel: '5. Funding', angle: 3.92, radius: 1.66, camera: [-1.65, 2.25, -2.85], target: [-0.52, 0.72, -0.58], pinHeight: 0.96 },
+  { id: 'litigation-shield', shortLabel: '6. Conflict', angle: 5.38, radius: 1.66, camera: [1.95, 2.15, -2.55], target: [0.58, 0.72, -0.52], pinHeight: 1.02 },
 ];
 
-const REGION_CAMERA: Readonly<Record<string, { pos: [number, number, number]; target: [number, number, number] }>> = {
-  ...Object.fromEntries(BEACON_LAYOUTS.map((b) => [b.id, { pos: b.camera, target: b.target }])),
-  'equity-83b': { pos: [0.65, 2.05, 2.95], target: [0.45, 0.92, 0.15] },
-  'ip-assignment': { pos: [-1.1, 1.8, 3.25], target: [-0.45, 1.05, 0] },
-  'governance-cap': { pos: [0.1, 2.3, 3.6], target: [0, 0.9, 0] },
-  'filings-compliance': { pos: [-0.25, 1.75, 3.85], target: [0, 0.95, 0] },
-};
+const REGION_CAMERA: Readonly<Record<string, { pos: [number, number, number]; target: [number, number, number] }>> = Object.fromEntries(
+  STATIONS.map((s) => [s.id, { pos: s.camera, target: s.target }]),
+);
+
+function shortestAngleDiff(from: number, to: number): number {
+  let diff = (to - from) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
 
 async function fetchGlb(loader: GLTFLoader, slot: 'avatar' | 'table'): Promise<GLTF | null> {
   try {
@@ -72,46 +81,48 @@ function fitToFloor(root: THREE.Object3D, targetHeight: number, floorY: number):
 
 function createProceduralTable(brass: THREE.MeshStandardMaterial, wood: THREE.MeshStandardMaterial): THREE.Group {
   const group = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 0.12, 8), brass);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.62, 0.12, 8), brass);
   base.position.y = 0.06;
-  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.68, 8), wood);
-  pillar.position.y = 0.44;
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.7, 0.09, 8), wood);
-  top.position.y = 0.81;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.025, 8, 24), brass);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.64, 8), wood);
+  pillar.position.y = 0.42;
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.78, 0.09, 8), wood);
+  top.position.y = 0.76;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.028, 8, 32), brass);
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.84;
-  const ledger = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 0.28), brass);
-  ledger.position.set(-0.14, 0.88, 0.08);
-  ledger.rotation.y = 0.22;
-  group.add(base, pillar, top, rim, ledger);
+  rim.position.y = 0.79;
+  const mapPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.34), brass);
+  mapPlate.position.set(0, 0.82, 0);
+  mapPlate.rotation.y = 0.3;
+  group.add(base, pillar, top, rim, mapPlate);
   return group;
 }
 
 function createProceduralGuide(forest: THREE.MeshStandardMaterial, brass: THREE.MeshStandardMaterial): THREE.Group {
   const group = new THREE.Group();
-  const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.28, 12), forest);
-  cloak.position.y = 0.64;
-  const shoulders = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.34, 12), forest);
-  shoulders.position.y = 1.24;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), brass);
-  head.position.y = 1.56;
-  const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 1.72, 8), brass);
-  staff.position.set(0.34, 0.86, 0.08);
+  const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.18, 12), forest);
+  cloak.position.y = 0.59;
+  const shoulders = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.32, 12), forest);
+  shoulders.position.y = 1.14;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), brass);
+  head.position.y = 1.44;
+  const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, 1.58, 8), brass);
+  staff.position.set(0.3, 0.79, 0.06);
   const seal = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), forest);
-  seal.position.set(0.34, 1.76, 0.08);
+  seal.position.set(0.3, 1.62, 0.06);
   group.add(cloak, shoulders, head, staff, seal);
   return group;
 }
 
-interface BeaconNode {
-  id: string;
+interface MonumentRig {
+  spec: StationSpec;
   group: THREE.Group;
-  crystal: THREE.Mesh;
   ring: THREE.Mesh;
-  mat: THREE.MeshStandardMaterial;
-  baseY: number;
+  ringMat: THREE.MeshStandardMaterial;
+  coreMat: THREE.MeshStandardMaterial;
+  pct: number;
   state: TrackVisualState;
+  pinBtn: HTMLButtonElement | null;
+  updateVisual: (world: StageWorldState, dt: number, elapsed: number) => void;
 }
 
 interface SparkBurst {
@@ -121,9 +132,14 @@ interface SparkBurst {
   duration: number;
 }
 
+function tagTrack(obj: THREE.Object3D, id: string, targets: THREE.Object3D[]): void {
+  obj.userData = { trackId: id };
+  targets.push(obj);
+}
+
 export async function mountStage(mount: HTMLElement, options: StageOptions): Promise<StageController> {
   const width = Math.max(mount.clientWidth, 320);
-  const height = Math.max(mount.clientHeight, 260);
+  const height = Math.max(mount.clientHeight, 320);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -133,114 +149,337 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   mount.replaceChildren(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 40);
+  const camera = new THREE.PerspectiveCamera(39, width / height, 0.1, 45);
   camera.position.copy(DEFAULT_CAMERA);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(DEFAULT_TARGET);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
-  controls.minDistance = 2.0;
-  controls.maxDistance = 8.2;
+  controls.minDistance = 2.2;
+  controls.maxDistance = 8.6;
   controls.minPolarAngle = 0.24;
-  controls.maxPolarAngle = Math.PI * 0.48;
+  controls.maxPolarAngle = Math.PI * 0.47;
   controls.update();
 
-  const ambient = new THREE.AmbientLight(0xffffff, 1.15);
-  const keyLight = new THREE.DirectionalLight(0xfff4de, 1.9);
-  keyLight.position.set(3.2, 5.4, 4.0);
-  const rimLight = new THREE.DirectionalLight(0x6dd3a6, 0.78);
-  rimLight.position.set(-3.5, 2.8, -2.5);
-  scene.add(ambient, keyLight, rimLight);
+  // Warm War-Table lighting + architectural rim fill
+  const ambient = new THREE.AmbientLight(0xffffff, 1.05);
+  const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
+  keyLight.position.set(3.5, 5.8, 4.2);
+  const tableLantern = new THREE.PointLight(0xffcb78, 2.2, 5.5, 1.4);
+  tableLantern.position.set(0, 1.55, 0);
+  const rimLight = new THREE.DirectionalLight(0x6ad9ab, 0.85);
+  rimLight.position.set(-4.0, 3.0, -3.2);
+  scene.add(ambient, keyLight, tableLantern, rimLight);
 
-  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x243b31, roughness: 0.78, metalness: 0.12 });
-  const ringMat = new THREE.MeshStandardMaterial({ color: 0xb79652, roughness: 0.42, metalness: 0.65 });
-  const forestMat = new THREE.MeshStandardMaterial({ color: 0x26543f, roughness: 0.65, metalness: 0.1 });
+  const floorY = 0.14;
+  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x20352c, roughness: 0.78, metalness: 0.14 });
+  const compassMat = new THREE.MeshStandardMaterial({ color: 0xc29f57, roughness: 0.36, metalness: 0.72 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x35444e, roughness: 0.75, metalness: 0.18 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x4b3626, roughness: 0.72, metalness: 0.08 });
+  const forestMat = new THREE.MeshStandardMaterial({ color: 0x26543f, roughness: 0.62, metalness: 0.12 });
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 2.0, 0.12, 36), plinthMat);
-  plinth.position.y = 0.06;
-  const plinthRing = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.022, 8, 48), ringMat);
-  plinthRing.rotation.x = Math.PI / 2;
-  plinthRing.position.y = 0.12;
-  scene.add(plinth, plinthRing);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.38, 2.55, floorY, 48), plinthMat);
+  plinth.position.y = floorY / 2;
+  const outerRim = new THREE.Mesh(new THREE.TorusGeometry(2.38, 0.026, 8, 64), compassMat);
+  outerRim.rotation.x = Math.PI / 2;
+  outerRim.position.y = floorY + 0.01;
+  const innerCircle = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.014, 6, 64), compassMat);
+  innerCircle.rotation.x = Math.PI / 2;
+  innerCircle.position.y = floorY + 0.008;
+  scene.add(plinth, outerRim, innerCircle);
 
-  const floorY = 0.12;
+  // Subtle brass ambient motes
+  const moteCount = 64;
+  const motePos = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i += 1) {
+    const a = (i / moteCount) * Math.PI * 2;
+    const r = 0.5 + ((i * 37) % 100) * 0.018;
+    motePos[i * 3] = Math.cos(a) * r;
+    motePos[i * 3 + 1] = 0.35 + ((i * 19) % 100) * 0.016;
+    motePos[i * 3 + 2] = Math.sin(a) * r;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  const moteMat = new THREE.PointsMaterial({ color: 0xe4c786, size: 0.032, transparent: true, opacity: 0.45 });
+  const motes = new THREE.Points(moteGeo, moteMat);
+  scene.add(motes);
+
+  // Load GLB table & guide avatar
   const loader = new GLTFLoader();
   const [avatarGltf, tableGltf] = await Promise.all([fetchGlb(loader, 'avatar'), fetchGlb(loader, 'table')]);
 
-  let mixer: THREE.AnimationMixer | null = null;
-  let walkAction: THREE.AnimationAction | null = null;
-  let avatarRoot: THREE.Object3D;
   let tableRoot: THREE.Object3D;
-
   if (tableGltf) {
     tableRoot = tableGltf.scene;
-    fitToFloor(tableRoot, 0.92, floorY);
+    fitToFloor(tableRoot, 0.88, floorY);
   } else {
-    tableRoot = createProceduralTable(ringMat, woodMat);
+    tableRoot = createProceduralTable(compassMat, woodMat);
     tableRoot.position.y = floorY;
   }
-  tableRoot.position.x = 0.56;
   scene.add(tableRoot);
+
+  let mixer: THREE.AnimationMixer | null = null;
+  let walkAction: THREE.AnimationAction | null = null;
+  let idleAction: THREE.AnimationAction | null = null;
+  let avatarRoot: THREE.Object3D;
 
   if (avatarGltf) {
     avatarRoot = avatarGltf.scene;
-    fitToFloor(avatarRoot, 1.75, floorY);
+    fitToFloor(avatarRoot, 1.56, floorY);
     if (avatarGltf.animations.length > 0) {
       mixer = new THREE.AnimationMixer(avatarRoot);
-      const walk = avatarGltf.animations.find((clip) => /walk/i.test(clip.name));
-      const clip = walk ?? avatarGltf.animations[0]!;
-      walkAction = mixer.clipAction(clip);
-      walkAction.timeScale = walk ? 0.55 : 0.85;
-      walkAction.play();
+      const walkClip = avatarGltf.animations.find((clip) => /walk/i.test(clip.name));
+      const baseClip = avatarGltf.animations.find((clip) => clip !== walkClip);
+      if (walkClip) {
+        walkAction = mixer.clipAction(walkClip);
+        walkAction.play();
+        walkAction.paused = true;
+      }
+      if (baseClip) {
+        idleAction = mixer.clipAction(baseClip);
+        idleAction.timeScale = 0.45;
+        idleAction.play();
+      }
     }
   } else {
-    avatarRoot = createProceduralGuide(forestMat, ringMat);
+    avatarRoot = createProceduralGuide(forestMat, compassMat);
     avatarRoot.position.y = floorY;
   }
-  avatarRoot.position.x = -0.54;
-  avatarRoot.rotation.y = 0.28;
+
+  let currentAvatarAngle = STATIONS[0]!.angle - 0.34;
+  let targetAvatarAngle = currentAvatarAngle;
+  const avatarOrbitRadius = 1.06;
+  avatarRoot.position.x = Math.cos(currentAvatarAngle) * avatarOrbitRadius;
+  avatarRoot.position.z = Math.sin(currentAvatarAngle) * avatarOrbitRadius;
+  avatarRoot.lookAt(new THREE.Vector3(Math.cos(STATIONS[0]!.angle) * 1.66, avatarRoot.position.y, Math.sin(STATIONS[0]!.angle) * 1.66));
   scene.add(avatarRoot);
 
-  const beaconGeo = new THREE.OctahedronGeometry(0.11, 0);
-  const beaconPedestalGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.05, 8);
-  const beaconRingGeo = new THREE.TorusGeometry(0.14, 0.015, 6, 20);
-  const pickTargets: THREE.Mesh[] = [];
-  const beacons = new Map<string, BeaconNode>();
+  // Build 6 distinct architectural monuments + projected 3D waypoint pins
+  const pickTargets: THREE.Object3D[] = [];
+  const monuments = new Map<string, MonumentRig>();
+  const pinElements: HTMLButtonElement[] = [];
 
-  for (const spec of BEACON_LAYOUTS) {
+  if (options.pinLayer) options.pinLayer.replaceChildren();
+
+  for (const spec of STATIONS) {
     const group = new THREE.Group();
-    group.position.set(spec.anchor[0], floorY, spec.anchor[2]);
-    const pedestal = new THREE.Mesh(beaconPedestalGeo, woodMat);
-    pedestal.position.y = 0.025;
-    const ring = new THREE.Mesh(beaconRingGeo, ringMat);
+    const x = Math.cos(spec.angle) * spec.radius;
+    const z = Math.sin(spec.angle) * spec.radius;
+    group.position.set(x, floorY, z);
+
+    // Pedestal base + active ring + radial brass line to center table
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.31, 0.09, 8), stoneMat);
+    base.position.y = 0.045;
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: 0x9c8248,
+      emissive: 0x3a2f15,
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
+      metalness: 0.65,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.018, 6, 28), ringMat);
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.055;
-    const mat = new THREE.MeshStandardMaterial({
+    ring.position.y = 0.095;
+    tagTrack(base, spec.id, pickTargets);
+    group.add(base, ring);
+
+    // Spokes on floor linking center table to each monument
+    const spokeGeo = new THREE.BoxGeometry(spec.radius - 0.65, 0.008, 0.016);
+    const spoke = new THREE.Mesh(spokeGeo, compassMat);
+    spoke.position.set(Math.cos(spec.angle) * (spec.radius * 0.52), floorY + 0.006, Math.sin(spec.angle) * (spec.radius * 0.52));
+    spoke.rotation.y = -spec.angle;
+    scene.add(spoke);
+
+    const coreMat = new THREE.MeshStandardMaterial({
       color: 0x4b5d6b,
       emissive: 0x1a2630,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.4,
       roughness: 0.28,
-      metalness: 0.55,
+      metalness: 0.5,
     });
-    const crystal = new THREE.Mesh(beaconGeo, mat);
-    const baseY = 0.26;
-    crystal.position.y = baseY;
-    crystal.userData = { trackId: spec.id };
-    ring.userData = { trackId: spec.id };
-    pedestal.userData = { trackId: spec.id };
-    group.add(pedestal, ring, crystal);
+
+    let updateVisual: MonumentRig['updateVisual'] = () => {};
+
+    if (spec.id === 'entity-forge') {
+      const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.16), stoneMat);
+      anvil.position.y = 0.16;
+      const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), coreMat);
+      flame.position.y = 0.42;
+      tagTrack(anvil, spec.id, pickTargets);
+      tagTrack(flame, spec.id, pickTargets);
+      group.add(anvil, flame);
+      updateVisual = (world, dt, elapsed) => {
+        const st: EmberStatus = world.emberStatus;
+        if (st === 'filed') {
+          coreMat.color.setHex(0x3b9874);
+          coreMat.emissive.setHex(0x286e52);
+          coreMat.emissiveIntensity = 0.9;
+        } else if (st === 'urgent' || st === 'overdue') {
+          coreMat.color.setHex(0xd0585e);
+          coreMat.emissive.setHex(0x8e242b);
+          coreMat.emissiveIntensity = 0.9 + Math.sin(elapsed * 5) * 0.35;
+        } else if (st === 'open') {
+          coreMat.color.setHex(0xd8ba76);
+          coreMat.emissive.setHex(0xa37c2d);
+          coreMat.emissiveIntensity = 0.85;
+        } else {
+          coreMat.color.setHex(0x4b5d6b);
+          coreMat.emissive.setHex(0x1f2d38);
+          coreMat.emissiveIntensity = 0.3;
+        }
+        flame.rotation.y += dt * 1.1;
+        flame.position.y = 0.4 + Math.sin(elapsed * 2.5) * 0.03;
+      };
+    } else if (spec.id === 'dataroom-vault') {
+      const pillars: { pillar: THREE.Mesh; cap: THREE.Mesh; mat: THREE.MeshStandardMaterial }[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        const pMat = new THREE.MeshStandardMaterial({
+          color: 0x3b4d5a,
+          emissive: 0x16222b,
+          emissiveIntensity: 0.3,
+          roughness: 0.38,
+          metalness: 0.45,
+        });
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.45, 6), pMat);
+        pillar.position.set(Math.cos(a) * 0.13, 0.09 + 0.225, Math.sin(a) * 0.13);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.03, 0.055), compassMat);
+        cap.visible = false;
+        tagTrack(pillar, spec.id, pickTargets);
+        group.add(pillar, cap);
+        pillars.push({ pillar, cap, mat: pMat });
+      }
+      updateVisual = (world) => {
+        const pct = (world.trackPcts['dataroom-vault'] ?? 0) / 100;
+        const counts = world.folderFileCounts;
+        for (let i = 0; i < pillars.length; i += 1) {
+          const item = pillars[i]!;
+          const files = counts[i] ?? 0;
+          const active = pct >= (i + 1) / 12 || files > 0 || (world.trackPcts['dataroom-vault'] ?? 0) >= 50;
+          const scaleY = active ? Math.min(1.25, 0.65 + Math.min(files, 3) * 0.18) : 0.28;
+          item.pillar.scale.y = scaleY;
+          item.pillar.position.y = 0.09 + 0.225 * scaleY;
+          item.mat.color.setHex(files > 0 ? 0x3b9874 : active ? 0xc8a862 : 0x3b4d5a);
+          item.mat.emissive.setHex(files > 0 ? 0x266a4e : active ? 0x7a5c1d : 0x16222b);
+          item.cap.visible = files > 0;
+          item.cap.position.set(item.pillar.position.x, 0.11 + 0.45 * scaleY, item.pillar.position.z);
+        }
+      };
+    } else if (spec.id === 'ip-team') {
+      const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.04, 0.28, 6), coreMat);
+      shield.position.y = 0.34;
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.015, 6, 6), compassMat);
+      frame.position.y = 0.34;
+      tagTrack(shield, spec.id, pickTargets);
+      group.add(shield, frame);
+      updateVisual = (world, dt) => {
+        const pct = (world.trackPcts['ip-team'] ?? 0) / 100;
+        shield.position.y = 0.28 + pct * 0.18;
+        frame.position.y = shield.position.y;
+        shield.rotation.y += dt * (0.4 + pct * 0.9);
+        frame.rotation.y = shield.rotation.y;
+        coreMat.color.setHex(pct >= 0.7 ? 0x3b9874 : pct > 0.1 ? 0x62a98b : 0x4b5d6b);
+        coreMat.emissiveIntensity = 0.35 + pct * 0.65;
+      };
+    } else if (spec.id === 'commercial-ops') {
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.46, 8), compassMat);
+      mast.position.y = 0.31;
+      const beam = new THREE.Group();
+      beam.position.y = 0.5;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 0.02), compassMat);
+      const panL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 0.03, 8), coreMat);
+      panL.position.set(-0.14, -0.07, 0);
+      const panR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 0.03, 8), coreMat);
+      panR.position.set(0.14, -0.07, 0);
+      beam.add(bar, panL, panR);
+      tagTrack(mast, spec.id, pickTargets);
+      tagTrack(bar, spec.id, pickTargets);
+      group.add(mast, beam);
+      updateVisual = (world, dt) => {
+        const pct = (world.trackPcts['commercial-ops'] ?? 0) / 100;
+        beam.rotation.z = (1 - pct) * 0.22;
+        beam.rotation.y += dt * 0.35;
+        coreMat.color.setHex(pct >= 0.6 ? 0xd8ba76 : pct > 0.15 ? 0x6ca289 : 0x4b5d6b);
+        coreMat.emissiveIntensity = 0.35 + pct * 0.65;
+      };
+    } else if (spec.id === 'fundraising-round') {
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), coreMat);
+      core.position.y = 0.42;
+      const outer = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.014, 8, 28), compassMat);
+      outer.position.y = 0.42;
+      outer.rotation.x = 0.55;
+      const inner = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.012, 8, 24), compassMat);
+      inner.position.y = 0.42;
+      inner.rotation.z = 0.7;
+      tagTrack(core, spec.id, pickTargets);
+      tagTrack(outer, spec.id, pickTargets);
+      group.add(core, outer, inner);
+      updateVisual = (world, dt) => {
+        const pct = (world.trackPcts['fundraising-round'] ?? 0) / 100;
+        const speed = 0.45 + pct * 1.4;
+        outer.rotation.y += dt * speed;
+        inner.rotation.x -= dt * speed * 1.25;
+        core.rotation.y += dt * speed;
+        coreMat.color.setHex(pct >= 0.7 ? 0xd8ba76 : pct >= 0.2 ? 0x4da885 : 0x4b5d6b);
+        coreMat.emissive.setHex(pct >= 0.7 ? 0x997423 : 0x1e4033);
+        coreMat.emissiveIntensity = 0.4 + pct * 0.85;
+      };
+    } else {
+      // litigation-shield: Watchtower + Hold Beacon
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.4, 8), stoneMat);
+      tower.position.y = 0.29;
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.08, 8), compassMat);
+      crown.position.y = 0.51;
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), coreMat);
+      beacon.position.y = 0.64;
+      tagTrack(tower, spec.id, pickTargets);
+      tagTrack(beacon, spec.id, pickTargets);
+      group.add(tower, crown, beacon);
+      updateVisual = (world, _dt, elapsed) => {
+        if (world.holdActive) {
+          coreMat.color.setHex(0xd0585e);
+          coreMat.emissive.setHex(0x9b2229);
+          coreMat.emissiveIntensity = 1.0 + Math.sin(elapsed * 6) * 0.45;
+        } else {
+          const pct = (world.trackPcts['litigation-shield'] ?? 0) / 100;
+          coreMat.color.setHex(pct >= 0.5 ? 0x3b9874 : 0x5c7280);
+          coreMat.emissive.setHex(pct >= 0.5 ? 0x22664a : 0x1b2730);
+          coreMat.emissiveIntensity = 0.55;
+        }
+      };
+    }
+
     scene.add(group);
-    pickTargets.push(crystal, pedestal);
-    beacons.set(spec.id, { id: spec.id, group, crystal, ring, mat, baseY, state: 'idle' });
+
+    let pinBtn: HTMLButtonElement | null = null;
+    if (options.pinLayer) {
+      pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'adv-pin';
+      pinBtn.dataset.pinTrack = spec.id;
+      pinBtn.textContent = spec.shortLabel;
+      pinBtn.addEventListener('click', () => {
+        options.onSelectTrack?.(spec.id);
+      });
+      options.pinLayer.appendChild(pinBtn);
+      pinElements.push(pinBtn);
+    }
+
+    monuments.set(spec.id, {
+      spec,
+      group,
+      ring,
+      ringMat,
+      coreMat,
+      pct: 0,
+      state: 'idle',
+      pinBtn,
+      updateVisual,
+    });
   }
 
-  options.onStatus(
-    avatarGltf || tableGltf
-      ? '3D stage active with room models and 6 clickable process beacons. Drag to orbit.'
-      : '3D stage active with procedural models and 6 clickable process beacons. Drag to orbit.',
-  );
+  options.onStatus('War Room ready. Click any 3D monument or waypoint pin to inspect or update your startup.');
 
   let paused = options.paused;
   let disposed = false;
@@ -250,29 +489,73 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   let desiredPos: THREE.Vector3 | null = null;
   let desiredTarget: THREE.Vector3 | null = null;
   let activeSpark: SparkBurst | null = null;
-  let celebrateBoostUntil = 0;
+  let worldState: StageWorldState = {
+    activeTrackId: 'entity-forge',
+    trackStates: { 'entity-forge': 'active' },
+    trackPcts: {},
+    trackBadges: {},
+    folderFileCounts: [0, 0, 0, 0, 0, 0],
+    emberStatus: 'unscheduled',
+    holdActive: null,
+  };
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
+  const projVec = new THREE.Vector3();
+  const lookTarget = new THREE.Vector3();
   let pointerDownPos: { x: number; y: number } | null = null;
 
-  const paintBeacon = (node: BeaconNode, state: TrackVisualState) => {
-    node.state = state;
-    if (state === 'complete') {
-      node.mat.color.setHex(0x3b9874);
-      node.mat.emissive.setHex(0x286e52);
-      node.mat.emissiveIntensity = 0.72;
-      node.crystal.scale.setScalar(1.12);
-    } else if (state === 'active') {
-      node.mat.color.setHex(0xd8ba76);
-      node.mat.emissive.setHex(0x9a782f);
-      node.mat.emissiveIntensity = 0.85;
-      node.crystal.scale.setScalar(1.24);
-    } else {
-      node.mat.color.setHex(0x4b5d6b);
-      node.mat.emissive.setHex(0x1b2833);
-      node.mat.emissiveIntensity = 0.25;
-      node.crystal.scale.setScalar(0.95);
+  const paintMonuments = () => {
+    for (const [id, rig] of monuments.entries()) {
+      const state = worldState.trackStates[id] ?? (id === worldState.activeTrackId ? 'active' : 'idle');
+      rig.state = state;
+      rig.pct = worldState.trackPcts[id] ?? 0;
+      if (state === 'complete') {
+        rig.ringMat.color.setHex(0x3b9874);
+        rig.ringMat.emissive.setHex(0x286e52);
+        rig.ringMat.emissiveIntensity = 0.85;
+        rig.ring.scale.setScalar(1.06);
+      } else if (state === 'active') {
+        rig.ringMat.color.setHex(0xe3c888);
+        rig.ringMat.emissive.setHex(0xa8822e);
+        rig.ringMat.emissiveIntensity = 1.05;
+        rig.ring.scale.setScalar(1.12);
+      } else {
+        rig.ringMat.color.setHex(0x7c7462);
+        rig.ringMat.emissive.setHex(0x24292e);
+        rig.ringMat.emissiveIntensity = 0.25;
+        rig.ring.scale.setScalar(1.0);
+      }
+      if (rig.pinBtn) {
+        const badge = worldState.trackBadges[id] ?? `${rig.pct}%`;
+        rig.pinBtn.textContent = `${rig.spec.shortLabel} · ${badge}`;
+        rig.pinBtn.dataset.pinState = state;
+        rig.pinBtn.setAttribute('aria-pressed', String(id === worldState.activeTrackId));
+      }
+      rig.updateVisual(worldState, 0, elapsed);
+    }
+  };
+
+  const projectPins = () => {
+    const viewW = mount.clientWidth;
+    const viewH = mount.clientHeight;
+    if (!viewW || !viewH) return;
+    for (const rig of monuments.values()) {
+      if (!rig.pinBtn) continue;
+      projVec.set(
+        rig.group.position.x,
+        floorY + rig.spec.pinHeight,
+        rig.group.position.z,
+      );
+      projVec.project(camera);
+      if (projVec.z > 1) {
+        rig.pinBtn.hidden = true;
+        continue;
+      }
+      rig.pinBtn.hidden = false;
+      const sx = Math.round((projVec.x * 0.5 + 0.5) * viewW);
+      const sy = Math.round((-projVec.y * 0.5 + 0.5) * viewH);
+      rig.pinBtn.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
     }
   };
 
@@ -284,43 +567,58 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       (activeSpark.points.material as THREE.Material).dispose();
       activeSpark = null;
     }
-    const anchor = beacons.get(trackId ?? '')?.group.position ?? new THREE.Vector3(0, floorY, 0);
-    const count = 24;
+    const anchor = monuments.get(trackId ?? '')?.group.position ?? new THREE.Vector3(0, floorY, 0);
+    const count = 28;
     const positions = new Float32Array(count * 3);
     const velocities = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) {
       positions[i * 3] = anchor.x;
-      positions[i * 3 + 1] = anchor.y + 0.34;
+      positions[i * 3 + 1] = anchor.y + 0.42;
       positions[i * 3 + 2] = anchor.z;
-      const angle = (i / count) * Math.PI * 2;
-      const speed = 0.55 + (i % 4) * 0.22;
-      velocities[i * 3] = Math.cos(angle) * speed;
-      velocities[i * 3 + 1] = 1.05 + (i % 3) * 0.35;
-      velocities[i * 3 + 2] = Math.sin(angle) * speed;
+      const a = (i / count) * Math.PI * 2;
+      const speed = 0.65 + (i % 4) * 0.24;
+      velocities[i * 3] = Math.cos(a) * speed;
+      velocities[i * 3 + 1] = 1.2 + (i % 3) * 0.35;
+      velocities[i * 3 + 2] = Math.sin(a) * speed;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = new THREE.PointsMaterial({ color: 0xe3c888, size: 0.06, transparent: true, opacity: 0.95 });
+    const mat = new THREE.PointsMaterial({ color: 0xe3c888, size: 0.065, transparent: true, opacity: 0.95 });
     const points = new THREE.Points(geo, mat);
     scene.add(points);
-    activeSpark = { points, velocities, age: 0, duration: 1.3 };
+    activeSpark = { points, velocities, age: 0, duration: 1.4 };
+  };
+
+  const placeAvatarImmediate = (angle: number) => {
+    currentAvatarAngle = angle;
+    avatarRoot.position.x = Math.cos(angle) * avatarOrbitRadius;
+    avatarRoot.position.z = Math.sin(angle) * avatarOrbitRadius;
+    const st = STATIONS.find((s) => s.id === worldState.activeTrackId);
+    if (st) {
+      lookTarget.set(Math.cos(st.angle) * st.radius, avatarRoot.position.y, Math.sin(st.angle) * st.radius);
+      avatarRoot.lookAt(lookTarget);
+    }
+    if (walkAction) walkAction.paused = true;
   };
 
   const renderOnce = () => {
     if (disposed) return;
     controls.update();
     renderer.render(scene, camera);
+    projectPins();
   };
 
   const setTheme = (nightCitadel: boolean) => {
     if (nightCitadel) {
-      plinthMat.color.setHex(0x182530);
-      ambient.intensity = 1.05;
-      rimLight.intensity = 1.0;
+      plinthMat.color.setHex(0x16222c);
+      ambient.intensity = 1.0;
+      tableLantern.intensity = 2.6;
+      rimLight.intensity = 1.1;
     } else {
-      plinthMat.color.setHex(0x284337);
-      ambient.intensity = 1.2;
-      rimLight.intensity = 0.7;
+      plinthMat.color.setHex(0x233b30);
+      ambient.intensity = 1.18;
+      tableLantern.intensity = 1.9;
+      rimLight.intensity = 0.78;
     }
     renderOnce();
   };
@@ -335,10 +633,10 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     elapsed += dt;
 
     if (desiredPos && desiredTarget) {
-      const alpha = 1 - Math.exp(-6 * dt);
+      const alpha = 1 - Math.exp(-5.5 * dt);
       camera.position.lerp(desiredPos, alpha);
       controls.target.lerp(desiredTarget, alpha);
-      if (camera.position.distanceTo(desiredPos) < 0.03) {
+      if (camera.position.distanceTo(desiredPos) < 0.04) {
         camera.position.copy(desiredPos);
         controls.target.copy(desiredTarget);
         desiredPos = null;
@@ -346,21 +644,39 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       }
     }
 
-    if (walkAction) {
-      walkAction.timeScale = now < celebrateBoostUntil ? 1.1 : 0.55;
-    }
-    if (mixer) {
-      mixer.update(dt);
+    // Move the guide avatar cleanly around the War Table toward the selected station, walking only while moving
+    const angleDiff = shortestAngleDiff(currentAvatarAngle, targetAvatarAngle);
+    const isWalking = Math.abs(angleDiff) > 0.035;
+    if (isWalking) {
+      const step = Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), dt * 2.1);
+      const nextAngle = currentAvatarAngle + step;
+      const nextX = Math.cos(nextAngle) * avatarOrbitRadius;
+      const nextZ = Math.sin(nextAngle) * avatarOrbitRadius;
+      lookTarget.set(nextX, avatarRoot.position.y, nextZ);
+      avatarRoot.lookAt(lookTarget);
+      avatarRoot.position.x = nextX;
+      avatarRoot.position.z = nextZ;
+      currentAvatarAngle = nextAngle;
+      if (walkAction) {
+        walkAction.paused = false;
+        walkAction.timeScale = 1.05;
+      }
+      if (idleAction) idleAction.paused = true;
     } else {
-      avatarRoot.rotation.y = 0.28 + Math.sin(elapsed * 0.9) * 0.08;
+      if (walkAction) walkAction.paused = true;
+      if (idleAction) idleAction.paused = false;
+      const activeSt = STATIONS.find((s) => s.id === worldState.activeTrackId);
+      if (activeSt) {
+        lookTarget.set(Math.cos(activeSt.angle) * activeSt.radius, avatarRoot.position.y, Math.sin(activeSt.angle) * activeSt.radius);
+        avatarRoot.lookAt(lookTarget);
+      }
     }
 
-    let bIdx = 0;
-    for (const node of beacons.values()) {
-      const bobAmp = node.state === 'active' ? 0.045 : 0.02;
-      node.crystal.position.y = node.baseY + Math.sin(elapsed * 2.2 + bIdx) * bobAmp;
-      node.crystal.rotation.y += dt * (node.state === 'active' ? 1.55 : 0.55);
-      bIdx += 1;
+    if (mixer) mixer.update(dt);
+    motes.rotation.y += dt * 0.06;
+
+    for (const rig of monuments.values()) {
+      rig.updateVisual(worldState, dt, elapsed);
     }
 
     if (activeSpark) {
@@ -373,7 +689,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
           posAttr.getY(i) + activeSpark.velocities[i * 3 + 1]! * dt,
           posAttr.getZ(i) + activeSpark.velocities[i * 3 + 2]! * dt,
         );
-        activeSpark.velocities[i * 3 + 1]! -= 1.85 * dt;
+        activeSpark.velocities[i * 3 + 1]! -= 2.1 * dt;
       }
       posAttr.needsUpdate = true;
       (activeSpark.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - activeSpark.age / activeSpark.duration);
@@ -387,6 +703,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
 
     controls.update();
     renderer.render(scene, camera);
+    projectPins();
     rafId = requestAnimationFrame(tick);
   };
 
@@ -432,7 +749,8 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   renderer.domElement.addEventListener('pointerup', onPointerUp);
 
   const onControlChange = () => {
-    if (paused) renderOnce();
+    projectPins();
+    if (paused) renderer.render(scene, camera);
   };
   controls.addEventListener('change', onControlChange);
 
@@ -450,7 +768,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     const entry = entries[0];
     if (!entry || disposed) return;
     const w = Math.max(Math.round(entry.contentRect.width), 300);
-    const h = Math.max(Math.round(entry.contentRect.height), 240);
+    const h = Math.max(Math.round(entry.contentRect.height), 260);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
@@ -458,6 +776,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   });
   observer.observe(mount);
 
+  paintMonuments();
   setTheme(options.nightCitadel);
   if (paused) renderOnce();
   else ensureLoop();
@@ -469,8 +788,12 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      renderOnce();
-      if (!paused) ensureLoop();
+      if (paused) {
+        placeAvatarImmediate(targetAvatarAngle);
+        renderOnce();
+      } else {
+        ensureLoop();
+      }
     },
     setTheme,
     resetView() {
@@ -482,9 +805,12 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       renderOnce();
     },
     focusRegion(regionId: string) {
+      const st = STATIONS.find((s) => s.id === regionId);
       const preset = REGION_CAMERA[regionId];
-      if (!preset) return;
+      if (!st || !preset) return;
+      targetAvatarAngle = st.angle - 0.34;
       if (paused) {
+        placeAvatarImmediate(targetAvatarAngle);
         camera.position.set(...preset.pos);
         controls.target.set(...preset.target);
         controls.update();
@@ -495,13 +821,16 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       }
     },
     setTrackStates(states: Readonly<Record<string, TrackVisualState>>) {
-      for (const [id, node] of beacons.entries()) {
-        paintBeacon(node, states[id] ?? 'idle');
-      }
+      worldState = { ...worldState, trackStates: states };
+      paintMonuments();
+      if (paused) renderOnce();
+    },
+    setWorldState(nextWorld: StageWorldState) {
+      worldState = nextWorld;
+      paintMonuments();
       if (paused) renderOnce();
     },
     celebrate(trackId?: string) {
-      celebrateBoostUntil = performance.now() + 1400;
       spawnBurst(trackId);
     },
     dispose() {
@@ -513,6 +842,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('change', onControlChange);
+      for (const el of pinElements) el.remove();
       controls.dispose();
       renderer.dispose();
     },

@@ -1,328 +1,281 @@
 // SPDX-License-Identifier: Apache-2.0
-// Wires the 6-process Founder Journey HUD (/adventure/) to D1 quests, live room telemetry, starter data-room folders,
-// playable Founder Trials, and 3D beacon state/celebrations.
+// Wires the Living 3D War Room (/adventure/) to real D1/R2 room state:
+//   GET  /api/quests, /api/dataroom/starter, /api/checklist, /api/proposals?view=all, /api/hold
+//   PUT  /api/quests/entity + PUT /api/checklist/company
+//   POST /api/dataroom/starter, /api/dataroom/artifact, /api/proposals/:id/save-to-room
 import { openAsk } from '../ask-drawer.ts';
 import { assistantName } from '../room-names.ts';
 import type { StageController, TrackVisualState } from './boot.ts';
 import {
-  FOUNDER_TRIALS,
+  ENTITY_TO_CHECKLIST_TYPE,
   PROCESS_TRACKS,
+  buildCommercialPlaybook,
+  buildConflictBrief,
+  buildEquityBlueprint,
+  calculateSafeModel,
+  computeRealReadiness,
   formatEmberClock,
-  levelProgress,
-  mergeJourneyState,
+  guideSpeechFor,
   parseChecklistTelemetry,
   type EntityDecisionView,
-  type FounderTrialDef,
-  type MergedProcessQuest,
+  type EntityPath,
   type ProcessTrackId,
+  type ProposalLite,
   type QuestsSummaryResponse,
+  type RoomSnapshot,
 } from './quests-model.ts';
-
-interface TelemetryState {
-  foldersReady: number;
-  foldersTotal: number;
-  starterInitialized: boolean;
-  totalDocuments: number;
-  checklistMatched: number | null;
-  checklistTotal: number | null;
-  pendingProposals: number | null;
-  holdActive: boolean | null;
-  holdCustodians: number;
-  starterFolders: { id: string; title: string; guidePresent: boolean; fileCount: number }[];
-}
 
 let selectedTrack: ProcessTrackId = 'entity-forge';
 let cachedQuests: QuestsSummaryResponse = { quests: [], recentEvents: [], totalXp: 0, level: 1, entity: null };
-let telemetry: TelemetryState = {
-  foldersReady: 0,
-  foldersTotal: 6,
+const snapshot: RoomSnapshot = {
+  entity: null,
   starterInitialized: false,
+  foldersReady: 0,
   totalDocuments: 0,
-  checklistMatched: null,
-  checklistTotal: null,
-  pendingProposals: null,
+  starterFolders: [],
+  checklistItems: [],
+  pendingProposals: 0,
+  saveableProposals: [],
   holdActive: null,
   holdCustodians: 0,
-  starterFolders: [],
 };
-const trialFeedback = new Map<string, { selectedId: string; correct: boolean; explanation: string }>();
-const savingTrials = new Set<string>();
 
-function syncBeacons(controller: StageController | null, tracks: ReturnType<typeof mergeJourneyState>): void {
-  if (!controller?.setTrackStates) return;
-  const states: Record<string, TrackVisualState> = {};
-  for (const item of tracks) {
-    if (item.completed >= item.total && item.total > 0) states[item.track.id] = 'complete';
-    else if (item.track.id === selectedTrack) states[item.track.id] = 'active';
-    else states[item.track.id] = 'idle';
+function renderSafeSimulator(doc: Document): ReturnType<typeof calculateSafeModel> | null {
+  const form = doc.querySelector<HTMLFormElement>('[data-safe-form]');
+  if (!form) return null;
+  const data = new FormData(form);
+  const instrumentRaw = String(data.get('instrument') || 'post_money_safe');
+  const instrument =
+    instrumentRaw === 'pre_money_safe' || instrumentRaw === 'priced_equity' ? instrumentRaw : 'post_money_safe';
+  const model = calculateSafeModel({
+    raiseUsd: Number(data.get('raiseUsd') || 1_000_000),
+    capUsd: Number(data.get('capUsd') || 10_000_000),
+    optionPoolPct: Number(data.get('optionPoolPct') || 10),
+    instrument,
+  });
+
+  const barFounders = doc.querySelector<HTMLElement>('[data-bar-founders]');
+  const barInvestors = doc.querySelector<HTMLElement>('[data-bar-investors]');
+  const barPool = doc.querySelector<HTMLElement>('[data-bar-pool]');
+  const readout = doc.querySelector<HTMLElement>('[data-safe-readout]');
+  if (barFounders) barFounders.style.width = `${model.foundersPct}%`;
+  if (barInvestors) barInvestors.style.width = `${model.investorPct}%`;
+  if (barPool) barPool.style.width = `${model.optionPoolPct}%`;
+  if (readout) {
+    readout.textContent = `Founders ${model.foundersPct.toFixed(1)}% · Investors ${model.investorPct.toFixed(1)}% · Pool ${model.optionPoolPct.toFixed(1)}%`;
   }
-  controller.setTrackStates(states);
+  return model;
 }
 
-function renderTelemetry(doc: Document): void {
-  const docsEl = doc.querySelector<HTMLElement>('[data-tel-docs]');
-  const checkEl = doc.querySelector<HTMLElement>('[data-tel-checklist]');
-  const propEl = doc.querySelector<HTMLElement>('[data-tel-proposals]');
-  const holdEl = doc.querySelector<HTMLElement>('[data-tel-hold]');
-  if (docsEl) {
-    docsEl.textContent = `${telemetry.foldersReady}/${telemetry.foldersTotal} folders · ${telemetry.totalDocuments} docs`;
+function renderStationChecklist(doc: Document, trackId: 'ip-team' | 'commercial-ops' | 'fundraising-round', items: readonly { id: string; title: string; status: string }[]): void {
+  const list = doc.querySelector<HTMLElement>(`[data-station-checklist="${trackId}"]`);
+  if (!list) return;
+  if (items.length === 0) {
+    const empty = doc.createElement('li');
+    empty.className = 't-caption hud-muted';
+    empty.textContent = 'Enable or open Checklist to track item-by-item proof here.';
+    list.replaceChildren(empty);
+    return;
   }
-  if (checkEl) {
-    checkEl.textContent =
-      telemetry.checklistMatched !== null && telemetry.checklistTotal !== null
-        ? `${telemetry.checklistMatched}/${telemetry.checklistTotal} matched`
-        : 'Checklist view';
-  }
-  if (propEl) {
-    propEl.textContent = telemetry.pendingProposals !== null ? `${telemetry.pendingProposals} pending` : 'Proposals';
-  }
-  if (holdEl) {
-    holdEl.textContent =
-      telemetry.holdActive === true
-        ? `Hold ON (${telemetry.holdCustodians})`
-        : telemetry.holdActive === false
-          ? 'Standby (none active)'
-          : 'Hold status';
-  }
+  const active = items.filter((i) => i.status !== 'not_applicable' && i.status !== 'not_yet').slice(0, 6);
+  const rows = active.map((item) => {
+    const li = doc.createElement('li');
+    li.className = 'hud-mini-row';
+    const title = doc.createElement('span');
+    title.className = 't-small';
+    title.textContent = item.title;
+    const chip = doc.createElement('span');
+    chip.className = item.status === 'in_place' ? 'c-chip hud-chip-done' : 'c-chip';
+    chip.textContent = item.status === 'in_place' ? 'In place' : item.status === 'check' ? 'Check' : 'Open';
+    li.append(title, chip);
+    return li;
+  });
+  list.replaceChildren(...rows);
 }
 
-function renderContextCards(doc: Document): void {
-  const map: Record<string, ProcessTrackId[]> = {
-    'entity-forge': ['entity-forge'],
-    'dataroom-vault': ['dataroom-vault'],
-    'litigation-shield': ['litigation-shield'],
-    'ops-brief': ['ip-team', 'commercial-ops', 'fundraising-round'],
-  };
-  for (const panel of doc.querySelectorAll<HTMLElement>('[data-context-panel]')) {
-    const key = panel.dataset.contextPanel ?? '';
-    const allowed = map[key] ?? [];
-    panel.hidden = !allowed.includes(selectedTrack);
-  }
-
+function renderVaultPanel(doc: Document, controller: StageController | null): void {
   const starterList = doc.querySelector<HTMLElement>('[data-starter-folders]');
   const starterBtn = doc.querySelector<HTMLButtonElement>('[data-starter-init]');
   const starterStatus = doc.querySelector<HTMLElement>('[data-starter-status]');
+
   if (starterList) {
-    const nodes = telemetry.starterFolders.map((folder) => {
+    const nodes = snapshot.starterFolders.map((folder) => {
       const li = doc.createElement('li');
       li.className = 'hud-folder-row';
       const label = doc.createElement('span');
       label.className = 'u-mono t-small';
       label.textContent = folder.id;
       const badge = doc.createElement('span');
-      badge.className = folder.guidePresent ? 'c-chip hud-chip-done' : 'c-chip';
-      badge.textContent = folder.guidePresent ? `Ready (${folder.fileCount} files)` : 'Not created';
+      badge.className = folder.guidePresent && folder.fileCount > 0 ? 'c-chip hud-chip-done' : 'c-chip';
+      badge.textContent = folder.guidePresent ? `Guide · ${folder.fileCount} files` : 'Missing';
       li.append(label, badge);
       return li;
     });
     starterList.replaceChildren(...nodes);
   }
   if (starterBtn) {
-    starterBtn.textContent = telemetry.starterInitialized ? 'Verify 6 starter folders' : 'Initialize 6 starter folders';
+    starterBtn.textContent = snapshot.starterInitialized ? 'Verify 6 starter folders' : 'Forge 6 starter folders';
   }
-  if (starterStatus && telemetry.starterInitialized && !starterStatus.textContent) {
-    starterStatus.textContent = 'All 6 starter folders are initialized in the data room.';
+  if (starterStatus && snapshot.starterInitialized && !starterStatus.textContent) {
+    starterStatus.textContent = `All 6 starter folders are live (${snapshot.totalDocuments} room docs).`;
   }
+
+  const propCount = doc.querySelector<HTMLElement>('[data-proposals-count]');
+  if (propCount) propCount.textContent = `${snapshot.pendingProposals} pending · Open Proposals`;
+
+  const propList = doc.querySelector<HTMLElement>('[data-proposal-save-list]');
+  if (propList) {
+    if (snapshot.saveableProposals.length === 0) {
+      const empty = doc.createElement('li');
+      empty.className = 't-caption hud-muted';
+      empty.textContent = 'No approved unfiled AI drafts right now. Approve a draft in Proposals to archive it into a starter folder.';
+      propList.replaceChildren(empty);
+    } else {
+      const nodes = snapshot.saveableProposals.slice(0, 4).map((p) => {
+        const li = doc.createElement('li');
+        li.className = 'hud-folder-row';
+        const title = doc.createElement('span');
+        title.className = 't-small';
+        title.textContent = p.title;
+        const saveBtn = doc.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'c-button c-button--quiet';
+        saveBtn.textContent = 'Archive to 01_Formation';
+        saveBtn.addEventListener('click', () => {
+          void archiveProposal(doc, controller, p.id, saveBtn);
+        });
+        li.append(title, saveBtn);
+        return li;
+      });
+      propList.replaceChildren(...nodes);
+    }
+  }
+}
+
+async function archiveProposal(doc: Document, controller: StageController | null, proposalId: string, btn: HTMLButtonElement): Promise<void> {
+  const starterStatus = doc.querySelector<HTMLElement>('[data-starter-status]');
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/proposals/${encodeURIComponent(proposalId)}/save-to-room`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder: '01_Formation' }),
+    });
+    if (!res.ok) {
+      if (starterStatus) starterStatus.textContent = res.status === 403 ? 'Only the owner can save proposals to folders.' : 'Could not archive proposal.';
+      return;
+    }
+    const saved = (await res.json()) as { path: string; controlSeq: number | null };
+    controller?.celebrate?.('dataroom-vault');
+    await refreshAll(doc, controller);
+    if (starterStatus) {
+      starterStatus.textContent = `Archived ${saved.path}${saved.controlSeq ? ` (#${saved.controlSeq})` : ''}.`;
+    }
+  } catch {
+    if (starterStatus) starterStatus.textContent = 'Network error archiving proposal.';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderAll(doc: Document, controller: StageController | null): void {
+  const readiness = computeRealReadiness(snapshot, selectedTrack);
+  const activeTrack = PROCESS_TRACKS.find((t) => t.id === selectedTrack) ?? PROCESS_TRACKS[0]!;
+  const guideName = assistantName();
+
+  const rankEl = doc.querySelector<HTMLElement>('[data-hud-rank]');
+  const barEl = doc.querySelector<HTMLProgressElement>('[data-hud-xp-bar]');
+  if (rankEl) rankEl.textContent = `${readiness.tier} · ${readiness.overallPct}%`;
+  if (barEl) {
+    barEl.max = 100;
+    barEl.value = readiness.overallPct;
+  }
+
+  for (const track of PROCESS_TRACKS) {
+    const tr = readiness.byTrack[track.id];
+    const btn = doc.querySelector<HTMLButtonElement>(`[data-region-btn="${track.id}"]`);
+    const badge = doc.querySelector<HTMLElement>(`[data-region-count="${track.id}"]`);
+    if (btn) btn.setAttribute('aria-pressed', String(track.id === selectedTrack));
+    if (badge) badge.textContent = tr.badgeText;
+  }
+
+  const boardTitle = doc.querySelector<HTMLElement>('[data-board-title]');
+  const boardSub = doc.querySelector<HTMLElement>('[data-board-subtitle]');
+  const boardLink = doc.querySelector<HTMLAnchorElement>('[data-board-link]');
+  if (boardTitle) boardTitle.textContent = activeTrack.title;
+  if (boardSub) boardSub.textContent = activeTrack.subtitle;
+  if (boardLink) {
+    boardLink.href = activeTrack.deepLink;
+    boardLink.textContent = activeTrack.deepLinkLabel;
+  }
+
+  // Show only the selected station's real action panel
+  for (const panel of doc.querySelectorAll<HTMLElement>('[data-station-panel]')) {
+    panel.hidden = panel.dataset.stationPanel !== selectedTrack;
+  }
+
+  // Live station checklists
+  renderStationChecklist(doc, 'ip-team', readiness.byTrack['ip-team'].checklistSlice);
+  renderStationChecklist(doc, 'commercial-ops', readiness.byTrack['commercial-ops'].checklistSlice);
+  renderStationChecklist(doc, 'fundraising-round', readiness.byTrack['fundraising-round'].checklistSlice);
+  renderVaultPanel(doc, controller);
+  renderSafeSimulator(doc);
 
   const holdSummary = doc.querySelector<HTMLElement>('[data-hold-summary]');
   if (holdSummary) {
     holdSummary.textContent =
-      telemetry.holdActive === true
-        ? `Legal hold active with ${telemetry.holdCustodians} tracked custodian entries.`
-        : telemetry.holdActive === false
-          ? 'No legal hold is currently active. Open /hold/ immediately if dispute risk arises.'
-          : 'Open /hold/ to manage custodian preservation notices and acknowledgments.';
+      snapshot.holdActive === true
+        ? `ACTIVE LEGAL HOLD: ${snapshot.holdCustodians} custodian row(s) recorded in /hold/.`
+        : snapshot.holdActive === false
+          ? 'Standby: no legal hold active. Use /hold/ immediately if dispute risk arises.'
+          : 'Open /hold/ to manage legal holds and custodian notices.';
   }
 
-  const opsTitle = doc.querySelector<HTMLElement>('[data-ops-title]');
-  const opsBody = doc.querySelector<HTMLElement>('[data-ops-body]');
-  const opsPrimary = doc.querySelector<HTMLAnchorElement>('[data-ops-primary]');
-  const opsSecondary = doc.querySelector<HTMLAnchorElement>('[data-ops-secondary]');
-  const activeDef = PROCESS_TRACKS.find((t) => t.id === selectedTrack);
-  if (activeDef && opsTitle && opsBody && opsPrimary && opsSecondary) {
-    opsTitle.textContent = `${activeDef.title} workspace`;
-    opsBody.textContent = activeDef.guideSummary;
-    opsPrimary.href = activeDef.deepLink;
-    opsPrimary.textContent = activeDef.deepLinkLabel;
-    opsSecondary.href = selectedTrack === 'fundraising-round' ? '/proposals/' : '/checklist/';
-    opsSecondary.textContent = selectedTrack === 'fundraising-round' ? 'Open proposals' : 'Open checklist';
+  // Filter Clause Runes to active station
+  for (const runeEl of doc.querySelectorAll<HTMLElement>('[data-rune-region]')) {
+    runeEl.dataset.active = runeEl.dataset.runeRegion === selectedTrack ? 'true' : 'false';
   }
-}
 
-function renderGuideConsole(doc: Document, trackDef: (typeof PROCESS_TRACKS)[number]): void {
-  const guideName = assistantName();
-  const titleEl = doc.querySelector<HTMLElement>('[data-guide-console-title]');
-  const briefEl = doc.querySelector<HTMLElement>('[data-guide-console-brief]');
-  const promptsEl = doc.querySelector<HTMLElement>('[data-guide-console-prompts]');
-  if (titleEl) titleEl.textContent = `${guideName} Mission Briefing: ${trackDef.title}`;
-  if (briefEl) briefEl.textContent = trackDef.guideSummary;
+  // Update in-stage RPG Dialogue Bar
+  const speechEl = doc.querySelector<HTMLElement>('[data-guide-speech]');
+  const promptsEl = doc.querySelector<HTMLElement>('[data-guide-prompts]');
+  if (speechEl) speechEl.textContent = guideSpeechFor(selectedTrack, guideName, readiness, snapshot);
   if (promptsEl) {
-    const buttons = trackDef.askPrompts.map((prompt) => {
+    const buttons = activeTrack.askPrompts.map((p) => {
       const btn = doc.createElement('button');
       btn.type = 'button';
-      btn.className = 'c-button c-button--quiet';
-      btn.textContent = prompt.label;
+      btn.className = 'c-button c-button--quiet adv-prompt-btn';
+      btn.textContent = p.label;
       btn.addEventListener('click', () => {
-        openAsk(prompt.question, btn);
+        openAsk(p.question, btn);
       });
       return btn;
     });
     promptsEl.replaceChildren(...buttons);
   }
-}
 
-function renderTrials(
-  doc: Document,
-  trials: readonly FounderTrialDef[],
-  solvedIds: ReadonlySet<string>,
-  controller: StageController | null,
-): void {
-  const wrap = doc.querySelector<HTMLElement>('[data-trial-list]');
-  if (!wrap) return;
-  const items = trials.map((trial) => {
-    const solved = solvedIds.has(trial.id);
-    const li = doc.createElement('li');
-    li.className = 'hud-trial';
-    li.dataset.trialSolved = solved ? 'true' : 'false';
-
-    const head = doc.createElement('div');
-    head.className = 'hud-quest__head';
-    const title = doc.createElement('strong');
-    title.textContent = trial.title;
-    const badge = doc.createElement('span');
-    badge.className = solved ? 'c-chip hud-chip-done u-mono' : 'c-chip u-mono';
-    badge.textContent = solved ? `Cleared (+${trial.xpReward} XP)` : `+${trial.xpReward} XP Trial`;
-    head.append(title, badge);
-
-    const scenario = doc.createElement('p');
-    scenario.className = 't-small hud-muted';
-    scenario.textContent = trial.scenario;
-
-    const opts = doc.createElement('div');
-    opts.className = 'hud-trial__options';
-    const feedback = trialFeedback.get(trial.id);
-
-    for (const opt of trial.options) {
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.className = 'c-button hud-trial-btn';
-      btn.textContent = opt.label;
-      btn.disabled = savingTrials.has(trial.id);
-      if (feedback?.selectedId === opt.id) {
-        btn.setAttribute('aria-pressed', 'true');
-        btn.dataset.trialChoice = opt.correct ? 'right' : 'wrong';
-      }
-      btn.addEventListener('click', () => {
-        void submitTrialAnswer(doc, trial, opt.id, opt.correct, opt.explanation, controller);
-      });
-      opts.append(btn);
+  // Push real world state into the 3D citadel monuments & projected pins
+  if (controller?.setWorldState) {
+    const trackStates: Record<string, TrackVisualState> = {};
+    const trackPcts: Record<string, number> = {};
+    const trackBadges: Record<string, string> = {};
+    for (const track of PROCESS_TRACKS) {
+      const tr = readiness.byTrack[track.id];
+      trackStates[track.id] = tr.state;
+      trackPcts[track.id] = tr.pct;
+      trackBadges[track.id] = tr.badgeText;
     }
-
-    li.append(head, scenario, opts);
-
-    if (feedback || solved) {
-      const note = doc.createElement('p');
-      note.className = 't-caption hud-notice';
-      const rightOpt = trial.options.find((o) => o.correct);
-      note.textContent = feedback ? feedback.explanation : (rightOpt?.explanation ?? 'Recorded in your campaign progress.');
-      li.append(note);
-    }
-    return li;
-  });
-  wrap.replaceChildren(...items);
-}
-
-function buildQuestRow(doc: Document, quest: MergedProcessQuest, controller: StageController | null): HTMLLIElement {
-  const li = doc.createElement('li');
-  li.className = 'hud-quest';
-  li.dataset.questStatus = quest.status;
-
-  const head = doc.createElement('div');
-  head.className = 'hud-quest__head';
-
-  const title = doc.createElement('strong');
-  title.textContent = quest.title;
-
-  const xp = doc.createElement('span');
-  xp.className = 'c-chip u-mono';
-  xp.textContent = quest.status === 'complete' ? `Done (+${quest.xpEarned} XP)` : `+${quest.xpReward} XP`;
-
-  head.append(title, xp);
-
-  const summary = doc.createElement('p');
-  summary.className = 't-small hud-muted';
-  summary.textContent = quest.summary;
-
-  const actions = doc.createElement('div');
-  actions.className = 'hud-quest__actions';
-
-  const btn = doc.createElement('button');
-  btn.type = 'button';
-  btn.className = quest.status === 'complete' ? 'c-button' : 'c-button c-button--primary';
-  btn.textContent = quest.status === 'complete' ? 'Re-open quest' : 'Complete quest';
-  btn.addEventListener('click', () => {
-    void updateQuestProgress(doc, quest, controller, btn);
-  });
-
-  const link = doc.createElement('a');
-  link.className = 'c-button c-button--quiet';
-  link.href = quest.deepLink;
-  link.textContent = quest.deepLinkLabel;
-
-  actions.append(btn, link);
-  li.append(head, summary, actions);
-  return li;
-}
-
-function renderBoard(doc: Document, controller: StageController | null): void {
-  const tracks = mergeJourneyState(cachedQuests.quests);
-  const { level, xpInLevel, xpForNext, rank } = levelProgress(cachedQuests.totalXp);
-  const totalDone = tracks.reduce((sum, t) => sum + t.completed, 0);
-  const totalQuests = tracks.reduce((sum, t) => sum + t.total, 0);
-
-  const levelEl = doc.querySelector<HTMLElement>('[data-hud-level]');
-  const rankEl = doc.querySelector<HTMLElement>('[data-hud-rank]');
-  const xpEl = doc.querySelector<HTMLElement>('[data-hud-xp]');
-  const barEl = doc.querySelector<HTMLProgressElement>('[data-hud-xp-bar]');
-  if (levelEl) levelEl.textContent = `Level ${level}`;
-  if (rankEl) rankEl.textContent = `${rank} (${totalDone}/${totalQuests})`;
-  if (xpEl) xpEl.textContent = `${cachedQuests.totalXp} XP (${xpInLevel}/${xpForNext} next)`;
-  if (barEl) {
-    barEl.max = xpForNext;
-    barEl.value = xpInLevel;
+    controller.setWorldState({
+      activeTrackId: selectedTrack,
+      trackStates,
+      trackPcts,
+      trackBadges,
+      folderFileCounts: readiness.folderFileCounts,
+      emberStatus: snapshot.entity?.emberStatus ?? 'unscheduled',
+      holdActive: snapshot.holdActive,
+    });
   }
-
-  for (const item of tracks) {
-    const btn = doc.querySelector<HTMLButtonElement>(`[data-region-btn="${item.track.id}"]`);
-    const countEl = doc.querySelector<HTMLElement>(`[data-region-count="${item.track.id}"]`);
-    if (btn) btn.setAttribute('aria-pressed', String(item.track.id === selectedTrack));
-    if (countEl) countEl.textContent = `${item.completed}/${item.total}`;
-  }
-
-  const active = tracks.find((t) => t.track.id === selectedTrack) ?? tracks[0]!;
-  const boardTitle = doc.querySelector<HTMLElement>('[data-board-title]');
-  const boardSub = doc.querySelector<HTMLElement>('[data-board-subtitle]');
-  const boardLink = doc.querySelector<HTMLAnchorElement>('[data-board-link]');
-  if (boardTitle) boardTitle.textContent = active.track.title;
-  if (boardSub) boardSub.textContent = active.track.subtitle;
-  if (boardLink) {
-    boardLink.href = active.track.deepLink;
-    boardLink.textContent = active.track.deepLinkLabel;
-  }
-
-  const list = doc.querySelector<HTMLElement>('[data-quest-list]');
-  if (list) list.replaceChildren(...active.quests.map((q) => buildQuestRow(doc, q, controller)));
-
-  const solvedIds = new Set(cachedQuests.quests.filter((q) => q.status === 'complete').map((q) => q.id));
-  renderTrials(doc, active.trials, solvedIds, controller);
-  renderGuideConsole(doc, active.track);
-  renderContextCards(doc);
-  renderTelemetry(doc);
-
-  for (const runeEl of doc.querySelectorAll<HTMLElement>('[data-rune-region]')) {
-    runeEl.dataset.active = runeEl.dataset.runeRegion === selectedTrack ? 'true' : 'false';
-  }
-  syncBeacons(controller, tracks);
 }
 
 function renderEmberAndForge(doc: Document, entity: EntityDecisionView | null): void {
@@ -348,96 +301,6 @@ function renderEmberAndForge(doc: Document, entity: EntityDecisionView | null): 
   if (filedInput) filedInput.checked = entity.election83bFiled;
 }
 
-async function submitTrialAnswer(
-  doc: Document,
-  trial: FounderTrialDef,
-  optionId: string,
-  correct: boolean,
-  explanation: string,
-  controller: StageController | null,
-): Promise<void> {
-  if (savingTrials.has(trial.id)) return;
-  trialFeedback.set(trial.id, { selectedId: optionId, correct, explanation });
-  const statusEl = doc.querySelector<HTMLElement>('[data-hud-status]');
-  if (!correct) {
-    renderBoard(doc, controller);
-    if (statusEl) statusEl.textContent = `${trial.title}: review the rule note and choose the sound approach.`;
-    return;
-  }
-
-  const saved = cachedQuests.quests.find((q) => q.id === trial.id);
-  const alreadyXp = (saved?.xp ?? 0) > 0;
-  savingTrials.add(trial.id);
-  renderBoard(doc, controller);
-  try {
-    const res = await fetch(`/api/quests/${encodeURIComponent(trial.id)}/progress`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        act: trial.act,
-        region: trial.track,
-        status: 'complete',
-        eventType: 'rune_earned',
-        xpDelta: alreadyXp ? 0 : trial.xpReward,
-        detail: `Cleared ${trial.id}`,
-      }),
-    });
-    if (res.ok) {
-      controller?.celebrate?.(trial.track);
-      await refreshQuests(doc, controller);
-      if (statusEl) statusEl.textContent = `Cleared "${trial.title}"${alreadyXp ? '' : ` (+${trial.xpReward} XP)`}.`;
-      return;
-    }
-    if (statusEl) {
-      statusEl.textContent =
-        res.status === 403 ? 'Read-only role: trial feedback shown locally.' : 'Could not save trial progress.';
-    }
-  } catch {
-    if (statusEl) statusEl.textContent = 'Network error while saving trial progress.';
-  } finally {
-    savingTrials.delete(trial.id);
-    renderBoard(doc, controller);
-  }
-}
-
-async function updateQuestProgress(
-  doc: Document,
-  quest: MergedProcessQuest,
-  controller: StageController | null,
-  btn: HTMLButtonElement,
-): Promise<void> {
-  const statusEl = doc.querySelector<HTMLElement>('[data-hud-status]');
-  const nextStatus = quest.status === 'complete' ? 'active' : 'complete';
-  const xpDelta = nextStatus === 'complete' && quest.xpEarned === 0 ? quest.xpReward : 0;
-  btn.disabled = true;
-  try {
-    const res = await fetch(`/api/quests/${encodeURIComponent(quest.id)}/progress`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        act: quest.act,
-        region: quest.track,
-        status: nextStatus,
-        xpDelta,
-        detail: nextStatus === 'complete' ? 'Completed in Adventure HUD' : 'Reopened in Adventure HUD',
-      }),
-    });
-    if (!res.ok) {
-      if (statusEl) statusEl.textContent = res.status === 403 ? 'Your role is read-only for quest progress.' : 'Could not save quest update.';
-      return;
-    }
-    if (nextStatus === 'complete') controller?.celebrate?.(quest.track);
-    await refreshQuests(doc, controller);
-    if (statusEl) statusEl.textContent = nextStatus === 'complete' ? `Recorded "${quest.title}".` : `Reopened "${quest.title}".`;
-  } catch {
-    if (statusEl) statusEl.textContent = 'Network error while saving quest progress.';
-  } finally {
-    btn.disabled = false;
-  }
-}
-
 async function fetchJsonSafe<T>(url: string): Promise<T | null> {
   try {
     const res = await fetch(url, { credentials: 'same-origin' });
@@ -448,62 +311,104 @@ async function fetchJsonSafe<T>(url: string): Promise<T | null> {
   }
 }
 
-async function refreshTelemetry(doc: Document): Promise<void> {
-  const [starter, checklist, proposals, hold] = await Promise.all([
+async function refreshAll(doc: Document, controller: StageController | null): Promise<void> {
+  const statusEl = doc.querySelector<HTMLElement>('[data-hud-status]');
+  const [questsRes, starter, checklist, pendingRes, decidedRes, hold] = await Promise.all([
+    fetchJsonSafe<QuestsSummaryResponse>('/api/quests'),
     fetchJsonSafe<{
       initialized: boolean;
       totalDocuments: number;
       folders: { id: string; title: string; guidePresent: boolean; fileCount: number }[];
     }>('/api/dataroom/starter'),
     fetchJsonSafe<unknown>('/api/checklist'),
-    fetchJsonSafe<{ proposals?: unknown[] }>('/api/proposals?view=pending'),
+    fetchJsonSafe<{ proposals?: ProposalLite[] }>('/api/proposals?view=pending'),
+    fetchJsonSafe<{ proposals?: ProposalLite[] }>('/api/proposals?view=decided'),
     fetchJsonSafe<{ hold: unknown | null; custodians: unknown[] }>('/api/hold'),
   ]);
 
+  if (questsRes) {
+    cachedQuests = questsRes;
+    snapshot.entity = questsRes.entity;
+    renderEmberAndForge(doc, questsRes.entity);
+  }
   if (starter) {
-    telemetry.starterFolders = starter.folders;
-    telemetry.foldersTotal = starter.folders.length;
-    telemetry.foldersReady = starter.folders.filter((f) => f.guidePresent).length;
-    telemetry.starterInitialized = starter.initialized;
-    telemetry.totalDocuments = starter.totalDocuments;
+    snapshot.starterFolders = starter.folders;
+    snapshot.foldersReady = starter.folders.filter((f) => f.guidePresent).length;
+    snapshot.starterInitialized = starter.initialized;
+    snapshot.totalDocuments = starter.totalDocuments;
   }
-  const checklistTelemetry = parseChecklistTelemetry(checklist);
-  if (checklistTelemetry) {
-    telemetry.checklistMatched = checklistTelemetry.matched;
-    telemetry.checklistTotal = checklistTelemetry.total;
+  const check = parseChecklistTelemetry(checklist);
+  if (check) {
+    snapshot.checklistItems = check.items;
   }
-  if (proposals?.proposals) {
-    telemetry.pendingProposals = proposals.proposals.length;
+  if (pendingRes?.proposals) {
+    snapshot.pendingProposals = pendingRes.proposals.length;
+  }
+  if (decidedRes?.proposals) {
+    snapshot.saveableProposals = decidedRes.proposals.filter(
+      (p) => p.status === 'approved' && !p.visual && p.kind !== 'checklist_update',
+    );
   }
   if (hold) {
-    telemetry.holdActive = hold.hold !== null;
-    telemetry.holdCustodians = Array.isArray(hold.custodians) ? hold.custodians.length : 0;
+    snapshot.holdActive = hold.hold !== null;
+    snapshot.holdCustodians = Array.isArray(hold.custodians) ? hold.custodians.length : 0;
   }
-  renderContextCards(doc);
-  renderTelemetry(doc);
+
+  renderAll(doc, controller);
+  if (statusEl) {
+    statusEl.textContent = questsRes
+      ? `Synced live room metrics (${snapshot.totalDocuments} docs).`
+      : 'Offline or read-only room view.';
+  }
 }
 
-async function refreshQuests(doc: Document, controller: StageController | null): Promise<void> {
-  const statusEl = doc.querySelector<HTMLElement>('[data-hud-status]');
+async function saveRoomArtifact(
+  doc: Document,
+  controller: StageController | null,
+  statusEl: HTMLElement | null,
+  btn: HTMLButtonElement | null,
+  trackId: ProcessTrackId,
+  payload: { folder: string; filename: string; title: string; markdown: string },
+): Promise<void> {
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = `Saving ${payload.filename} to ${payload.folder}...`;
   try {
-    const res = await fetch('/api/quests', { credentials: 'same-origin' });
+    const res = await fetch('/api/dataroom/artifact', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
     if (!res.ok) {
-      if (statusEl) statusEl.textContent = 'Could not load quest progress.';
+      if (statusEl) {
+        statusEl.textContent =
+          res.status === 403
+            ? 'Only the room owner can save records directly to folders.'
+            : res.status === 422
+              ? 'Blocked potential Social Security Number in text.'
+              : 'Could not save record to data room.';
+      }
       return;
     }
-    cachedQuests = (await res.json()) as QuestsSummaryResponse;
-    renderBoard(doc, controller);
-    renderEmberAndForge(doc, cachedQuests.entity);
-    if (statusEl) statusEl.textContent = 'Startup campaign synced.';
+    const saved = (await res.json()) as { path: string; controlSeq: number | null; alreadySaved: boolean };
+    controller?.celebrate?.(trackId);
+    await refreshAll(doc, controller);
+    if (statusEl) {
+      statusEl.textContent = saved.alreadySaved
+        ? `Matched existing ${saved.path}${saved.controlSeq ? ` (#${saved.controlSeq})` : ''}.`
+        : `Saved ${saved.path}${saved.controlSeq ? ` (#${saved.controlSeq})` : ''} into the room.`;
+    }
   } catch {
-    if (statusEl) statusEl.textContent = 'Could not reach /api/quests.';
+    if (statusEl) statusEl.textContent = 'Network error saving record to data room.';
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
 export function selectTrackFromStage(doc: Document, controller: StageController | null, trackId: string): void {
   if (!PROCESS_TRACKS.some((t) => t.id === trackId)) return;
   selectedTrack = trackId as ProcessTrackId;
-  renderBoard(doc, controller);
+  renderAll(doc, controller);
   controller?.focusRegion?.(selectedTrack);
 }
 
@@ -515,64 +420,24 @@ export async function mountFormationHud(doc: Document = document, controller: St
     const btn = doc.querySelector<HTMLButtonElement>(`[data-region-btn="${track.id}"]`);
     btn?.addEventListener('click', () => {
       selectedTrack = track.id;
-      renderBoard(doc, controller);
+      renderAll(doc, controller);
       controller?.focusRegion?.(track.id);
     });
   }
 
-  const starterBtn = doc.querySelector<HTMLButtonElement>('[data-starter-init]');
-  const starterStatus = doc.querySelector<HTMLElement>('[data-starter-status]');
-  starterBtn?.addEventListener('click', () => {
-    void (async () => {
-      starterBtn.disabled = true;
-      if (starterStatus) starterStatus.textContent = 'Creating missing starter folders...';
-      try {
-        const res = await fetch('/api/dataroom/starter', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-        if (!res.ok) {
-          if (starterStatus) {
-            starterStatus.textContent = res.status === 403 ? 'Only the room owner can initialize starter folders.' : 'Could not initialize starter folders.';
-          }
-          return;
-        }
-        const json = (await res.json()) as {
-          created: string[];
-          existing: string[];
-          summary: { initialized: boolean; totalDocuments: number; folders: { id: string; title: string; guidePresent: boolean; fileCount: number }[] };
-        };
-        telemetry.starterFolders = json.summary.folders;
-        telemetry.foldersTotal = json.summary.folders.length;
-        telemetry.foldersReady = json.summary.folders.filter((f) => f.guidePresent).length;
-        telemetry.starterInitialized = json.summary.initialized;
-        telemetry.totalDocuments = json.summary.totalDocuments;
-        controller?.celebrate?.('dataroom-vault');
-        renderContextCards(doc);
-        renderTelemetry(doc);
-        if (starterStatus) {
-          starterStatus.textContent =
-            json.created.length > 0
-              ? `Created ${json.created.length} starter folders in the data room.`
-              : 'All 6 starter folders already exist.';
-        }
-      } catch {
-        if (starterStatus) starterStatus.textContent = 'Network error while initializing starter folders.';
-      } finally {
-        starterBtn.disabled = false;
-      }
-    })();
+  doc.querySelector<HTMLButtonElement>('[data-guide-ask-btn]')?.addEventListener('click', (event) => {
+    const active = PROCESS_TRACKS.find((t) => t.id === selectedTrack) ?? PROCESS_TRACKS[0]!;
+    openAsk(active.askPrompts[0]?.question, event.currentTarget as HTMLElement);
   });
 
+  // 1. Entity Forge + Checklist sync
   const forgeForm = doc.querySelector<HTMLFormElement>('[data-entity-forge]');
   const forgeStatus = doc.querySelector<HTMLElement>('[data-forge-status]');
   forgeForm?.addEventListener('submit', (event) => {
     event.preventDefault();
     void (async () => {
       const data = new FormData(forgeForm);
-      const entityPath = String(data.get('entityPath') || 'undecided');
+      const entityPath = String(data.get('entityPath') || 'undecided') as EntityPath;
       const rawDate = String(data.get('incorporationDate') || '').trim();
       const rawAgent = String(data.get('registeredAgent') || '').trim();
       const filed = data.get('election83bFiled') === 'on';
@@ -590,26 +455,172 @@ export async function mountFormationHud(doc: Document = document, controller: St
           }),
         });
         if (!res.ok) {
-          if (forgeStatus) {
-            forgeStatus.textContent = res.status === 403 ? 'Only the room owner can save Entity Forge settings.' : 'Could not save Entity Forge settings.';
-          }
+          if (forgeStatus) forgeStatus.textContent = res.status === 403 ? 'Only the room owner can save Entity Forge.' : 'Could not save Entity Forge.';
           return;
         }
-        const json = (await res.json()) as { entity: EntityDecisionView | null };
-        cachedQuests.entity = json.entity;
-        renderEmberAndForge(doc, json.entity);
+        // Best-effort sync to /api/checklist/company for matching baseline entity types
+        const mappedType = ENTITY_TO_CHECKLIST_TYPE[entityPath];
+        if (mappedType) {
+          await fetch('/api/checklist/company', {
+            method: 'PUT',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entityType: mappedType, ...(rawDate ? { formationDate: rawDate } : {}) }),
+          }).catch(() => undefined);
+        }
         controller?.celebrate?.('entity-forge');
-        if (forgeStatus) forgeStatus.textContent = 'Saved Entity Forge and updated 83(b) Ember Clock.';
+        await refreshAll(doc, controller);
+        if (forgeStatus) forgeStatus.textContent = 'Saved Entity Forge, 83(b) Ember Clock, and Company Checklist.';
       } catch {
-        if (forgeStatus) forgeStatus.textContent = 'Network error while saving Entity Forge.';
+        if (forgeStatus) forgeStatus.textContent = 'Network error saving Entity Forge.';
       }
     })();
   });
 
-  renderBoard(doc, controller);
-  renderEmberAndForge(doc, null);
-  await Promise.all([refreshQuests(doc, controller), refreshTelemetry(doc)]);
-}
+  // 2. Starter Data Room Folders
+  const starterBtn = doc.querySelector<HTMLButtonElement>('[data-starter-init]');
+  const starterStatus = doc.querySelector<HTMLElement>('[data-starter-status]');
+  starterBtn?.addEventListener('click', () => {
+    void (async () => {
+      starterBtn.disabled = true;
+      if (starterStatus) starterStatus.textContent = 'Forging 6 starter folders...';
+      try {
+        const res = await fetch('/api/dataroom/starter', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        if (!res.ok) {
+          if (starterStatus) starterStatus.textContent = res.status === 403 ? 'Only the room owner can forge starter folders.' : 'Could not initialize starter folders.';
+          return;
+        }
+        const json = (await res.json()) as { created: string[] };
+        controller?.celebrate?.('dataroom-vault');
+        await refreshAll(doc, controller);
+        if (starterStatus) {
+          starterStatus.textContent = json.created.length > 0 ? `Created ${json.created.length} starter folders in the data room.` : 'All 6 starter folders already exist.';
+        }
+      } catch {
+        if (starterStatus) starterStatus.textContent = 'Network error initializing starter folders.';
+      } finally {
+        starterBtn.disabled = false;
+      }
+    })();
+  });
 
-// Keep FOUNDER_TRIALS referenced cleanly in test environments
-export const TRIAL_COUNT = FOUNDER_TRIALS.length;
+  // 3. Equity & IP Blueprint Save
+  const equityForm = doc.querySelector<HTMLFormElement>('[data-equity-form]');
+  equityForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const d = new FormData(equityForm);
+    const md = buildEquityBlueprint({
+      founderCount: Number(d.get('founderCount') || 2),
+      vestingYears: Number(d.get('vestingYears') || 4),
+      cliffMonths: Number(d.get('cliffMonths') || 12),
+      optionPoolPct: Number(d.get('optionPoolPct') || 10),
+      allPiiaSigned: d.get('allPiiaSigned') === 'on',
+    });
+    void saveRoomArtifact(
+      doc,
+      controller,
+      doc.querySelector('[data-equity-status]'),
+      doc.querySelector<HTMLButtonElement>('[data-equity-save]'),
+      'ip-team',
+      {
+        folder: '02_Equity_and_Cap_Table',
+        filename: 'founder-equity-blueprint.md',
+        title: 'Founder Equity & IP Allocation Blueprint',
+        markdown: md,
+      },
+    );
+  });
+
+  // 4. Commercial Guardrails Save
+  const opsForm = doc.querySelector<HTMLFormElement>('[data-ops-form]');
+  opsForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const d = new FormData(opsForm);
+    const md = buildCommercialPlaybook({
+      governingState: String(d.get('governingState') || 'Delaware'),
+      liabilityMonths: Number(d.get('liabilityMonths') || 12),
+      paymentDays: Number(d.get('paymentDays') || 30),
+    });
+    void saveRoomArtifact(
+      doc,
+      controller,
+      doc.querySelector('[data-ops-status]'),
+      doc.querySelector<HTMLButtonElement>('[data-ops-save]'),
+      'commercial-ops',
+      {
+        folder: '04_Commercial_and_Hiring',
+        filename: 'commercial-guardrails-playbook.md',
+        title: 'Commercial & Contract Risk Guardrails Playbook',
+        markdown: md,
+      },
+    );
+  });
+
+  // 5. SAFE Dilution Live Calculator & Save + Stress-Test Ask
+  const safeForm = doc.querySelector<HTMLFormElement>('[data-safe-form]');
+  safeForm?.addEventListener('input', () => {
+    renderSafeSimulator(doc);
+  });
+  safeForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const model = renderSafeSimulator(doc);
+    if (!model) return;
+    void saveRoomArtifact(
+      doc,
+      controller,
+      doc.querySelector('[data-safe-status]'),
+      doc.querySelector<HTMLButtonElement>('[data-safe-save]'),
+      'fundraising-round',
+      {
+        folder: '05_Fundraising',
+        filename: 'financing-round-model.md',
+        title: 'Financing Round Dilution Model',
+        markdown: model.summaryMarkdown,
+      },
+    );
+  });
+  doc.querySelector<HTMLButtonElement>('[data-safe-stress]')?.addEventListener('click', (event) => {
+    const model = renderSafeSimulator(doc);
+    const prompt = model
+      ? `Stress-test a $${model.raiseUsd.toLocaleString('en-US')} raise at a $${model.capUsd.toLocaleString('en-US')} cap with ${model.optionPoolPct}% option pool (${model.investorPct}% investor slice) against SEC Form D rules and side-letter MFN risks.`
+      : 'Compare post-money SAFE dilution caps versus convertible notes and priced preferred equity.';
+    openAsk(prompt, event.currentTarget as HTMLElement);
+  });
+
+  // 6. Conflict & Preservation Brief Save
+  const conflictForm = doc.querySelector<HTMLFormElement>('[data-conflict-form]');
+  conflictForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const d = new FormData(conflictForm);
+    const label = String(d.get('matterLabel') || 'Dispute triage').trim();
+    const md = buildConflictBrief({
+      matterLabel: label,
+      counterparty: String(d.get('counterparty') || ''),
+      custodians: String(d.get('custodians') || ''),
+      notes: String(d.get('notes') || ''),
+    });
+    const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'dispute-triage';
+    void saveRoomArtifact(
+      doc,
+      controller,
+      doc.querySelector('[data-conflict-status]'),
+      doc.querySelector<HTMLButtonElement>('[data-conflict-save]'),
+      'litigation-shield',
+      {
+        folder: '06_Disputes_and_Compliance',
+        filename: `preservation-${slug}.md`,
+        title: `Preservation Brief: ${label}`,
+        markdown: md,
+      },
+    );
+  });
+
+  renderAll(doc, controller);
+  renderEmberAndForge(doc, null);
+  await refreshAll(doc, controller);
+}

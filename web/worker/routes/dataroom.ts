@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-// Starter data-room folders and approved-proposal saveback (W3.2 / #114).
+// Starter data-room folders, planning record saveback, and approved-proposal saveback (W3.2 / #114).
 // room.ts has already verified Access, loaded the member row, and enforced same-origin headers on writes.
 //
 //   GET  /api/dataroom/starter   live counts and guide status for the 6 founder data-room folders (view)
 //   POST /api/dataroom/starter   idempotently creates missing CLAUDE.md folder guides in R2 + D1 (setCompany: owner only)
+//   POST /api/dataroom/artifact  stores a working Markdown planning record in a starter folder with provenance (setCompany: owner only)
 import { canPerform } from '../auth.ts';
+import { readLimited } from '../comments.ts';
 import type { RequestContext } from '../env.ts';
 import { NEXT_CONTROL_SEQ_SQL, NOT_HIDDEN_SQL } from '../files-catalog.ts';
+import { sanitizeUploadName } from '../files-upload.ts';
 import { errorJson, json } from '../http.ts';
+import { holdsPrintedNumber } from '../printed-number.ts';
 import { privilegeFilter } from '../privilege.ts';
 import type { Route } from '../router.ts';
 
@@ -214,7 +218,69 @@ async function postStarter(c: RequestContext): Promise<Response> {
   return json({ created, existing, summary });
 }
 
+const MAX_ARTIFACT_BYTES = 40_960;
+const MAX_TITLE_CHARS = 160;
+const MAX_MARKDOWN_CHARS = 32_768;
+
+async function postArtifact(c: RequestContext): Promise<Response> {
+  if (!canPerform(c.member.role, 'setCompany')) return errorJson('forbidden', 403);
+  if (!/^application\/json\s*(;|$)/i.test(c.request.headers.get('Content-Type') ?? '')) {
+    return errorJson('unsupported_media_type', 415);
+  }
+  const raw = await readLimited(c.request, MAX_ARTIFACT_BYTES);
+  if (raw === null) return errorJson('payload_too_large', 413);
+
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return errorJson('invalid_json', 400);
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return errorJson('invalid_request', 400);
+  const record = body as Record<string, unknown>;
+
+  const folder = typeof record.folder === 'string' ? record.folder : '';
+  if (!STARTER_FOLDER_IDS.includes(folder)) return json({ error: 'invalid_request', field: 'folder' }, 400);
+
+  const rawTitle = typeof record.title === 'string' ? record.title.replace(/\s+/g, ' ').trim() : '';
+  if (rawTitle.length < 1 || rawTitle.length > MAX_TITLE_CHARS) {
+    return json({ error: 'invalid_request', field: 'title' }, 400);
+  }
+
+  const rawFilename = typeof record.filename === 'string' ? record.filename.trim() : '';
+  const withExt = rawFilename && !rawFilename.toLowerCase().endsWith('.md') ? `${rawFilename}.md` : rawFilename;
+  const safeName = sanitizeUploadName(withExt);
+  if (!safeName || !safeName.toLowerCase().endsWith('.md') || safeName === 'CLAUDE.md') {
+    return json({ error: 'invalid_request', field: 'filename' }, 400);
+  }
+
+  const rawMarkdown = typeof record.markdown === 'string' ? record.markdown.replace(/\r\n?/g, '\n').trim() : '';
+  if (rawMarkdown.length < 1 || rawMarkdown.length > MAX_MARKDOWN_CHARS) {
+    return json({ error: 'invalid_request', field: 'markdown' }, 400);
+  }
+
+  if (holdsPrintedNumber(safeName) || holdsPrintedNumber(rawTitle) || holdsPrintedNumber(rawMarkdown)) {
+    return errorJson('pii_detected', 422);
+  }
+
+  const now = new Date();
+  const provenance =
+    `> Working planning record created by ${c.member.email} on ${now.toISOString().slice(0, 10)}. ` +
+    "You aren't receiving legal advice from a licensed lawyer. Have your own lawyer review before signing, filing, or relying on it.";
+  const fullMarkdown = `${provenance}\n\n# ${rawTitle}\n\n${rawMarkdown}\n`;
+
+  const saved = await storeRoomMarkdown(c.env, {
+    folder,
+    name: safeName,
+    markdown: fullMarkdown,
+    uploadedBy: c.member.email,
+    now,
+  });
+  return json(saved);
+}
+
 export const routes: Route[] = [
   { method: 'GET', path: '/api/dataroom/starter', handler: getStarter },
   { method: 'POST', path: '/api/dataroom/starter', handler: postStarter },
+  { method: 'POST', path: '/api/dataroom/artifact', handler: postArtifact },
 ];

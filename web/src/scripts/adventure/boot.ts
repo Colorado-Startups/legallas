@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tiny eager entry for /adventure/: wires the Night Citadel theme toggle, Pause motion control, WebGL probe, and
-// lazy dynamic import of the Three.js stage so all Chambers pages and initial /adventure/ boot stay well under budget.
+// Tiny eager entry for /adventure/: wires Night Citadel theme toggle, Pause motion control, WebGL probe, and
+// lazy dynamic import of the Three.js War Room stage + Action Console so bundle budgets stay well below 60 KB.
 import { readQuiet, writeQuiet } from '../companion-quiet.ts';
+import type { EmberStatus, TrackVisualState } from './quests-model.ts';
 
 declare const ROOM_STORED_NAME: string | undefined;
 
 export const THEME_KEY = `${typeof ROOM_STORED_NAME === 'string' ? ROOM_STORED_NAME : 'legallas'}-adventure-theme`;
 export const NIGHT_CITADEL_THEME = 'night-citadel';
 
-export type TrackVisualState = 'idle' | 'active' | 'complete';
+export interface StageWorldState {
+  activeTrackId: string;
+  trackStates: Readonly<Record<string, TrackVisualState>>;
+  trackPcts: Readonly<Record<string, number>>;
+  trackBadges: Readonly<Record<string, string>>;
+  folderFileCounts: readonly number[];
+  emberStatus: EmberStatus;
+  holdActive: boolean | null;
+}
 
 export interface StageController {
   setPaused(paused: boolean): void;
@@ -16,6 +25,7 @@ export interface StageController {
   resetView(): void;
   focusRegion?(regionId: string): void;
   setTrackStates?(states: Readonly<Record<string, TrackVisualState>>): void;
+  setWorldState?(world: StageWorldState): void;
   celebrate?(trackId?: string): void;
   dispose(): void;
 }
@@ -73,13 +83,20 @@ export async function startAdventure(
   loadStage: () => Promise<{
     mountStage: (
       mount: HTMLElement,
-      options: { paused: boolean; nightCitadel: boolean; onStatus: (text: string) => void; onSelectTrack?: (trackId: string) => void },
+      options: {
+        paused: boolean;
+        nightCitadel: boolean;
+        pinLayer?: HTMLElement | null;
+        onStatus: (text: string) => void;
+        onSelectTrack?: (trackId: string) => void;
+      },
     ) => Promise<StageController>;
   }> = () => import('./stage-3d.ts'),
 ): Promise<StageController | null> {
   const mount = doc.querySelector<HTMLElement>('[data-adventure-stage]');
   if (!mount) return null;
 
+  const pinLayer = doc.querySelector<HTMLElement>('[data-stage-pins]');
   const fallback = doc.querySelector<HTMLElement>('[data-stage-fallback]');
   const statusEl = doc.querySelector<HTMLElement>('[data-stage-status]');
   const themeBtn = doc.querySelector<HTMLButtonElement>('[data-theme-toggle]');
@@ -134,13 +151,14 @@ export async function startAdventure(
   }
 
   try {
-    setStatus('Loading 3D stage.');
+    setStatus('Loading 3D War Room.');
     let hudApi: Awaited<typeof import('./quests.ts')> | null = null;
     const [mod, hud] = await Promise.all([loadStage(), import('./quests.ts')]);
     hudApi = hud;
     controller = await mod.mountStage(mount, {
       paused,
       nightCitadel,
+      pinLayer,
       onStatus: setStatus,
       onSelectTrack: (trackId) => hudApi?.selectTrackFromStage(doc, controller, trackId),
     });
