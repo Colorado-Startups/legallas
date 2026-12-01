@@ -391,7 +391,7 @@ ${list(OPEN_WEIGHT_STEPS.you)}
 <table class="cx-trouble"><thead><tr><th scope="col">Host</th><th scope="col">Setting</th></tr></thead><tbody>
 <tr><td>Ollama / LM Studio</td><td>Weights run locally on your machine; nothing sent to external LLM APIs</td></tr>
 <tr><td>OpenRouter ZDR</td><td>Enable account ZDR toggles; pin US endpoints with <code>"zdr":true,"data_collection":"deny"</code></td></tr>
-<tr><td>Gemini Enterprise</td><td>Registered <code>https://</code> Google callbacks receive standard responses and visual images</td></tr>
+<tr><td>Hugging Face / BaseTen</td><td>Enable zero data retention and pin US open-weight inference endpoints</td></tr>
 </tbody></table>
 </div>
 </details>
