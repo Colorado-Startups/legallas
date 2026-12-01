@@ -4,14 +4,37 @@
 // Equity/IP blueprint, Commercial guardrails, interactive SAFE dilution simulator, and Legal Hold triage).
 import { ANY_DEADLINE, ELECTION_83B, SHORT_LINE, TAX_LINE } from '../../../worker/product-notices.ts';
 import { names } from '../../scripts/room-config.ts';
-import { ENTITY_PATH_OPTIONS, JOURNEY_RUNES, PROCESS_TRACKS } from '../../scripts/adventure/quests-model.ts';
+import { ENTITY_PATH_OPTIONS, FOUNDER_MISSIONS, JOURNEY_RUNES, PROCESS_TRACKS } from '../../scripts/adventure/quests-model.ts';
 const electionRuleBody = ELECTION_83B.body.replace('[transfer date]: by [date]', 'the transfer date');
 const guideName = names.assistantName;
+const FOLDER_OPTIONS = [
+  '01_Formation',
+  '02_Equity_and_Cap_Table',
+  '03_IP_and_Inventions',
+  '04_Commercial_and_Hiring',
+  '05_Fundraising',
+  '06_Disputes_and_Compliance',
+] as const;
 ---
 
 <aside class="adv-console" data-quest-hud aria-labelledby="console-title">
-  <!-- 6-Station Selector Strip (synced 1:1 with 3D monuments and waypoint pins) -->
+  <!-- Mission Switcher & 6-Station Selector Strip -->
   <div class="hud-banner">
+    <div class="hud-missions" role="group" aria-label="Active Founder Mission" data-hud-missions>
+      {
+        FOUNDER_MISSIONS.map((mission, index) => (
+          <button
+            type="button"
+            class="c-button c-button--quiet hud-mission-btn"
+            data-mission-btn={mission.id}
+            aria-pressed={index === 0 ? 'true' : 'false'}
+          >
+            {mission.label}
+          </button>
+        ))
+      }
+    </div>
+    <p class="t-caption hud-muted" data-mission-summary>{FOUNDER_MISSIONS[0]!.summary}</p>
     <div class="hud-banner__meta">
       <div>
         <span class="t-label">Startup Readiness</span>
@@ -41,6 +64,47 @@ const guideName = names.assistantName;
     </nav>
     <p class="t-caption hud-status" data-hud-status role="status">Connecting to room data.</p>
   </div>
+
+  <!-- Drag-and-Drop Station File Intake & Inline Checklist Match -->
+  <article class="hud-card hud-dropzone" data-station-dropzone data-drag-active="false" aria-labelledby="upload-title">
+    <div class="hud-card__head">
+      <div>
+        <span class="t-label">War Table Dropzone</span>
+        <h3 id="upload-title" class="t-h3">Drop Proof File Into Room</h3>
+      </div>
+      <button type="button" class="c-button c-button--primary" data-upload-browse>Choose file</button>
+    </div>
+    <div class="hud-dropzone__row">
+      <label class="hud-field">
+        <span class="t-caption hud-muted">Target starter folder</span>
+        <select class="c-input u-mono" data-upload-folder aria-label="Target starter folder">
+          {FOLDER_OPTIONS.map((f) => <option value={f}>{f}</option>)}
+        </select>
+      </label>
+      <p class="t-caption hud-muted">Drop any PDF, DOCX, XLSX, PNG, TXT, or MD here or onto the 3D War Table.</p>
+    </div>
+    <input
+      type="file"
+      hidden
+      accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.txt,.csv,.md,.zip"
+      data-upload-input
+    />
+    <input
+      type="file"
+      hidden
+      accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.txt,.csv,.md,.zip"
+      data-checklist-upload-input
+    />
+    <progress class="hud-progress" data-upload-progress max="100" value="0" hidden></progress>
+    <p class="t-caption hud-status" data-upload-status role="status"></p>
+    <div class="hud-match-bar" data-upload-match-bar hidden>
+      <label class="hud-field">
+        <span class="t-caption">Link uploaded record to open checklist item:</span>
+        <select class="c-input" data-upload-match-select></select>
+      </label>
+      <button type="button" class="c-button c-button--primary" data-upload-match-btn>Match as signed</button>
+    </div>
+  </article>
 
   <!-- Station 1: Entity Forge + 30-Day 83(b) Ember Clock -->
   <div class="hud-col" data-station-panel="entity-forge">
@@ -103,6 +167,10 @@ const guideName = names.assistantName;
         <p class="t-caption hud-status" data-forge-status role="status"></p>
       </form>
       <p class="t-caption hud-muted">{TAX_LINE}</p>
+      <div class="hud-subblock">
+        <strong class="t-small">Live Checklist Items (Formation)</strong>
+        <ul class="hud-mini-list" data-station-checklist="entity-forge"></ul>
+      </div>
     </article>
   </div>
 
@@ -296,6 +364,11 @@ const guideName = names.assistantName;
       </div>
       <p class="t-caption hud-status" data-conflict-status role="status"></p>
     </form>
+
+    <div class="hud-subblock">
+      <strong class="t-small">Live Checklist Items (Disputes &amp; Compliance)</strong>
+      <ul class="hud-mini-list" data-station-checklist="litigation-shield"></ul>
+    </div>
   </article>
 
   <!-- Compact Station-Filtered Legal Guardrail Reference -->

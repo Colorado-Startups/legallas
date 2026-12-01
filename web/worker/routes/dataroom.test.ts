@@ -3,12 +3,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BASELINE } from '../checklist-baseline.ts';
+import '../digest-fixtures.ts';
 import type { Env, Member } from '../env.ts';
 import { createChecklistProposal } from '../proposal-checklist.ts';
 import { createDraftProposal } from '../proposals.ts';
 import { handle } from '../room.ts';
 import { COUNSEL, HOST, OWNER, roomsDb, roomsEnv, SAME_ORIGIN, STRANGER } from '../rooms-fixtures.ts';
 import { STARTER_FOLDER_IDS, storeRoomMarkdown } from './dataroom.ts';
+
+if (!('FixedLengthStream' in globalThis)) {
+  (globalThis as Record<string, unknown>).FixedLengthStream = class {
+    constructor(size: number) {
+      let seen = 0;
+      return new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          seen += chunk.byteLength;
+          if (seen > size) controller.error(new Error('too long'));
+          else controller.enqueue(chunk);
+        },
+        flush(controller) {
+          if (seen !== size) controller.error(new Error('too short'));
+        },
+      });
+    }
+  };
+}
 
 const OWNER_MEMBER: Member = { email: OWNER, role: 'owner', name: 'Founder' };
 const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext;
@@ -18,14 +37,17 @@ function setup(propsOn = true) {
   const objects = new Map<string, Uint8Array>();
   const deletedKeys: string[] = [];
   const FILES = {
-    put: async (key: string, value: Uint8Array | ArrayBuffer | string) => {
+    put: async (key: string, value: Uint8Array | ArrayBuffer | string | ReadableStream<Uint8Array>) => {
       const bytes =
-        typeof value === 'string'
-          ? new TextEncoder().encode(value)
-          : value instanceof Uint8Array
-            ? value
-            : new Uint8Array(value);
+        value instanceof ReadableStream
+          ? new Uint8Array(await new Response(value).arrayBuffer())
+          : typeof value === 'string'
+            ? new TextEncoder().encode(value)
+            : value instanceof Uint8Array
+              ? value
+              : new Uint8Array(value);
       objects.set(key, bytes);
+      return { etag: 'test-etag' };
     },
     delete: async (key: string) => {
       deletedKeys.push(key);
@@ -53,7 +75,27 @@ function setup(propsOn = true) {
       } as unknown as Env,
       ctx,
     );
-  return { db, sqlite, objects, deletedKeys, FILES, call };
+  const callRaw = (email: string, method: string, path: string, body: string | Uint8Array, headers: Record<string, string>) => {
+    const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body;
+    return handle(
+      new Request(`${HOST}${path}`, {
+        method,
+        headers: {
+          ...SAME_ORIGIN,
+          'Content-Length': String(bytes.byteLength),
+          ...headers,
+        },
+        body: bytes,
+      }),
+      {
+        ...roomsEnv(db, email).env,
+        FILES,
+        ...(propsOn ? { PROPOSALS_ENABLED: '1' } : {}),
+      } as unknown as Env,
+      ctx,
+    );
+  };
+  return { db, sqlite, objects, deletedKeys, FILES, call, callRaw };
 }
 
 test('POST /api/dataroom/starter is owner-only, counsel can GET, and initialization is idempotent', async () => {
@@ -254,4 +296,79 @@ test('POST /api/dataroom/artifact is owner-only, validates inputs, blocks printe
     folders: { id: string; fileCount: number }[];
   };
   assert.equal(summary.folders.find((f) => f.id === '05_Fundraising')?.fileCount, 1);
+});
+
+test('PUT /api/dataroom/upload is owner-only, streams verified files into starter folders, and deduplicates by SHA-256', async () => {
+  const { call, callRaw, objects, deletedKeys } = setup();
+  const pdfOne = '%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF\n';
+  const pdfTwo = '%PDF-1.7\n2 0 obj<<>>endobj\n%%EOF\n';
+
+  assert.equal(
+    (await callRaw(STRANGER, 'PUT', '/api/dataroom/upload', pdfOne, { 'X-Upload-Folder': '01_Formation', 'X-Upload-Name': 'charter.pdf' })).status,
+    403,
+  );
+  assert.equal(
+    (await callRaw(COUNSEL, 'PUT', '/api/dataroom/upload', pdfOne, { 'X-Upload-Folder': '01_Formation', 'X-Upload-Name': 'charter.pdf' })).status,
+    403,
+  );
+  assert.equal(
+    (await callRaw(OWNER, 'PUT', '/api/dataroom/upload', pdfOne, { 'X-Upload-Folder': '99_Nope', 'X-Upload-Name': 'charter.pdf' })).status,
+    400,
+  );
+  assert.equal(
+    (await callRaw(OWNER, 'PUT', '/api/dataroom/upload', '# Guide', { 'X-Upload-Folder': '01_Formation', 'X-Upload-Name': 'CLAUDE.md' })).status,
+    400,
+  );
+  assert.equal(
+    (await callRaw(OWNER, 'PUT', '/api/dataroom/upload', '<html/>', { 'X-Upload-Folder': '01_Formation', 'X-Upload-Name': 'evil.html' })).status,
+    415,
+  );
+  assert.equal(
+    (await callRaw(OWNER, 'PUT', '/api/dataroom/upload', 'not a pdf', { 'X-Upload-Folder': '01_Formation', 'X-Upload-Name': 'fake.pdf' })).status,
+    415,
+  );
+  assert.equal(
+    (await callRaw(OWNER, 'PUT', '/api/dataroom/upload', 'Tax ID 123-45-6789', { 'X-Upload-Folder': '01_Formation', 'X-Upload-Name': 'ssn.txt' })).status,
+    422,
+  );
+  assert.equal(objects.size, 0);
+  assert.equal(deletedKeys.length, 1);
+
+  const first = await callRaw(OWNER, 'PUT', '/api/dataroom/upload', pdfOne, {
+    'X-Upload-Folder': '01_Formation',
+    'X-Upload-Name': 'charter.pdf',
+  });
+  assert.equal(first.status, 201);
+  const firstJson = (await first.json()) as { id: string; path: string; controlSeq: number; alreadySaved: boolean };
+  assert.equal(firstJson.path, '01_Formation/charter.pdf');
+  assert.equal(firstJson.alreadySaved, false);
+  assert.ok(Number.isInteger(firstJson.controlSeq));
+  assert.equal(objects.size, 1);
+
+  // Re-uploading the exact same bytes returns alreadySaved: true and drops the duplicate R2 object
+  const dup = await callRaw(OWNER, 'PUT', '/api/dataroom/upload', pdfOne, {
+    'X-Upload-Folder': '01_Formation',
+    'X-Upload-Name': 'charter.pdf',
+  });
+  assert.equal(dup.status, 200);
+  const dupJson = (await dup.json()) as { id: string; alreadySaved: boolean };
+  assert.equal(dupJson.alreadySaved, true);
+  assert.equal(dupJson.id, firstJson.id);
+  assert.equal(objects.size, 1);
+  assert.equal(deletedKeys.length, 2);
+
+  // Different bytes under the same name receive a content-hash suffix
+  const collision = await callRaw(OWNER, 'PUT', '/api/dataroom/upload', pdfTwo, {
+    'X-Upload-Folder': '01_Formation',
+    'X-Upload-Name': 'charter.pdf',
+  });
+  assert.equal(collision.status, 201);
+  const colJson = (await collision.json()) as { path: string; alreadySaved: boolean };
+  assert.match(colJson.path, /^01_Formation\/charter-[0-9a-f]{8}\.pdf$/);
+  assert.equal(colJson.alreadySaved, false);
+
+  const summary = (await (await call(OWNER, 'GET', '/api/dataroom/starter')).json()) as {
+    folders: { id: string; fileCount: number }[];
+  };
+  assert.equal(summary.folders.find((f) => f.id === '01_Formation')?.fileCount, 2);
 });

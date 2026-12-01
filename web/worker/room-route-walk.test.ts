@@ -27,6 +27,7 @@ const OWNER_ONLY = new Set([
   'PUT /api/quests/entity',
   'POST /api/dataroom/starter',
   'POST /api/dataroom/artifact',
+  'PUT /api/dataroom/upload',
 ]);
 
 const pathOf = (route: Route) => route.path.replace(/:(\w+)/g, (_m, name: string) => (name === 'id' ? DOC.term.id : 'x'));

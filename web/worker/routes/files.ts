@@ -183,7 +183,7 @@ async function listUploads(c: RequestContext): Promise<Response> {
  * FixedLengthStream restores it; it also fails the put if the body is not exactly `size` bytes, so Content-Length
  * cannot understate a larger upload. Each chunk is hashed before it is passed on, so nothing is buffered.
  */
-async function putExactly(
+export async function putExactly(
   c: RequestContext,
   key: string,
   stream: ReadableStream<Uint8Array>,
@@ -210,7 +210,7 @@ async function putExactly(
 }
 
 /** The percent-encoded X-Upload-Name header, decoded; null when missing or malformed. Never the URL. */
-function uploadNameHeader(request: Request): string | null {
+export function uploadNameHeader(request: Request): string | null {
   const raw = request.headers.get('X-Upload-Name');
   if (raw === null) return null;
   try {

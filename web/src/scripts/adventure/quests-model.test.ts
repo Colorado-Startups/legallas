@@ -5,13 +5,16 @@ import {
   ACT_I_QUESTS,
   ACT_I_REGIONS,
   FIGHT_DECIDING_RUNES,
+  FOUNDER_MISSIONS,
   JOURNEY_RUNES,
   PROCESS_QUESTS,
   PROCESS_TRACKS,
+  TRACK_DEFAULT_FOLDER,
   buildCommercialPlaybook,
   buildConflictBrief,
   buildEquityBlueprint,
   calculateSafeModel,
+  computeMissionProgress,
   computeRealReadiness,
   formatEmberClock,
   guideSpeechFor,
@@ -32,7 +35,7 @@ test('computeRealReadiness stays at low baseline when nothing is done and advanc
     checklistItems: [],
     pendingProposals: 0,
     saveableProposals: [],
-    holdActive: null,
+    holdActive: false,
     holdCustodians: 0,
   };
   const base = computeRealReadiness(empty, 'entity-forge');
@@ -40,6 +43,7 @@ test('computeRealReadiness stays at low baseline when nothing is done and advanc
   assert.equal(base.tier, 'Pre-Formation');
   assert.equal(base.byTrack['entity-forge'].pct, 0);
   assert.equal(base.byTrack['dataroom-vault'].pct, 0);
+  assert.equal(base.byTrack['litigation-shield'].pct, 0);
   assert.equal(base.byTrack['entity-forge'].state, 'active');
 
   const populated: RoomSnapshot = {
@@ -148,9 +152,52 @@ test('Act I backward-compatible helpers preserve 5 regions, 10 quests, ranks, an
     decidedAt: '2026-12-01T00:00:00.000Z',
   };
   assert.equal(formatEmberClock(base).status, 'urgent');
-  assert.deepEqual(parseChecklistTelemetry({ counts: { in_place: 5 }, items: [{ id: 'formation.bylaws', status: 'in_place' }] }), {
-    matched: 5,
-    total: 1,
-    items: [{ id: 'formation.bylaws', status: 'in_place' }],
+  const parsed = parseChecklistTelemetry({
+    counts: { in_place: 5 },
+    items: [
+      {
+        id: 'formation.bylaws',
+        title: 'Adopt Bylaws',
+        status: 'in_place',
+        matches: [{ id: 'm1', documentId: 'd1', where: '01_Formation/bylaws.pdf', href: '/doc/?id=d1', control: 4, signed: 'yes' }],
+      },
+    ],
   });
+  assert.equal(parsed?.matched, 5);
+  assert.equal(parsed?.total, 1);
+  assert.equal(parsed?.items[0]?.title, 'Adopt Bylaws');
+  assert.equal(parsed?.items[0]?.matches?.[0]?.where, '01_Formation/bylaws.pdf');
+});
+
+test('FOUNDER_MISSIONS, TRACK_DEFAULT_FOLDER, and computeMissionProgress guide next action cleanly', () => {
+  assert.equal(FOUNDER_MISSIONS.length, 3);
+  assert.equal(TRACK_DEFAULT_FOLDER['fundraising-round'], '05_Fundraising');
+  assert.equal(TRACK_DEFAULT_FOLDER['ip-team'], '03_IP_and_Inventions');
+
+  const emptyRoom: RoomSnapshot = {
+    entity: null,
+    starterInitialized: false,
+    foldersReady: 0,
+    totalDocuments: 0,
+    starterFolders: [],
+    checklistItems: [{ id: 'intellectual-property.piia', title: 'PIIA', status: 'missing', relationship: 'ip-and-assets' }],
+    pendingProposals: 0,
+    saveableProposals: [],
+    holdActive: false,
+    holdCustodians: 0,
+  };
+  const readiness = computeRealReadiness(emptyRoom, 'entity-forge');
+
+  const launch = computeMissionProgress('launch', readiness, emptyRoom);
+  assert.equal(launch.pct, 0);
+  assert.equal(launch.nextTrackId, 'entity-forge');
+  assert.equal(launch.nextActionKind, 'focus-station');
+
+  const fundraise = computeMissionProgress('fundraise', readiness, emptyRoom);
+  assert.equal(fundraise.nextTrackId, 'dataroom-vault');
+  assert.equal(fundraise.nextActionKind, 'forge-folders');
+
+  const conflict = computeMissionProgress('conflict', readiness, emptyRoom);
+  assert.equal(conflict.nextTrackId, 'litigation-shield');
+  assert.equal(conflict.nextActionKind, 'open-hold');
 });

@@ -1,24 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // Wires the Living 3D War Room (/adventure/) to real D1/R2 room state:
 //   GET  /api/quests, /api/dataroom/starter, /api/checklist, /api/proposals?view=all, /api/hold
-//   PUT  /api/quests/entity + PUT /api/checklist/company
-//   POST /api/dataroom/starter, /api/dataroom/artifact, /api/proposals/:id/save-to-room
+//   PUT  /api/quests/entity, /api/checklist/company, /api/checklist/items/:id/applies, /api/dataroom/upload
+//   POST /api/dataroom/starter, /api/dataroom/artifact, /api/proposals/:id/save-to-room, /api/checklist/matches
+//   DELETE /api/checklist/matches/:id
 import { openAsk } from '../ask-drawer.ts';
 import { assistantName } from '../room-names.ts';
-import type { StageController } from './boot.ts';
+import { MISSION_STORAGE_KEY, type StageController } from './boot.ts';
 import {
   ENTITY_TO_CHECKLIST_TYPE,
+  FOUNDER_MISSIONS,
   PROCESS_TRACKS,
+  TRACK_DEFAULT_FOLDER,
   buildCommercialPlaybook,
   buildConflictBrief,
   buildEquityBlueprint,
   calculateSafeModel,
+  computeMissionProgress,
   computeRealReadiness,
   formatEmberClock,
   guideSpeechFor,
   parseChecklistTelemetry,
+  type ChecklistItemLite,
   type EntityDecisionView,
   type EntityPath,
+  type FounderMissionId,
+  type MissionActionKind,
   type ProcessTrackId,
   type ProposalLite,
   type QuestsSummaryResponse,
@@ -26,7 +33,13 @@ import {
   type TrackVisualState,
 } from './quests-model.ts';
 
+let selectedMission: FounderMissionId = 'launch';
 let selectedTrack: ProcessTrackId = 'entity-forge';
+let folderSyncedTrack: ProcessTrackId | null = null;
+let lastUploadedDoc: { id: string; path: string; controlSeq: number | null } | null = null;
+let pendingChecklistMatch: { itemId: string; folder: string } | null = null;
+let nextActionKind: MissionActionKind = 'focus-station';
+let nextActionTrack: ProcessTrackId = 'entity-forge';
 const snapshot: RoomSnapshot = {
   entity: null,
   starterInitialized: false,
@@ -39,6 +52,167 @@ const snapshot: RoomSnapshot = {
   holdActive: null,
   holdCustodians: 0,
 };
+
+function isMissionId(value: string | null): value is FounderMissionId {
+  return FOUNDER_MISSIONS.some((m) => m.id === value);
+}
+
+function readInitialMission(): FounderMissionId {
+  try {
+    const param = new URLSearchParams(window.location.search).get('mission');
+    if (isMissionId(param)) return param;
+    const saved = window.localStorage.getItem(MISSION_STORAGE_KEY);
+    if (isMissionId(saved)) return saved;
+  } catch {
+    // Storage may be unavailable under restricted browsing modes.
+  }
+  return 'launch';
+}
+
+function writeMissionChoice(id: FounderMissionId): void {
+  try {
+    window.localStorage.setItem(MISSION_STORAGE_KEY, id);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function uploadErrorMessage(status: number, bodyText: string): string {
+  let code = '';
+  try {
+    const parsed = JSON.parse(bodyText) as { error?: unknown; field?: unknown };
+    if (typeof parsed.error === 'string') code = parsed.error;
+  } catch {
+    // Fallback to HTTP status text below.
+  }
+  if (status === 403) return 'Only the room owner can upload directly to War Room folders.';
+  if (status === 413 || code === 'too_large') return 'File exceeds the 95 MB upload limit.';
+  if (code === 'type_not_allowed') return 'Supported formats: PDF, DOCX, XLSX, PPTX, PNG, JPG, TXT, CSV, MD, ZIP.';
+  if (code === 'content_mismatch') return 'File contents do not match its extension.';
+  if (code === 'active_content') return 'Upload blocked because executable or embedded script content was detected.';
+  if (code === 'pii_in_name' || code === 'pii_in_file') return 'Blocked upload containing a Social Security Number.';
+  if (code === 'bad_name') return 'Choose a clean filename other than CLAUDE.md.';
+  return 'Could not upload file into the data room.';
+}
+
+async function runChecklistMutation(
+  doc: Document,
+  controller: StageController | null,
+  url: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  body: Record<string, unknown> | undefined,
+  statusTarget: HTMLElement | null,
+  successText: string,
+): Promise<boolean> {
+  try {
+    const res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+    if (!res.ok) {
+      if (statusTarget) {
+        statusTarget.textContent = res.status === 403 ? 'Your role cannot change checklist matches.' : 'Could not update checklist status.';
+      }
+      return false;
+    }
+    if (method !== 'DELETE') controller?.celebrate?.(selectedTrack);
+    await refreshAll(doc, controller);
+    if (statusTarget) statusTarget.textContent = successText;
+    return true;
+  } catch {
+    if (statusTarget) statusTarget.textContent = 'Network error updating checklist.';
+    return false;
+  }
+}
+
+async function uploadRoomFile(
+  doc: Document,
+  controller: StageController | null,
+  file: File,
+  folder: string,
+  autoMatchItemId?: string,
+): Promise<void> {
+  const statusEl = doc.querySelector<HTMLElement>('[data-upload-status]');
+  const progressEl = doc.querySelector<HTMLProgressElement>('[data-upload-progress]');
+  const browseBtn = doc.querySelector<HTMLButtonElement>('[data-upload-browse]');
+
+  if (file.size === 0) {
+    if (statusEl) statusEl.textContent = 'File is empty and cannot be uploaded.';
+    return;
+  }
+  if (file.size > 95 * 1024 * 1024) {
+    if (statusEl) statusEl.textContent = 'File exceeds the 95 MB upload limit.';
+    return;
+  }
+
+  if (browseBtn) browseBtn.disabled = true;
+  if (progressEl) {
+    progressEl.hidden = false;
+    progressEl.value = 0;
+  }
+  if (statusEl) statusEl.textContent = `Uploading ${file.name} into ${folder}...`;
+
+  const result = await new Promise<{ ok: true; data: { id: string; path: string; controlSeq: number | null; alreadySaved: boolean } } | { ok: false; status: number; bodyText: string }>((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', '/api/dataroom/upload');
+    xhr.setRequestHeader('X-Upload-Name', encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-Upload-Folder', folder);
+    xhr.upload.addEventListener('progress', (event) => {
+      if (progressEl && event.lengthComputable && event.total > 0) {
+        progressEl.value = Math.round((event.loaded / event.total) * 100);
+      }
+    });
+    xhr.addEventListener('load', () => {
+      if (xhr.status === 200 || xhr.status === 201) {
+        try {
+          const data = JSON.parse(xhr.responseText) as { id: string; path: string; controlSeq: number | null; alreadySaved: boolean };
+          resolve({ ok: true, data });
+          return;
+        } catch {
+          resolve({ ok: false, status: xhr.status, bodyText: '' });
+          return;
+        }
+      }
+      resolve({ ok: false, status: xhr.status, bodyText: xhr.responseText });
+    });
+    xhr.addEventListener('error', () => resolve({ ok: false, status: 0, bodyText: '' }));
+    xhr.send(file);
+  });
+
+  if (browseBtn) browseBtn.disabled = false;
+  if (progressEl) progressEl.hidden = true;
+
+  if (!result.ok) {
+    if (statusEl) statusEl.textContent = uploadErrorMessage(result.status, result.bodyText);
+    return;
+  }
+
+  const uploaded = result.data;
+  if (autoMatchItemId) {
+    lastUploadedDoc = null;
+    await runChecklistMutation(
+      doc,
+      controller,
+      '/api/checklist/matches',
+      'POST',
+      { itemId: autoMatchItemId, documentId: uploaded.id, signed: 'yes' },
+      statusEl,
+      `Uploaded ${uploaded.path}${uploaded.controlSeq ? ` (#${uploaded.controlSeq})` : ''} and marked checklist item In place.`,
+    );
+    return;
+  }
+
+  lastUploadedDoc = { id: uploaded.id, path: uploaded.path, controlSeq: uploaded.controlSeq };
+  controller?.celebrate?.(selectedTrack);
+  await refreshAll(doc, controller);
+  if (statusEl) {
+    const tag = uploaded.controlSeq ? ` (#${uploaded.controlSeq})` : '';
+    statusEl.textContent = uploaded.alreadySaved
+      ? `Matched existing ${uploaded.path}${tag} in the room.`
+      : `Uploaded ${uploaded.path}${tag}. Link it below or pick another file.`;
+  }
+}
 
 function renderSafeSimulator(doc: Document): ReturnType<typeof calculateSafeModel> | null {
   const form = doc.querySelector<HTMLFormElement>('[data-safe-form]');
@@ -67,27 +241,144 @@ function renderSafeSimulator(doc: Document): ReturnType<typeof calculateSafeMode
   return model;
 }
 
-function renderStationChecklist(doc: Document, trackId: 'ip-team' | 'commercial-ops' | 'fundraising-round', items: readonly { id: string; title: string; status: string }[]): void {
+const CHKL_PRIORITY: Readonly<Record<string, number>> = {
+  missing: 0,
+  if_applies: 1,
+  check: 2,
+  in_place: 3,
+  not_applicable: 4,
+};
+
+function renderStationChecklist(
+  doc: Document,
+  controller: StageController | null,
+  trackId: Exclude<ProcessTrackId, 'dataroom-vault'>,
+  items: readonly ChecklistItemLite[],
+): void {
   const list = doc.querySelector<HTMLElement>(`[data-station-checklist="${trackId}"]`);
   if (!list) return;
-  if (items.length === 0) {
+  const visible = items
+    .filter((i) => i.status !== 'not_yet')
+    .sort((a, b) => (CHKL_PRIORITY[a.status] ?? 9) - (CHKL_PRIORITY[b.status] ?? 9));
+  if (visible.length === 0) {
     const empty = doc.createElement('li');
     empty.className = 't-caption hud-muted';
-    empty.textContent = 'Enable or open Checklist to track item-by-item proof here.';
+    empty.textContent = 'Set Entity Forge or upload room proofs to unlock and track items here.';
     list.replaceChildren(empty);
     return;
   }
-  const active = items.filter((i) => i.status !== 'not_applicable' && i.status !== 'not_yet').slice(0, 6);
-  const rows = active.map((item) => {
+  const statusEl = doc.querySelector<HTMLElement>('[data-upload-status]');
+  const rows = visible.slice(0, 8).map((item) => {
     const li = doc.createElement('li');
     li.className = 'hud-mini-row';
+    li.dataset.checklistItemId = item.id;
+
+    const meta = doc.createElement('div');
+    meta.className = 'hud-mini-meta';
     const title = doc.createElement('span');
     title.className = 't-small';
     title.textContent = item.title;
     const chip = doc.createElement('span');
     chip.className = item.status === 'in_place' ? 'c-chip hud-chip-done' : 'c-chip';
-    chip.textContent = item.status === 'in_place' ? 'In place' : item.status === 'check' ? 'Check' : 'Open';
-    li.append(title, chip);
+    chip.textContent =
+      item.status === 'in_place'
+        ? 'In place'
+        : item.status === 'check'
+          ? 'Check'
+          : item.status === 'not_applicable'
+            ? 'N/A'
+            : 'Open';
+    meta.append(title, chip);
+    li.appendChild(meta);
+
+    const actions = doc.createElement('div');
+    actions.className = 'hud-mini-actions';
+
+    for (const match of item.matches ?? []) {
+      const tagWrap = doc.createElement('span');
+      tagWrap.className = 'hud-mini-actions';
+      if (match.href) {
+        const link = doc.createElement('a');
+        link.className = 't-caption u-mono';
+        link.href = match.href;
+        link.textContent = match.control ? `${match.where} (#${match.control})` : match.where;
+        tagWrap.appendChild(link);
+      } else {
+        const span = doc.createElement('span');
+        span.className = 't-caption u-mono hud-muted';
+        span.textContent = match.where;
+        tagWrap.appendChild(span);
+      }
+      const unlinkBtn = doc.createElement('button');
+      unlinkBtn.type = 'button';
+      unlinkBtn.className = 'c-button c-button--quiet';
+      unlinkBtn.textContent = 'Unlink';
+      unlinkBtn.addEventListener('click', () => {
+        unlinkBtn.disabled = true;
+        void runChecklistMutation(
+          doc,
+          controller,
+          `/api/checklist/matches/${encodeURIComponent(match.id)}`,
+          'DELETE',
+          undefined,
+          statusEl,
+          `Removed link from "${item.title}".`,
+        );
+      });
+      tagWrap.appendChild(unlinkBtn);
+      actions.appendChild(tagWrap);
+    }
+
+    if (item.status === 'not_applicable') {
+      const restoreBtn = doc.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'c-button c-button--quiet';
+      restoreBtn.textContent = 'Restore';
+      restoreBtn.addEventListener('click', () => {
+        restoreBtn.disabled = true;
+        void runChecklistMutation(
+          doc,
+          controller,
+          `/api/checklist/items/${encodeURIComponent(item.id)}/applies`,
+          'PUT',
+          { applies: true },
+          statusEl,
+          `Restored "${item.title}" to active checklist.`,
+        );
+      });
+      actions.appendChild(restoreBtn);
+    } else if (item.status !== 'in_place') {
+      const uploadBtn = doc.createElement('button');
+      uploadBtn.type = 'button';
+      uploadBtn.className = 'c-button';
+      uploadBtn.textContent = 'Upload proof';
+      uploadBtn.addEventListener('click', () => {
+        const picker = doc.querySelector<HTMLInputElement>('[data-checklist-upload-input]');
+        if (!picker) return;
+        pendingChecklistMatch = { itemId: item.id, folder: TRACK_DEFAULT_FOLDER[trackId] };
+        picker.value = '';
+        picker.click();
+      });
+      const naBtn = doc.createElement('button');
+      naBtn.type = 'button';
+      naBtn.className = 'c-button c-button--quiet';
+      naBtn.textContent = 'N/A';
+      naBtn.addEventListener('click', () => {
+        naBtn.disabled = true;
+        void runChecklistMutation(
+          doc,
+          controller,
+          `/api/checklist/items/${encodeURIComponent(item.id)}/applies`,
+          'PUT',
+          { applies: false },
+          statusEl,
+          `Marked "${item.title}" N/A.`,
+        );
+      });
+      actions.append(uploadBtn, naBtn);
+    }
+
+    if (actions.childElementCount > 0) li.appendChild(actions);
     return li;
   });
   list.replaceChildren(...rows);
@@ -179,10 +470,62 @@ async function archiveProposal(doc: Document, controller: StageController | null
   }
 }
 
+function syncUploadControls(
+  doc: Document,
+  controller: StageController | null,
+  readiness: ReturnType<typeof computeRealReadiness>,
+): void {
+  const folderSelect = doc.querySelector<HTMLSelectElement>('[data-upload-folder]');
+  if (folderSelect && folderSyncedTrack !== selectedTrack) {
+    folderSelect.value = TRACK_DEFAULT_FOLDER[selectedTrack];
+    folderSyncedTrack = selectedTrack;
+  }
+
+  const matchBar = doc.querySelector<HTMLElement>('[data-upload-match-bar]');
+  const matchSelect = doc.querySelector<HTMLSelectElement>('[data-upload-match-select]');
+  const matchBtn = doc.querySelector<HTMLButtonElement>('[data-upload-match-btn]');
+  if (!matchBar || !matchSelect || !matchBtn) return;
+
+  if (!lastUploadedDoc) {
+    matchBar.hidden = true;
+    return;
+  }
+
+  const openItems = readiness.byTrack[selectedTrack].checklistSlice.filter((i) => i.status !== 'not_applicable' && i.status !== 'not_yet');
+  const candidateItems =
+    openItems.length > 0
+      ? openItems
+      : snapshot.checklistItems.filter((i) => i.status === 'missing' || i.status === 'if_applies' || i.status === 'check');
+
+  if (candidateItems.length === 0) {
+    matchBar.hidden = true;
+    return;
+  }
+
+  const options = candidateItems.slice(0, 20).map((item) => {
+    const opt = doc.createElement('option');
+    opt.value = item.id;
+    opt.textContent = item.title;
+    return opt;
+  });
+  matchSelect.replaceChildren(...options);
+  matchBar.hidden = false;
+  void controller;
+}
+
 function renderAll(doc: Document, controller: StageController | null): void {
   const readiness = computeRealReadiness(snapshot, selectedTrack);
+  const missionState = computeMissionProgress(selectedMission, readiness, snapshot);
   const activeTrack = PROCESS_TRACKS.find((t) => t.id === selectedTrack) ?? PROCESS_TRACKS[0]!;
   const guideName = assistantName();
+
+  for (const btn of doc.querySelectorAll<HTMLButtonElement>('[data-mission-btn]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.missionBtn === missionState.mission.id));
+  }
+  const missionSummaryEl = doc.querySelector<HTMLElement>('[data-mission-summary]');
+  if (missionSummaryEl) {
+    missionSummaryEl.textContent = `${missionState.mission.title} (${missionState.pct}%): ${missionState.mission.summary}`;
+  }
 
   const rankEl = doc.querySelector<HTMLElement>('[data-hud-rank]');
   const barEl = doc.querySelector<HTMLProgressElement>('[data-hud-xp-bar]');
@@ -196,7 +539,10 @@ function renderAll(doc: Document, controller: StageController | null): void {
     const tr = readiness.byTrack[track.id];
     const btn = doc.querySelector<HTMLButtonElement>(`[data-region-btn="${track.id}"]`);
     const badge = doc.querySelector<HTMLElement>(`[data-region-count="${track.id}"]`);
-    if (btn) btn.setAttribute('aria-pressed', String(track.id === selectedTrack));
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(track.id === selectedTrack));
+      btn.dataset.inMission = missionState.mission.tracks.includes(track.id) ? 'true' : 'false';
+    }
     if (badge) badge.textContent = tr.badgeText;
   }
 
@@ -215,10 +561,13 @@ function renderAll(doc: Document, controller: StageController | null): void {
     panel.hidden = panel.dataset.stationPanel !== selectedTrack;
   }
 
-  // Live station checklists
-  renderStationChecklist(doc, 'ip-team', readiness.byTrack['ip-team'].checklistSlice);
-  renderStationChecklist(doc, 'commercial-ops', readiness.byTrack['commercial-ops'].checklistSlice);
-  renderStationChecklist(doc, 'fundraising-round', readiness.byTrack['fundraising-round'].checklistSlice);
+  // Live interactive station checklists + shared upload controls
+  renderStationChecklist(doc, controller, 'entity-forge', readiness.byTrack['entity-forge'].checklistSlice);
+  renderStationChecklist(doc, controller, 'ip-team', readiness.byTrack['ip-team'].checklistSlice);
+  renderStationChecklist(doc, controller, 'commercial-ops', readiness.byTrack['commercial-ops'].checklistSlice);
+  renderStationChecklist(doc, controller, 'fundraising-round', readiness.byTrack['fundraising-round'].checklistSlice);
+  renderStationChecklist(doc, controller, 'litigation-shield', readiness.byTrack['litigation-shield'].checklistSlice);
+  syncUploadControls(doc, controller, readiness);
   renderVaultPanel(doc, controller);
   renderSafeSimulator(doc);
 
@@ -237,10 +586,17 @@ function renderAll(doc: Document, controller: StageController | null): void {
     runeEl.dataset.active = runeEl.dataset.runeRegion === selectedTrack ? 'true' : 'false';
   }
 
-  // Update in-stage RPG Dialogue Bar
+  // Update in-stage RPG Dialogue Bar & 1-click next step action
   const speechEl = doc.querySelector<HTMLElement>('[data-guide-speech]');
   const promptsEl = doc.querySelector<HTMLElement>('[data-guide-prompts]');
+  const nextBtn = doc.querySelector<HTMLButtonElement>('[data-guide-next-btn]');
   if (speechEl) speechEl.textContent = guideSpeechFor(selectedTrack, guideName, readiness, snapshot);
+  nextActionKind = missionState.nextActionKind;
+  nextActionTrack = missionState.nextTrackId;
+  if (nextBtn) {
+    nextBtn.hidden = false;
+    nextBtn.textContent = missionState.nextActionLabel;
+  }
   if (promptsEl) {
     const buttons = activeTrack.askPrompts.map((p) => {
       const btn = doc.createElement('button');
@@ -274,6 +630,7 @@ function renderAll(doc: Document, controller: StageController | null): void {
       folderFileCounts: readiness.folderFileCounts,
       emberStatus: snapshot.entity?.emberStatus ?? 'unscheduled',
       holdActive: snapshot.holdActive,
+      missionTracks: missionState.mission.tracks,
     });
   }
 }
@@ -404,25 +761,167 @@ async function saveRoomArtifact(
   }
 }
 
+function selectTrack(doc: Document, controller: StageController | null, trackId: ProcessTrackId): void {
+  selectedTrack = trackId;
+  renderAll(doc, controller);
+  controller?.focusRegion?.(trackId);
+}
+
 export function selectTrackFromStage(doc: Document, controller: StageController | null, trackId: string): void {
   if (!PROCESS_TRACKS.some((t) => t.id === trackId)) return;
-  selectedTrack = trackId as ProcessTrackId;
-  renderAll(doc, controller);
-  controller?.focusRegion?.(selectedTrack);
+  selectTrack(doc, controller, trackId as ProcessTrackId);
+}
+
+function wireDropTarget(
+  target: HTMLElement | null,
+  onActive: (over: boolean) => void,
+  onFile: (file: File) => void,
+): void {
+  if (!target) return;
+  let depth = 0;
+  target.addEventListener('dragenter', (event) => {
+    event.preventDefault();
+    depth += 1;
+    onActive(true);
+  });
+  target.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    onActive(true);
+  });
+  target.addEventListener('dragleave', () => {
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) onActive(false);
+  });
+  target.addEventListener('drop', (event) => {
+    event.preventDefault();
+    depth = 0;
+    onActive(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (file) onFile(file);
+  });
 }
 
 export async function mountFormationHud(doc: Document = document, controller: StageController | null = null): Promise<void> {
   const root = doc.querySelector<HTMLElement>('[data-quest-hud]');
   if (!root) return;
 
+  selectedMission = readInitialMission();
+  const initialMissionDef = FOUNDER_MISSIONS.find((m) => m.id === selectedMission) ?? FOUNDER_MISSIONS[0]!;
+  selectedTrack = initialMissionDef.defaultTrack;
+
+  for (const m of FOUNDER_MISSIONS) {
+    const btn = doc.querySelector<HTMLButtonElement>(`[data-mission-btn="${m.id}"]`);
+    btn?.addEventListener('click', () => {
+      selectedMission = m.id;
+      writeMissionChoice(m.id);
+      const nextTrack = m.tracks.includes(selectedTrack) ? selectedTrack : m.defaultTrack;
+      selectTrack(doc, controller, nextTrack);
+    });
+  }
+
   for (const track of PROCESS_TRACKS) {
     const btn = doc.querySelector<HTMLButtonElement>(`[data-region-btn="${track.id}"]`);
     btn?.addEventListener('click', () => {
-      selectedTrack = track.id;
-      renderAll(doc, controller);
-      controller?.focusRegion?.(track.id);
+      selectTrack(doc, controller, track.id);
     });
   }
+
+  const uploadInput = doc.querySelector<HTMLInputElement>('[data-upload-input]');
+  const checklistUploadInput = doc.querySelector<HTMLInputElement>('[data-checklist-upload-input]');
+  const folderSelect = doc.querySelector<HTMLSelectElement>('[data-upload-folder]');
+  const activeUploadFolder = () => folderSelect?.value || TRACK_DEFAULT_FOLDER[selectedTrack];
+
+  doc.querySelector<HTMLButtonElement>('[data-upload-browse]')?.addEventListener('click', () => {
+    if (!uploadInput) return;
+    uploadInput.value = '';
+    uploadInput.click();
+  });
+
+  uploadInput?.addEventListener('change', () => {
+    const file = uploadInput.files?.[0];
+    if (file) void uploadRoomFile(doc, controller, file, activeUploadFolder());
+  });
+
+  checklistUploadInput?.addEventListener('change', () => {
+    const file = checklistUploadInput.files?.[0];
+    const pending = pendingChecklistMatch;
+    pendingChecklistMatch = null;
+    if (file && pending) void uploadRoomFile(doc, controller, file, pending.folder, pending.itemId);
+  });
+
+  const stageDropOverlay = doc.querySelector<HTMLElement>('[data-stage-drop-overlay]');
+  const stageDropLabel = doc.querySelector<HTMLElement>('[data-stage-drop-label]');
+  wireDropTarget(
+    doc.querySelector<HTMLElement>('.adv-stage__viewport'),
+    (over) => {
+      if (stageDropOverlay) stageDropOverlay.hidden = !over;
+      if (over && stageDropLabel) {
+        stageDropLabel.textContent = `Drop file to upload into ${activeUploadFolder()}`;
+      }
+    },
+    (file) => {
+      void uploadRoomFile(doc, controller, file, activeUploadFolder());
+    },
+  );
+
+  const consoleDropzone = doc.querySelector<HTMLElement>('[data-station-dropzone]');
+  wireDropTarget(
+    consoleDropzone,
+    (over) => {
+      if (consoleDropzone) consoleDropzone.dataset.dragActive = over ? 'true' : 'false';
+    },
+    (file) => {
+      void uploadRoomFile(doc, controller, file, activeUploadFolder());
+    },
+  );
+
+  doc.querySelector<HTMLButtonElement>('[data-upload-match-btn]')?.addEventListener('click', () => {
+    const matchSelect = doc.querySelector<HTMLSelectElement>('[data-upload-match-select]');
+    const matchBtn = doc.querySelector<HTMLButtonElement>('[data-upload-match-btn]');
+    const statusEl = doc.querySelector<HTMLElement>('[data-upload-status]');
+    const itemId = matchSelect?.value || '';
+    const uploaded = lastUploadedDoc;
+    if (!uploaded || !itemId) return;
+    void (async () => {
+      if (matchBtn) matchBtn.disabled = true;
+      const ok = await runChecklistMutation(
+        doc,
+        controller,
+        '/api/checklist/matches',
+        'POST',
+        { itemId, documentId: uploaded.id, signed: 'yes' },
+        statusEl,
+        `Matched ${uploaded.path} to checklist item.`,
+      );
+      if (ok) lastUploadedDoc = null;
+      if (matchBtn) matchBtn.disabled = false;
+    })();
+  });
+
+  doc.querySelector<HTMLButtonElement>('[data-guide-next-btn]')?.addEventListener('click', () => {
+    if (nextActionKind === 'forge-folders') {
+      selectTrack(doc, controller, 'dataroom-vault');
+      doc.querySelector<HTMLButtonElement>('[data-starter-init]')?.click();
+      return;
+    }
+    if (nextActionKind === 'open-hold') {
+      if (selectedTrack !== 'litigation-shield') {
+        selectTrack(doc, controller, 'litigation-shield');
+      } else {
+        window.location.assign('/hold/');
+      }
+      return;
+    }
+    if (nextActionKind === 'upload-doc') {
+      if (selectedTrack !== nextActionTrack) selectTrack(doc, controller, nextActionTrack);
+      if (uploadInput) {
+        uploadInput.value = '';
+        uploadInput.click();
+      }
+      return;
+    }
+    selectTrack(doc, controller, nextActionTrack);
+  });
 
   doc.querySelector<HTMLButtonElement>('[data-guide-ask-btn]')?.addEventListener('click', (event) => {
     const active = PROCESS_TRACKS.find((t) => t.id === selectedTrack) ?? PROCESS_TRACKS[0]!;

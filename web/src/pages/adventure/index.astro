@@ -41,6 +41,11 @@ import '../../styles/adventure.css';
 
           <div class="adv-stage__pins" data-stage-pins aria-label="3D Station Waypoints"></div>
 
+          <div class="adv-stage__dropzone" data-stage-drop-overlay hidden>
+            <p class="t-ui-strong" data-stage-drop-label>Drop file to upload to War Room folder</p>
+            <p class="t-caption">PDF, DOCX, XLSX, PNG, JPG, TXT, CSV, or MD</p>
+          </div>
+
           <div class="adv-dialogue" aria-live="polite">
             <div class="adv-dialogue__copy">
               <p class="t-small adv-dialogue__speech" data-guide-speech>
@@ -48,7 +53,10 @@ import '../../styles/adventure.css';
               </p>
               <div class="adv-dialogue__prompts" data-guide-prompts></div>
             </div>
-            <button type="button" class="c-button c-button--primary" data-guide-ask-btn>Ask {names.assistantName}</button>
+            <div class="adv-dialogue__actions">
+              <button type="button" class="c-button c-button--primary" data-guide-next-btn hidden>Next step</button>
+              <button type="button" class="c-button" data-guide-ask-btn>Ask {names.assistantName}</button>
+            </div>
           </div>
         </div>
 

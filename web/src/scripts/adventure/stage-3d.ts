@@ -559,28 +559,32 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   const paintMonuments = () => {
     for (const [id, rig] of monuments.entries()) {
       const state = worldState.trackStates[id] ?? (id === worldState.activeTrackId ? 'active' : 'idle');
+      const inMission = !worldState.missionTracks || worldState.missionTracks.length === 0 || worldState.missionTracks.includes(id);
+      const dimmed = !inMission && id !== worldState.activeTrackId;
       rig.state = state;
       rig.pct = worldState.trackPcts[id] ?? 0;
       if (state === 'complete') {
         rig.ringMat.color.setHex(0x3b9874);
         rig.ringMat.emissive.setHex(0x286e52);
-        rig.ringMat.emissiveIntensity = 0.85;
+        rig.ringMat.emissiveIntensity = dimmed ? 0.08 : 0.85;
         rig.ring.scale.setScalar(1.06);
       } else if (state === 'active') {
         rig.ringMat.color.setHex(0xe3c888);
         rig.ringMat.emissive.setHex(0xa8822e);
-        rig.ringMat.emissiveIntensity = 1.05;
+        rig.ringMat.emissiveIntensity = dimmed ? 0.08 : 1.05;
         rig.ring.scale.setScalar(1.12);
       } else {
         rig.ringMat.color.setHex(0x7c7462);
         rig.ringMat.emissive.setHex(0x24292e);
-        rig.ringMat.emissiveIntensity = 0.25;
+        rig.ringMat.emissiveIntensity = dimmed ? 0.08 : 0.25;
         rig.ring.scale.setScalar(1.0);
       }
       if (rig.pinBtn) {
         const badge = worldState.trackBadges[id] ?? `${rig.pct}%`;
         rig.pinBtn.textContent = `${rig.spec.shortLabel} · ${badge}`;
         rig.pinBtn.dataset.pinState = state;
+        if (dimmed) rig.pinBtn.dataset.pinDim = 'true';
+        else delete rig.pinBtn.dataset.pinDim;
         rig.pinBtn.setAttribute('aria-pressed', String(id === worldState.activeTrackId));
       }
       rig.updateVisual(worldState, 0, elapsed);

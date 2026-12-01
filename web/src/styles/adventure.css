@@ -142,6 +142,32 @@
   border-color: var(--forest);
 }
 
+.adv-pin[data-pin-dim='true'] {
+  opacity: 0.56;
+}
+
+.adv-stage__dropzone {
+  position: absolute;
+  inset: var(--space-3);
+  z-index: 4;
+  display: grid;
+  gap: var(--space-1);
+  place-content: center;
+  padding: var(--space-4);
+  text-align: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 2px dashed var(--brass-rule);
+  border-radius: var(--radius);
+}
+
+.adv-dialogue__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .adv-dialogue {
   position: absolute;
   right: var(--space-3);
@@ -212,8 +238,7 @@
 .hud-banner__meta,
 .hud-card__head,
 .hud-rune__head,
-.hud-folder-row,
-.hud-mini-row {
+.hud-folder-row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
@@ -440,6 +465,86 @@
   cursor: pointer;
 }
 
+.hud-missions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--panel);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.hud-mission-btn {
+  justify-content: center;
+  min-width: 0;
+  min-height: 2rem;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-12);
+}
+
+.hud-mission-btn[aria-pressed='true'] {
+  color: var(--forest);
+  background: var(--forest-tint);
+  border-color: var(--forest);
+}
+
+.hud-region-btn[data-in-mission='false'] {
+  opacity: 0.65;
+}
+
+.hud-dropzone {
+  border-style: dashed;
+}
+
+.hud-dropzone[data-drag-active='true'] {
+  background: var(--forest-tint);
+  border-color: var(--forest);
+}
+
+.hud-dropzone__row {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.hud-match-bar {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--panel);
+  border: var(--hairline) solid var(--brass-rule);
+  border-radius: var(--radius);
+}
+
+.hud-mini-row {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.hud-mini-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.hud-mini-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.hud-mini-actions .c-button {
+  min-height: 1.65rem;
+  padding: 2px var(--space-2);
+  font-size: var(--text-12);
+}
+
 @media (max-width: 68rem) {
   .adv-deck {
     grid-template-columns: minmax(0, 1fr);
@@ -455,6 +560,8 @@
 }
 
 @media (max-width: 40rem) {
+  .hud-missions,
+  .hud-dropzone__row,
   .hud-regions,
   .hud-two-col {
     grid-template-columns: minmax(0, 1fr);
@@ -465,6 +572,7 @@
   .adv-toolbar,
   .adv-stage__pins,
   .adv-dialogue__prompts,
+  [data-guide-next-btn],
   [data-guide-ask-btn] {
     display: none;
   }

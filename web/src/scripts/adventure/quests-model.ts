@@ -149,6 +149,15 @@ export interface StarterFolderLite {
   fileCount: number;
 }
 
+export interface ChecklistMatchLite {
+  id: string;
+  documentId: string;
+  where: string;
+  href: string | null;
+  control: number | null;
+  signed: string | null;
+}
+
 export interface ChecklistItemLite {
   id: string;
   title: string;
@@ -156,6 +165,7 @@ export interface ChecklistItemLite {
   stage?: string;
   relationship?: string;
   dates?: readonly { date: string; state: string; basis?: string }[];
+  matches?: readonly ChecklistMatchLite[];
 }
 
 export interface ProposalLite {
@@ -194,6 +204,53 @@ export interface RealReadinessSummary {
   byTrack: Record<ProcessTrackId, TrackReadiness>;
   folderFileCounts: number[];
 }
+
+export type FounderMissionId = 'launch' | 'fundraise' | 'conflict';
+
+export interface FounderMissionDef {
+  id: FounderMissionId;
+  label: string;
+  title: string;
+  summary: string;
+  tracks: readonly ProcessTrackId[];
+  defaultTrack: ProcessTrackId;
+}
+
+export const FOUNDER_MISSIONS: readonly FounderMissionDef[] = [
+  {
+    id: 'launch',
+    label: 'Launch & Docs',
+    title: 'Launch & Clean Docs',
+    summary: 'Lock entity choice, start the 83(b) clock, forge 6 starter folders, and attach signed founder IP proofs.',
+    tracks: ['entity-forge', 'dataroom-vault', 'ip-team', 'commercial-ops'],
+    defaultTrack: 'entity-forge',
+  },
+  {
+    id: 'fundraise',
+    label: 'Raise Capital',
+    title: 'Raise Capital Sprint',
+    summary: 'Prepare clean folders and IP chain, model SAFE cap dilution, and upload financing proof to 05_Fundraising.',
+    tracks: ['dataroom-vault', 'ip-team', 'fundraising-round', 'entity-forge'],
+    defaultTrack: 'fundraising-round',
+  },
+  {
+    id: 'conflict',
+    label: 'Conflict Shield',
+    title: 'Conflict & Legal Hold',
+    summary: 'Confirm active legal hold custody, file dispute records, and isolate privileged counsel materials.',
+    tracks: ['litigation-shield', 'dataroom-vault', 'commercial-ops'],
+    defaultTrack: 'litigation-shield',
+  },
+];
+
+export const TRACK_DEFAULT_FOLDER: Readonly<Record<ProcessTrackId, string>> = {
+  'entity-forge': '01_Formation',
+  'dataroom-vault': '01_Formation',
+  'ip-team': '03_IP_and_Inventions',
+  'commercial-ops': '04_Commercial_and_Hiring',
+  'fundraising-round': '05_Fundraising',
+  'litigation-shield': '06_Disputes_and_Compliance',
+};
 
 export const PROCESS_TRACKS: readonly ProcessTrackDef[] = [
   {
@@ -417,10 +474,34 @@ export function parseChecklistTelemetry(payload: unknown): { matched: number; to
   const obj = payload as { counts?: { in_place?: unknown }; items?: unknown };
   const inPlace = obj.counts?.in_place;
   if (typeof inPlace !== 'number' || !Array.isArray(obj.items)) return null;
-  const items = obj.items.filter(
-    (item): item is ChecklistItemLite =>
-      Boolean(item) && typeof item === 'object' && typeof (item as ChecklistItemLite).id === 'string' && typeof (item as ChecklistItemLite).status === 'string',
-  );
+  const items: ChecklistItemLite[] = [];
+  for (const raw of obj.items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    if (typeof item.id !== 'string' || typeof item.status !== 'string') continue;
+    const matches: ChecklistMatchLite[] = Array.isArray(item.matches)
+      ? item.matches
+          .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === 'object')
+          .map((m) => ({
+            id: typeof m.id === 'string' ? m.id : '',
+            documentId: typeof m.documentId === 'string' ? m.documentId : '',
+            where: typeof m.where === 'string' ? m.where : 'Document',
+            href: typeof m.href === 'string' ? m.href : null,
+            control: typeof m.control === 'number' ? m.control : null,
+            signed: typeof m.signed === 'string' ? m.signed : null,
+          }))
+          .filter((m) => Boolean(m.id) && Boolean(m.documentId))
+      : [];
+    items.push({
+      id: item.id,
+      title: typeof item.title === 'string' ? item.title : item.id,
+      status: item.status,
+      ...(typeof item.stage === 'string' ? { stage: item.stage } : {}),
+      ...(typeof item.relationship === 'string' ? { relationship: item.relationship } : {}),
+      ...(Array.isArray(item.dates) ? { dates: item.dates as ChecklistItemLite['dates'] } : {}),
+      matches,
+    });
+  }
   return { matched: inPlace, total: obj.items.length, items };
 }
 
@@ -517,12 +598,12 @@ export function computeRealReadiness(snapshot: RoomSnapshot, activeTrack: Proces
 
   // 6. Litigation & Conflict (0..100)
   const disputeFolderReady = snapshot.starterFolders.find((f) => f.id === '06_Disputes_and_Compliance')?.guidePresent ? 25 : 0;
-  const holdChecked = snapshot.holdActive !== null ? 25 : 0;
+  const holdEngaged = snapshot.holdActive === true || snapshot.holdCustodians > 0 ? 25 : 0;
   const disputeFiles = folderFiles(snapshot.starterFolders, '06_Disputes_and_Compliance');
   const litPct = Math.min(
     100,
     disputeFolderReady +
-      holdChecked +
+      holdEngaged +
       Math.min(50, Math.round((Math.min(disputeFiles + snapshot.holdCustodians, 2) / 2) * 35 + matchedRatio(disputeSlice) * 15)),
   );
 
@@ -820,4 +901,43 @@ export function formatEmberClock(entity: EntityDecisionView | null): {
     headline: `Due ${entity.election83bDue}`,
     detail: '30 calendar days from incorporation or stock grant transfer date.',
   };
+}
+
+export type MissionActionKind = 'focus-station' | 'forge-folders' | 'upload-doc' | 'open-hold';
+
+export interface MissionProgressSummary {
+  mission: FounderMissionDef;
+  pct: number;
+  nextTrackId: ProcessTrackId;
+  nextActionLabel: string;
+  nextActionKind: MissionActionKind;
+}
+
+export function computeMissionProgress(
+  missionId: FounderMissionId,
+  readiness: RealReadinessSummary,
+  snapshot: RoomSnapshot,
+): MissionProgressSummary {
+  const mission = FOUNDER_MISSIONS.find((m) => m.id === missionId) ?? FOUNDER_MISSIONS[0]!;
+  const sum = mission.tracks.reduce((acc, tid) => acc + readiness.byTrack[tid].pct, 0);
+  const pct = mission.tracks.length > 0 ? Math.round(sum / mission.tracks.length) : 0;
+  const nextTrackId = mission.tracks.find((tid) => readiness.byTrack[tid].pct < 80) ?? mission.defaultTrack;
+  const openItems = readiness.byTrack[nextTrackId].checklistSlice.filter(
+    (item) => item.status === 'missing' || item.status === 'if_applies' || item.status === 'check',
+  );
+
+  let nextActionLabel = 'Go to next step';
+  let nextActionKind: MissionActionKind = 'focus-station';
+  if (nextTrackId === 'dataroom-vault' && snapshot.foldersReady < 6) {
+    nextActionLabel = 'Forge 6 folders';
+    nextActionKind = 'forge-folders';
+  } else if (nextTrackId === 'litigation-shield' && snapshot.holdActive !== true) {
+    nextActionLabel = 'Open Legal Hold';
+    nextActionKind = 'open-hold';
+  } else if (openItems.length > 0) {
+    nextActionLabel = 'Upload proof';
+    nextActionKind = 'upload-doc';
+  }
+
+  return { mission, pct, nextTrackId, nextActionLabel, nextActionKind };
 }
