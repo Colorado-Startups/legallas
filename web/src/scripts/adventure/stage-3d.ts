@@ -665,6 +665,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       idleAction.paused = false;
       idleAction.setEffectiveWeight(1);
     }
+    mixer?.update(0);
     applyIdlePosture(1, elapsed);
   };
 
@@ -925,6 +926,23 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       controls.removeEventListener('change', onControlChange);
       for (const el of pinElements) el.remove();
       clearSpark();
+      mixer?.stopAllAction();
+      scene.traverse((obj) => {
+        if ('geometry' in obj && obj.geometry instanceof THREE.BufferGeometry) obj.geometry.dispose();
+        if ('material' in obj && obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            for (const val of Object.values(mat as unknown as Record<string, unknown>)) {
+              if (val && typeof val === 'object' && 'isTexture' in val && typeof (val as THREE.Texture).dispose === 'function') {
+                (val as THREE.Texture).dispose();
+              }
+            }
+            (mat as THREE.Material).dispose();
+          }
+        }
+      });
+      scene.fog = null;
+      scene.clear();
       controls.dispose();
       renderer.dispose();
     },
