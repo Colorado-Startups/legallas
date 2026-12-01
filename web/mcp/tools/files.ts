@@ -19,7 +19,7 @@ import type { Role } from '../../worker/env.ts';
 import { NOT_HIDDEN_SQL } from '../../worker/files-catalog.ts';
 import { privilegeFilter } from '../../worker/privilege.ts';
 import { downloadsToday, reserveDownload } from '../audit.ts';
-import { DAILY_DOWNLOAD_CAP, EMBED_MAX_BASE64_CHARS, IMAGE_MAX_PIXELS, type ToolContext, type ToolDefinition } from '../contract.ts';
+import { canEmbedImages, DAILY_DOWNLOAD_CAP, EMBED_MAX_BASE64_CHARS, IMAGE_MAX_PIXELS, type ToolContext, type ToolDefinition } from '../contract.ts';
 import { embeddable, imageResult, jsonResult, retrievedOn } from '../format.ts';
 import { markUntrusted, noted } from '../untrusted.ts';
 import { canRead, DOC_ID, documentFields, documentNotFound, forbidden, type DocumentRow } from './documents.ts';
@@ -131,7 +131,7 @@ function toBase64(bytes: Uint8Array): string {
  * client, so it is never read, never audited as a download and never counted against DAILY_DOWNLOAD_CAP.
  */
 function refuseEarly(ctx: ToolContext, row: FileRow): NotEmbedded | null {
-  if (ctx.clientKind !== 'claude') return 'client';
+  if (!canEmbedImages(ctx.clientKind)) return 'client';
   if (row.kind === 'pdf') return 'pdf_as_text';
   if (row.kind !== 'image') return 'type';
   if (row.kind === 'image' && !IMAGE_TYPES.has(row.content_type)) return 'type';

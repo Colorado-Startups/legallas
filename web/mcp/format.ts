@@ -197,7 +197,7 @@ export function embeddable(byteLength: number): boolean {
   return Math.ceil(byteLength / 3) * 4 <= EMBED_MAX_BASE64_CHARS;
 }
 
-/** jsonResult plus an image block (base64), for clients that take images (only Claude, ToolContext.clientKind). */
+/** jsonResult plus an image block (base64), for clients that take images (contract.ts canEmbedImages, ToolContext.clientKind). */
 export function imageResult(value: Record<string, unknown>, image: { data: string; mimeType: string }): CallToolResult {
   const result = jsonResult(value);
   return { ...result, content: [...result.content, { type: 'image', data: image.data, mimeType: image.mimeType }] };

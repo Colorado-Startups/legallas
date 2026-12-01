@@ -44,7 +44,7 @@ export interface FakeOptions {
   law?: boolean;
 }
 
-export type FakeKind = 'claude' | 'harvey' | 'microsoft';
+export type FakeKind = 'claude' | 'harvey' | 'desktop' | 'gemini' | 'microsoft';
 
 /** The local smoke's kinds in run order: the four counsel kinds, then the desktop ones (OpenCode). */
 const LOCAL_KINDS: readonly string[] = [...KIND_NAMES, ...Object.keys(DESKTOP_KINDS)];
@@ -63,10 +63,17 @@ export function kindCheckNames(): string[] {
   return ['register_claude_public', ...KIND_NAMES.flatMap(named), ...Object.keys(DESKTOP_KINDS).flatMap((kind) => [`register_${kind}_public`, ...named(kind)])];
 }
 
+const GEMINI_HOSTS = new Set(['vertexaisearch.cloud.google.com', 'gemini.google.com', 'aistudio.google.com']);
+const GEMINI_SUFFIXES = ['.vertexaisearch.cloud.google.com', '.gemini.google.com'];
+
 /** mcp/server.ts clientKindOf for one redirect: the hosts the fake allows, else null (unknown). */
 export function fakeKindOf(redirect: string): FakeKind | null {
-  const host = new URL(redirect).hostname;
+  const url = new URL(redirect);
+  const host = url.hostname.toLowerCase();
+  if ((url.protocol === 'http:' || url.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1')) return 'desktop';
+  if (url.protocol !== 'https:') return null;
   if (host === 'claude.ai' || host === 'claude.com') return 'claude';
+  if (GEMINI_HOSTS.has(host) || GEMINI_SUFFIXES.some((suffix) => host.endsWith(suffix))) return 'gemini';
   if (host === 'harvey.ai' || host.endsWith('.harvey.ai')) return 'harvey';
   if (host === 'teams.microsoft.com' || host.endsWith('.azure-apim.net')) return 'microsoft';
   return null;
@@ -302,8 +309,8 @@ class FakeServer {
   private toolResult(name: string, kind: FakeKind | null): Record<string, unknown> {
     const result = this.options.tools?.[name] ?? { isError: true, content: [{ type: 'text', text: 'not_found: No such document.' }] };
     const compact = this.options.kinds?.compact ?? ['microsoft'];
-    const images = this.options.kinds?.images ?? ['claude'];
-    // An app the server doesn't know (loopback) gets compact results with no bytes, as mcp/contract.ts PROFILE_OF has it.
+    const images = this.options.kinds?.images ?? ['claude', 'desktop', 'gemini'];
+    // An app the server doesn't know gets compact results with no bytes, as mcp/contract.ts PROFILE_OF has it.
     if (kind === null) return fakeProfiled(result, false, true);
     return fakeProfiled(result, images.includes(kind), compact.includes(kind));
   }

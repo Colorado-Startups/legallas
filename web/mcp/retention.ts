@@ -31,7 +31,7 @@ export function zeroRetentionOnly(env: RetentionEnv): boolean {
 /** True when the owner confirmed `clientId` for `email` (see the file comment). */
 function confirmedFor(env: RetentionEnv, kind: ClientKind, clientId: string, email: string): boolean {
   if (clientId === '') return false;
-  const sharedDesktop = kind === 'unknown' && clientId.startsWith('https://');
+  const sharedDesktop = (kind === 'unknown' || kind === 'desktop') && clientId.startsWith('https://');
   for (const entry of (env.AI_ZDR_CLIENTS ?? '').split(',')) {
     const parts = entry.trim().split(/\s+/);
     if (parts.length === 1 && parts[0] === clientId && !sharedDesktop) return true;

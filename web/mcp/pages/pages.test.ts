@@ -221,9 +221,12 @@ test('consent, privacy and terms say what counsel\'s AI reads (the owner, 2026-1
     assert.match(html, /comment threads/, name);
   }
   for (const html of [pages.consent, pages.terms]) assert.ok(html.includes('It cannot change anything in the room.'), 'still read-only');
-  // Only Claude is sent files (mcp/tools/files.ts, visuals.ts); its consent page says so.
-  assert.ok(pages.consent.includes('It can also receive small original files and images of the visuals.'));
-  assert.ok(pages.consent.includes('including every original file or visual image it receives'));
+  // Claude, desktop loopback apps, and Gemini are sent files (mcp/tools/files.ts, visuals.ts); their consent pages say so.
+  for (const kind of ['claude', 'desktop', 'gemini'] as const) {
+    const html = renderConsent({ ...consent, clientKind: kind });
+    assert.ok(html.includes('It can also receive small original files and images of the visuals.'), kind);
+    assert.ok(html.includes('including every original file or visual image it receives'), kind);
+  }
   for (const kind of ['harvey', 'microsoft', 'unknown'] as const) {
     const html = renderConsent({ ...consent, clientName: 'App', clientKind: kind });
     assert.doesNotMatch(html, /original file|images of the visuals|visual image/, `${kind}: text only`);

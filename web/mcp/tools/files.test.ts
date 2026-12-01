@@ -150,6 +150,16 @@ test('every byte pull is audited again: two pulls of one file are two download r
   assert.deepEqual(audits, [], 'no read is logged beside a download');
 });
 
+test('desktop and Gemini clients also receive small image bytes and log download rows', async () => {
+  for (const clientKind of ['desktop', 'gemini'] as const) {
+    const { out, audits, gets } = await get('img', { clientKind });
+    assert.deepEqual(out.content.map((c) => c.type), ['text', 'image'], clientKind);
+    assert.equal(body(out).embedded, true, clientKind);
+    assert.equal(gets.length, 1, clientKind);
+    assert.deepEqual(audits, [{ action: 'download', documentId: 'img', via: CLIENT_NAMES[clientKind] }], clientKind);
+  }
+});
+
 test('compact, Harvey and unknown clients get text only, never bytes, and no download row', async () => {
   for (const clientKind of ['microsoft', 'harvey', 'unknown'] as const) {
     for (const id of ['img', 'pdf']) {

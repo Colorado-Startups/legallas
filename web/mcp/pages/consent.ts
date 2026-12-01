@@ -2,7 +2,7 @@
 // The consent page on /authorize: a member approves or denies one AI app's read-only connection, and, while the room's
 // proposals are on, chooses whether it may also propose drafts.
 // The redirect host is always shown, because it is where the access code goes.
-import { CONNECT_PATH, DECISIONS, FIELDS, REFRESH_TOKEN_TTL_SECONDS, type ClientKind } from '../contract.ts';
+import { canEmbedImages, CONNECT_PATH, DECISIONS, FIELDS, REFRESH_TOKEN_TTL_SECONDS, type ClientKind } from '../contract.ts';
 import { escapeHtml, frame, hidden } from './html.ts';
 import type { ConsentView } from './index.ts';
 
@@ -25,12 +25,12 @@ function icon(paths: string): string {
 }
 
 /**
- * What the app may read and where it goes (the owner, 2026-10-20). Only Claude is sent files: small originals
- * (mcp/tools/files.ts) and images of the visuals (mcp/tools/visuals.ts). Every other app, unknown ones included,
- * gets text, so its page promises text only.
+ * What the app may read and where it goes (the owner, 2026-10-20; #107 expanded to desktop/Gemini). Claude,
+ * desktop loopback apps, and Gemini are sent small originals (mcp/tools/files.ts) and images of the visuals
+ * (mcp/tools/visuals.ts). Harvey, Microsoft, and unknown apps get text only, so their consent page promises text only.
  */
 function facts(app: string, kind: ClientKind, proposes = false): string {
-  const files = kind === 'claude';
+  const files = canEmbedImages(kind);
   const items: [string, string][] = [
     files
       ? [ICON.search, `${app} can search the room and read document pages and details, the case overview, the visuals and the comment threads, as you see them. It can also receive small original files and images of the visuals.`]

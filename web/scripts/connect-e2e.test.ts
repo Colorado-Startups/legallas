@@ -27,14 +27,14 @@ const coded = { isError: true, content: [{ type: 'text', text: 'not_found: No su
 
 test('kinds: each redirect is allowed and maps to its kind, profile and image rule on the server itself', async () => {
   const { clientKindOf } = await loadModule<{ clientKindOf(uris: string[]): string }>('mcp/server.ts');
-  const { PROFILE_OF, DEFAULT_REDIRECT_ALLOW } = await loadModule<{ PROFILE_OF: Record<string, string>; DEFAULT_REDIRECT_ALLOW: readonly string[] }>('mcp/contract.ts');
+  const { PROFILE_OF, DEFAULT_REDIRECT_ALLOW, canEmbedImages } = await loadModule<{ PROFILE_OF: Record<string, string>; DEFAULT_REDIRECT_ALLOW: readonly string[]; canEmbedImages(kind: string): boolean }>('mcp/contract.ts');
   const { isAllowedRedirect } = await loadModule<{ isAllowedRedirect(uri: string, env: object): boolean }>('mcp/redirects.ts');
   const serverKind: Record<ConnectKind, string> = { claude: 'claude', teams: 'microsoft', apim: 'microsoft', harvey: 'harvey' };
   for (const kind of KIND_NAMES) {
     const spec = KINDS[kind];
     assert.equal(clientKindOf([spec.redirect]), serverKind[kind], kind);
     assert.equal(PROFILE_OF[clientKindOf([spec.redirect])], spec.profile, `${kind} profile`);
-    assert.equal(spec.images, clientKindOf([spec.redirect]) === 'claude', `${kind} images: only the claude kind gets bytes (files.ts, visuals.ts)`);
+    assert.equal(spec.images, canEmbedImages(clientKindOf([spec.redirect])), `${kind} images follow contract canEmbedImages`);
     assert.ok(isAllowedRedirect(spec.redirect, {}), `${kind} redirect allowed by default`);
     assert.equal(fakeKindOf(spec.redirect), serverKind[kind], `the fake agrees for ${kind}`);
   }
@@ -43,16 +43,18 @@ test('kinds: each redirect is allowed and maps to its kind, profile and image ru
   assert.deepEqual(new Set(KIND_NAMES.map((k) => KINDS[k].authMethod)), new Set(['none', 'client_secret_basic', 'client_secret_post']), 'all three auth methods are covered');
 });
 
-test('OpenCode: refused until loopback is allowed, then an unknown app on the compact profile with no bytes', async () => {
+test('OpenCode: refused until loopback is allowed, then desktop kind on the standard profile with embedded images', async () => {
   const { clientKindOf } = await loadModule<{ clientKindOf(uris: string[]): string }>('mcp/server.ts');
-  const { PROFILE_OF } = await loadModule<{ PROFILE_OF: Record<string, string> }>('mcp/contract.ts');
+  const { PROFILE_OF, canEmbedImages } = await loadModule<{ PROFILE_OF: Record<string, string>; canEmbedImages(kind: string): boolean }>('mcp/contract.ts');
   const { isAllowedRedirect } = await loadModule<{ isAllowedRedirect(uri: string, env: object): boolean }>('mcp/redirects.ts');
   const spec = DESKTOP_KINDS.opencode;
   assert.equal(isAllowedRedirect(spec.redirect, {}), false, 'loopback stays off by default');
   assert.equal(isAllowedRedirect(spec.redirect, { MCP_REDIRECT_ALLOW: 'http://127.0.0.1,http://localhost' }), true, 'as local dev allows it');
-  assert.equal(clientKindOf([spec.redirect]), 'unknown');
+  assert.equal(clientKindOf([spec.redirect]), 'desktop');
   assert.equal(PROFILE_OF[clientKindOf([spec.redirect])], spec.profile);
-  assert.equal(spec.images, false);
+  assert.equal(spec.images, true);
+  assert.equal(canEmbedImages('desktop'), true);
+  assert.equal(fakeKindOf(spec.redirect), 'desktop');
 });
 
 test("the fake answers like format.ts forProfile: a compact caller gets the structured object once, minified", async () => {

@@ -14,7 +14,14 @@ export interface AuditCall {
 }
 
 /** The app name each kind of client registered with, as the consent page shows it. */
-export const CLIENT_NAMES: Record<ClientKind, string> = { claude: 'Claude', harvey: 'Harvey', microsoft: 'Microsoft Copilot', unknown: 'Some App' };
+export const CLIENT_NAMES: Record<ClientKind, string> = {
+  claude: 'Claude',
+  harvey: 'Harvey',
+  desktop: 'Desktop App',
+  gemini: 'Gemini',
+  microsoft: 'Microsoft Copilot',
+  unknown: 'Some App',
+};
 
 /** Options for building a test tool context, such as the role and client kind. */
 export interface CtxOptions {

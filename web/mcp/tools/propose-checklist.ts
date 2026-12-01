@@ -9,7 +9,7 @@ import { checklistEnabled } from '../../worker/checklist.ts';
 import { createChecklistProposal } from '../../worker/proposal-checklist.ts';
 import { cleanText, PROPOSAL_LIMITS, proposalsEnabled } from '../../worker/proposals.ts';
 import { auditVia } from '../audit.ts';
-import { PROPOSE_CHECKLIST_TOOL_NAME, type ToolDefinition } from '../contract.ts';
+import { PROPOSE_CHECKLIST_TOOL_NAME, toProposalClientKind, type ToolDefinition } from '../contract.ts';
 import { jsonResult, toolError } from '../format.ts';
 import { PROPOSAL_OUTPUT } from './output.ts';
 import { reviewLink } from './propose.ts';
@@ -40,7 +40,7 @@ export const proposeChecklistTool: ToolDefinition<typeof inputSchema> = {
     if (!why) return toolError('invalid_arguments', 'The why must hold text within its limit.');
     const result = await createChecklistProposal(
       ctx.env.DB,
-      { member: ctx.member, via: auditVia(ctx.props.clientName), clientKind: ctx.clientKind },
+      { member: ctx.member, via: auditVia(ctx.props.clientName), clientKind: toProposalClientKind(ctx.clientKind) },
       { itemId: args.item_id, applies: args.applies },
       why,
       ctx.now,
