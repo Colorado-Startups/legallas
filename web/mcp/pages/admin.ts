@@ -141,7 +141,7 @@ function loopbackSection(view: AdminClientsView): string {
   const label = on ? 'Disable loopback OAuth' : 'Enable loopback OAuth';
   return `<section aria-labelledby="loopback-title">
 <h2 id="loopback-title">Loopback OAuth for desktop clients</h2>
-<p class="prose">Allow local desktop AI clients on <span class="u-mono">http://localhost</span> and <span class="u-mono">http://127.0.0.1</span> to use browser OAuth without redeploying. Current status: <strong>${state}</strong>.</p>
+<p class="prose">Allow local desktop AI clients on <span class="u-mono">localhost</span> and <span class="u-mono">127.0.0.1</span> to use browser OAuth without redeploying. Current status: <strong>${state}</strong>.</p>
 <form method="post" action="/admin/clients">${hidden(FORM_FIELD, view.formToken)}${hidden(FIELDS.action, 'toggle_loopback')}${hidden('enabled', next)}
 <div class="actions"><button class="btn btn--small" type="submit">${label}</button></div></form>
 </section>`;
