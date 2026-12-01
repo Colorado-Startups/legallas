@@ -104,6 +104,20 @@ export interface HookshotSuggestion {
   reason: string;
 }
 
+export interface OutcomeLedgerEntry {
+  kind: 'relic' | 'event';
+  title: string;
+  detail: string;
+  unlocked: boolean;
+}
+
+export interface OutcomeLedgerState {
+  unlockedCount: number;
+  totalRelics: number;
+  summaryText: string;
+  entries: OutcomeLedgerEntry[];
+}
+
 export const BOSS_CATALOG: Readonly<Record<ProcessTrackId, RiskBossDef>> = {
   'entity-forge': {
     trackId: 'entity-forge',
@@ -538,5 +552,39 @@ export function classifyHookshotFile(
     folder,
     suggestedItemId,
     reason: matched?.reason ?? `Routed to active station folder ${folder}.`,
+  };
+}
+
+/** Combines Table Relic drop progress with recent real room actions into the HUD Outcome Ledger. */
+export function buildOutcomeLedger(
+  readiness: RealReadinessSummary,
+  snapshot: RoomSnapshot,
+  vitals: HeroVitals,
+  recentEvents: readonly string[],
+): OutcomeLedgerState {
+  const entries: OutcomeLedgerEntry[] = [
+    ...vitals.relics.map((relic) => ({
+      kind: 'relic' as const,
+      title: relic.title,
+      detail: relic.unlocked ? 'Unlocked' : readiness.byTrack[relic.trackId].nextAction,
+      unlocked: relic.unlocked,
+    })),
+    ...recentEvents
+      .slice(-5)
+      .reverse()
+      .map((eventText) => ({
+        kind: 'event' as const,
+        title: eventText,
+        detail: `${snapshot.totalDocuments} room docs · ${snapshot.foldersReady}/6 folders`,
+        unlocked: true,
+      })),
+  ];
+  const unlockedCount = vitals.defeatedTracks.length;
+  const totalRelics = vitals.relics.length;
+  return {
+    unlockedCount,
+    totalRelics,
+    summaryText: `Outcome & Rare Drop Ledger (${unlockedCount}/${totalRelics} Relics)`,
+    entries,
   };
 }

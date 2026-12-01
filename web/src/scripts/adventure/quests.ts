@@ -36,6 +36,7 @@ import {
   SHIELD_MAX,
   WAR_HORN_NOTES,
   buildBossEncounter,
+  buildOutcomeLedger,
   classifyHookshotFile,
   computeDiligenceChest,
   computeHeroVitals,
@@ -59,10 +60,14 @@ let pendingStrikeTrack: ProcessTrackId | null = null;
 let prevDefeatedTracks = new Set<ProcessTrackId>();
 let hornSeq: WarHornNoteId[] = [];
 let audioCtx: AudioContext | null = null;
+let recentQuestEvents: string[] = [];
 
-function markRealWriteStrike(trackId: ProcessTrackId): void {
+function markRealWriteStrike(trackId: ProcessTrackId, eventLabel?: string): void {
   trapPenalties = Math.max(0, trapPenalties - 1);
   pendingStrikeTrack = trackId;
+  if (eventLabel) {
+    recentQuestEvents = [...recentQuestEvents, eventLabel].slice(-8);
+  }
 }
 const snapshot: RoomSnapshot = {
   entity: null,
@@ -177,7 +182,7 @@ async function matchDocumentToChecklist(
     renderAll(doc, controller);
     return ok;
   }
-  markRealWriteStrike(selectedTrack);
+  markRealWriteStrike(selectedTrack, `Matched checklist item ${itemId}`);
   renderAll(doc, controller);
   return ok;
 }
@@ -259,7 +264,10 @@ async function uploadRoomFile(
   }
 
   lastUploadedDoc = { id: uploaded.id, path: uploaded.path, controlSeq: uploaded.controlSeq };
-  markRealWriteStrike(selectedTrack);
+  markRealWriteStrike(
+    selectedTrack,
+    `Uploaded ${uploaded.path}${uploaded.controlSeq ? ` (#${uploaded.controlSeq})` : ''}`,
+  );
   await refreshAll(doc, controller);
   if (statusEl) {
     const tag = uploaded.controlSeq ? ` (#${uploaded.controlSeq})` : '';
@@ -514,7 +522,7 @@ async function archiveProposal(doc: Document, controller: StageController | null
       return;
     }
     const saved = (await res.json()) as { path: string; controlSeq: number | null };
-    markRealWriteStrike('dataroom-vault');
+    markRealWriteStrike('dataroom-vault', `Archived ${saved.path}${saved.controlSeq ? ` (#${saved.controlSeq})` : ''}`);
     await refreshAll(doc, controller);
     if (starterStatus) {
       starterStatus.textContent = `Archived ${saved.path}${saved.controlSeq ? ` (#${saved.controlSeq})` : ''}.`;
@@ -693,13 +701,50 @@ function renderRpgHud(
   const elixirEl = doc.querySelector<HTMLElement>('[data-rpg-elixir]');
   const xpEl = doc.querySelector<HTMLElement>('[data-rpg-xp]');
   const relicsEl = doc.querySelector<HTMLElement>('[data-rpg-relics]');
-  if (heartsEl) heartsEl.textContent = `Shield ${vitals.shieldHearts}/${vitals.maxHearts}`;
+  if (heartsEl) {
+    heartsEl.textContent = `Shield ${vitals.shieldHearts}/${vitals.maxHearts}`;
+    heartsEl.className =
+      vitals.shieldHearts < SHIELD_MAX
+        ? 'c-chip hud-boss-btn--trap'
+        : vitals.defeatedTracks.length > 0
+          ? 'c-chip hud-chip-done'
+          : 'c-chip';
+  }
   if (elixirEl) {
     elixirEl.textContent = `Elixir: ${vitals.elixirLabel}`;
     elixirEl.className = vitals.elixirUrgent ? 'c-chip hud-boss-btn--trap' : 'c-chip';
   }
   if (xpEl) xpEl.textContent = `${vitals.xp} XP`;
-  if (relicsEl) relicsEl.textContent = `Relics ${vitals.defeatedTracks.length}/${vitals.relics.length}`;
+  if (relicsEl) {
+    relicsEl.textContent = `Relics ${vitals.defeatedTracks.length}/${vitals.relics.length}`;
+    relicsEl.className = vitals.defeatedTracks.length > 0 ? 'c-chip u-mono hud-chip-done' : 'c-chip u-mono';
+  }
+
+  const ledger = buildOutcomeLedger(readiness, snapshot, vitals, recentQuestEvents);
+  const ledgerSummaryEl = doc.querySelector<HTMLElement>('[data-ledger-summary]');
+  const ledgerRowsEl = doc.querySelector<HTMLElement>('[data-ledger-rows]');
+  if (ledgerSummaryEl) ledgerSummaryEl.textContent = ledger.summaryText;
+  if (ledgerRowsEl) {
+    ledgerRowsEl.replaceChildren(
+      ...ledger.entries.map((entry) => {
+        const li = doc.createElement('li');
+        li.className = 'hud-ledger-row';
+        li.dataset.unlocked = String(entry.unlocked);
+        const title = doc.createElement('strong');
+        title.textContent =
+          entry.kind === 'relic'
+            ? entry.unlocked
+              ? `Drop: ${entry.title}`
+              : `Sealed: ${entry.title}`
+            : `Outcome: ${entry.title}`;
+        const detail = doc.createElement('span');
+        detail.className = entry.unlocked ? 'u-mono' : 'hud-muted';
+        detail.textContent = entry.detail;
+        li.append(title, detail);
+        return li;
+      }),
+    );
+  }
 
   const verdictEl = doc.querySelector<HTMLElement>('[data-chest-verdict]');
   const headlineEl = doc.querySelector<HTMLElement>('[data-chest-headline]');
@@ -1027,7 +1072,7 @@ async function saveRoomArtifact(
       return;
     }
     const saved = (await res.json()) as { path: string; controlSeq: number | null; alreadySaved: boolean };
-    markRealWriteStrike(trackId);
+    markRealWriteStrike(trackId, `Saved ${saved.path}${saved.controlSeq ? ` (#${saved.controlSeq})` : ''}`);
     await refreshAll(doc, controller);
     if (statusEl) {
       statusEl.textContent = saved.alreadySaved
@@ -1300,7 +1345,7 @@ export async function mountFormationHud(doc: Document = document, controller: St
             body: JSON.stringify({ entityType: mappedType, ...(rawDate ? { formationDate: rawDate } : {}) }),
           }).catch(() => undefined);
         }
-        markRealWriteStrike('entity-forge');
+        markRealWriteStrike('entity-forge', `Saved Entity Forge (${entityPath})`);
         await refreshAll(doc, controller);
         if (forgeStatus) forgeStatus.textContent = 'Saved Entity Forge, 83(b) Ember Clock, and Company Checklist.';
       } catch {
@@ -1330,7 +1375,7 @@ export async function mountFormationHud(doc: Document = document, controller: St
           return;
         }
         const json = (await res.json()) as { created: string[] };
-        markRealWriteStrike('dataroom-vault');
+        markRealWriteStrike('dataroom-vault', 'Verified 6 starter folders');
         await refreshAll(doc, controller);
         if (starterStatus) {
           starterStatus.textContent = json.created.length > 0 ? `Created ${json.created.length} starter folders in the data room.` : 'All 6 starter folders already exist.';
@@ -1457,4 +1502,30 @@ export async function mountFormationHud(doc: Document = document, controller: St
   renderAll(doc, controller);
   renderEmberAndForge(doc, null);
   await refreshAll(doc, controller);
+
+  const isEditableEl = (el: EventTarget | null): boolean => {
+    if (!el || typeof (el as HTMLElement).tagName !== 'string') return false;
+    const htmlEl = el as HTMLElement;
+    const tag = htmlEl.tagName.toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || htmlEl.isContentEditable;
+  };
+
+  doc.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isEditableEl(event.target) || isEditableEl(doc.activeElement)) return;
+    if (/^Digit[1-6]$/.test(event.code)) {
+      const idx = Number(event.code.slice(-1)) - 1;
+      const target = PROCESS_TRACKS[idx];
+      if (target) selectTrack(doc, controller, target.id);
+      return;
+    }
+    if (event.code === 'KeyC') {
+      chestToggle?.click();
+      return;
+    }
+    if (event.code === 'KeyH') {
+      const hornDetails = doc.querySelector<HTMLDetailsElement>('[data-horn-bar]');
+      if (hornDetails) hornDetails.open = !hornDetails.open;
+    }
+  });
 }

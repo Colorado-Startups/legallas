@@ -5,6 +5,7 @@ import { computeRealReadiness, type ChecklistItemLite, type RoomSnapshot } from 
 import {
   BOSS_CATALOG,
   buildBossEncounter,
+  buildOutcomeLedger,
   classifyHookshotFile,
   computeDiligenceChest,
   computeHeroVitals,
@@ -157,6 +158,37 @@ test('classifyHookshotFile routes filename keywords and matches open checklist r
   const hold = classifyHookshotFile('legal-hold-notice.pdf', items, 'entity-forge');
   assert.equal(hold.folder, '06_Disputes_and_Compliance');
   assert.equal(hold.suggestedItemId, 'compliance-and-governance.hold');
+});
+
+test('buildOutcomeLedger tracks relic drops and caps recent room write events cleanly', () => {
+  const emptySnap = baseSnapshot();
+  const emptyReadiness = computeRealReadiness(emptySnap);
+  const emptyVitals = computeHeroVitals(emptyReadiness, emptySnap, 0);
+  const emptyLedger = buildOutcomeLedger(emptyReadiness, emptySnap, emptyVitals, []);
+  assert.equal(emptyLedger.unlockedCount, 0);
+  assert.equal(emptyLedger.totalRelics, 6);
+  assert.equal(emptyLedger.summaryText, 'Outcome & Rare Drop Ledger (0/6 Relics)');
+  assert.equal(emptyLedger.entries.length, 6);
+  assert.equal(emptyLedger.entries[0]?.unlocked, false);
+
+  const activeSnap = baseSnapshot({ foldersReady: 6, totalDocuments: 9 });
+  const activeReadiness = computeRealReadiness(activeSnap);
+  const activeVitals = computeHeroVitals(activeReadiness, activeSnap, 0);
+  const activeLedger = buildOutcomeLedger(activeReadiness, activeSnap, activeVitals, [
+    'Event 1',
+    'Event 2',
+    'Event 3',
+    'Event 4',
+    'Event 5',
+    'Event 6',
+  ]);
+  assert.equal(activeLedger.unlockedCount, 1);
+  assert.equal(activeLedger.summaryText, 'Outcome & Rare Drop Ledger (1/6 Relics)');
+  const events = activeLedger.entries.filter((e) => e.kind === 'event');
+  assert.equal(events.length, 5);
+  assert.equal(events[0]?.title, 'Event 6');
+  assert.equal(events[4]?.title, 'Event 2');
+  assert.equal(events[0]?.detail, '9 room docs · 6/6 folders');
 });
 
 test('RPG strings avoid external brand names and em dashes', () => {
