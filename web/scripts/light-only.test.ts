@@ -33,3 +33,10 @@ test('no file opts into a dark theme', () => {
   }
   assert.deepEqual(offenders, [], 'light only: remove dark-scheme rules from these files');
 });
+
+test('tokens.css keeps :root light-only and only offers Night Citadel under opt-in data-theme', () => {
+  const tokens = readFileSync(join(WEB, 'src', 'styles', 'tokens.css'), 'utf8');
+  assert.match(tokens, /:root\s*\{[^}]*color-scheme:\s*light;/);
+  assert.match(tokens, /@media screen\s*\{\s*:root\[data-theme='night-citadel'\]/);
+  assert.doesNotMatch(tokens, /prefers-color-scheme\s*:\s*dark|data-theme=['"]?dark['"]?/);
+});
