@@ -73,7 +73,14 @@ function noticePage(env: Pick<Env, 'INSTANCE_NAME'>, next: string, state: PageSt
     action +
     `<p class="door-help">Notice version ${NOTICE_VERSION}.</p>` +
     '<hr class="door-rule"><a class="door-button" href="/cdn-cgi/access/logout">Sign out</a></main></body></html>';
-  return withSecurityHeaders(new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }), 'page');
+  const response = withSecurityHeaders(
+    new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }),
+    'page',
+  );
+  // Under no-referrer, Fetch sets a native <form method="post"> Origin header to "null" even on same-origin submits,
+  // which room.ts rejects in isSameOriginWrite. same-origin keeps the real Origin here (like mcp/pages/index.ts).
+  response.headers.set('Referrer-Policy', 'same-origin');
+  return response;
 }
 
 async function serveNotice(request: Request, env: Env, url: URL, member: Member): Promise<Response> {
