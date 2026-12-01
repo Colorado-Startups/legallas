@@ -24,6 +24,7 @@ const OWNER_ONLY = new Set([
   'GET /files/:id/versions/:n',
   'GET /api/rooms/:room/as-of',
   'GET /api/litigation/as-of',
+  'PUT /api/quests/entity',
 ]);
 
 const pathOf = (route: Route) => route.path.replace(/:(\w+)/g, (_m, name: string) => (name === 'id' ? DOC.term.id : 'x'));

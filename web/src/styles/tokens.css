@@ -105,3 +105,30 @@
     --hex-texture: none;
   }
 }
+
+/*
+  Opt-in Night Citadel palette for Adventure mode only (`data-theme="night-citadel"` on documentElement).
+  Chambers stays light-only by default and when printing.
+*/
+@media screen {
+  :root[data-theme='night-citadel'] {
+    --paper: #0e1419;
+    --panel: #151e26;
+    --surface: #1b2530;
+    --ink: #eef2ee;
+    --ink-2: #b9c5c0;
+    --ink-3: #8fa09a;
+    --forest: #3b9874;
+    --forest-hover: #4fb38c;
+    --forest-tint: #172b24;
+    --on-forest: #0b110f;
+    --brass-rule: #c8a862;
+    --brass-mark: #d8ba76;
+    --brass-text: #e3c888;
+    --oxblood: #d0585e;
+    --oxblood-tint: #31191d;
+    --rule: #283644;
+    --border: #3d5164;
+    --focus: #68aef8;
+  }
+}

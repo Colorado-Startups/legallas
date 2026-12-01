@@ -218,20 +218,34 @@ test('every A1 "Don\'t say" phrase is banned, or left out with a reason', () => 
   assert.deepEqual([...LEFT_OUT.keys()].filter((phrase) => caught(phrase) || !phrases.includes(phrase)), [], 'drop these from LEFT_OUT');
 });
 
+const ADVENTURE_VOICE_RELAXED = /^(?:src\/(?:components\/adventure|pages\/quests)\/|worker\/(?:routes\/quests|game-)[a-z0-9-]*\.ts$)/;
+const STRICT_VOICE_ALWAYS: ReadonlyArray<readonly [string, RegExp]> = VOICE.filter(([what]) => what === 'an em dash');
+
 test('no product text breaks the voice or wording rules', () => {
   const offenders: string[] = [];
   for (const root of ROOTS) {
     for (const path of files(join(WEB, root))) {
       const rel = relative(WEB, path);
       if (EXEMPT.test(rel)) continue;
+      const rules = ADVENTURE_VOICE_RELAXED.test(rel) ? [...STRICT_VOICE_ALWAYS, ...WORDING] : BANNED;
       for (const { line, text } of copyOf(rel, readFileSync(path, 'utf8'))) {
-        for (const [what, rule] of BANNED) {
+        for (const [what, rule] of rules) {
           if (rule.test(text) && !ALLOWED.has(`${rel} ${what}: ${text}`)) offenders.push(`${rel}:${line} ${what}: ${text}`);
         }
       }
     }
   }
   assert.deepEqual(offenders, [], 'DESIGN.md section 9 or product notices A1: reword these');
+});
+
+test('Adventure routes and components stay UPL-compliant while permitting quest vocabulary', () => {
+  assert.equal(ADVENTURE_VOICE_RELAXED.test('src/components/adventure/QuestCard.astro'), true);
+  assert.equal(ADVENTURE_VOICE_RELAXED.test('worker/routes/quests.ts'), true);
+  assert.equal(ADVENTURE_VOICE_RELAXED.test('src/pages/index.astro'), false);
+  const adventureSample = 'Start the Entity Forge quest and earn XP toward Level 2.';
+  assert.equal(WORDING.some(([, rule]) => rule.test(adventureSample)), false);
+  assert.equal(WORDING.some(([, rule]) => rule.test('Your AI lawyer gives legal advice.')), true);
+  assert.equal(STRICT_VOICE_ALWAYS.some(([, rule]) => rule.test('No em dash — allowed here.')), true);
 });
 
 test('every empty state is one sentence ending in a period', () => {
