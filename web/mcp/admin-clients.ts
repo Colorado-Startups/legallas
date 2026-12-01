@@ -23,9 +23,11 @@ import {
   dismissRefusedRedirect,
   isAllowedRedirect,
   logRefusedRedirect,
+  loopbackAllowed,
   MAX_STORED_REDIRECTS,
   refusedRedirects,
   removeAllowedRedirect,
+  setLoopbackAllowed,
 } from './redirects.ts';
 import { neverZeroRetention, zeroRetentionOnly } from './retention.ts';
 import { clientKindOf } from './server.ts';
@@ -43,6 +45,7 @@ export const ADMIN_ACTIONS = {
   dismissCallback: 'dismiss_callback',
   removeCallback: 'remove_callback',
   sweepSmoke: 'sweep_smoke',
+  toggleLoopback: 'toggle_loopback',
 } as const;
 /** FIELDS.list=all pages through every client; anything else lists the static clients. */
 export const LIST_ALL = 'all';
@@ -159,9 +162,9 @@ export async function adminView(request: Request, env: McpEnv, token: string): P
   const cursor = rawCursor && rawCursor.length <= MAX_CURSOR ? rawCursor : undefined;
   const { rows, nextCursor } = list === 'all' ? await allClientsPage(env, cursor) : await staticClients(env, cursor);
   const created = (await openCreated(env, token, params.get(FIELDS.created))) ?? undefined;
-  const [refused, allowed] = await Promise.all([refusedRedirects(env), allowedRedirects(env)]);
+  const [refused, allowed, loopback] = await Promise.all([refusedRedirects(env), allowedRedirects(env), loopbackAllowed(env)]);
   const neverAllowed = refused.filter((row) => neverAllowedCallback(env, row.uri)).map((row) => row.uri);
-  return { clients: rows, created, formToken: token, list, nextCursor, refused, allowed, neverAllowed, swept: sweptNotice(params) };
+  return { clients: rows, created, formToken: token, list, nextCursor, refused, allowed, neverAllowed, swept: sweptNotice(params), loopback };
 }
 
 async function page(request: Request, env: McpEnv): Promise<Response> {
@@ -302,6 +305,13 @@ async function callback(request: Request, env: McpEnv, action: unknown, uri: unk
 
 const CALLBACK_ACTIONS: ReadonlySet<unknown> = new Set([ADMIN_ACTIONS.allowCallback, ADMIN_ACTIONS.dismissCallback, ADMIN_ACTIONS.removeCallback]);
 
+async function toggleLoopback(request: Request, env: McpEnv, form: FormData): Promise<Response> {
+  const raw = form.get('enabled');
+  if (raw !== '0' && raw !== '1') return messagePage(400, 'Invalid setting', 'Reload the page and try again.');
+  await setLoopbackAllowed(env, raw === '1');
+  return new Response(null, { status: 303, headers: { location: redirectTarget(request) } });
+}
+
 async function submit(request: Request, env: McpEnv): Promise<Response> {
   let form: FormData;
   try {
@@ -315,6 +325,7 @@ async function submit(request: Request, env: McpEnv): Promise<Response> {
   if (action === ADMIN_ACTIONS.delete) return remove(request, env, form);
   if (action === ADMIN_ACTIONS.addRedirect) return addRedirect(request, env, form);
   if (action === ADMIN_ACTIONS.sweepSmoke) return sweepSmoke(request, env);
+  if (action === ADMIN_ACTIONS.toggleLoopback) return toggleLoopback(request, env, form);
   if (CALLBACK_ACTIONS.has(action)) return callback(request, env, action, form.get(FIELDS.redirectUris));
   return messagePage(400, 'Unknown action', 'Reload the page and try again.');
 }

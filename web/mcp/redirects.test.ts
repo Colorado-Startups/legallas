@@ -249,24 +249,62 @@ test("an unsupported AI's callback is refused whatever MCP_REDIRECT_ALLOW or the
     'https://chatgpt.com/connector_platform_oauth_redirect',
     'https://chatgpt.com/connector/oauth/abc123',
     'https://platform.openai.com/apps-manage/oauth',
-    'https://vertexaisearch.cloud.google.com/oauth-redirect',
     'https://grok.com/oauth/callback',
     'https://accounts.x.ai/callback',
     'https://x.com/i/grok/cb',
     'https://twitter.com/i/grok/cb',
     'https://chat.com/oauth/callback',
-    'https://gemini.google/oauth/callback',
+    'https://meta.ai/oauth/callback',
+    'https://facebook.com/oauth/callback',
+    'https://cursor.sh/oauth/callback',
+    'https://api.cursor.com/oauth/callback',
   ];
-  const listed = { MCP_REDIRECT_ALLOW: [...callbacks, ...callbacks.map((uri) => `=${uri}`), 'https://*.google.com/'].join(',') };
+  const listed = { MCP_REDIRECT_ALLOW: [...callbacks, ...callbacks.map((uri) => `=${uri}`)].join(',') };
   for (const uri of callbacks) assert.equal(isAllowedRedirect(uri, listed), false, uri);
+
+  // Google / Gemini callbacks remain permitted when explicitly configured or owner-allowed.
+  const gemini = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
+  const geminiWeb = 'https://gemini.google/oauth/callback';
+  assert.equal(isAllowedRedirect(gemini, { MCP_REDIRECT_ALLOW: gemini }), true);
+  assert.equal(isAllowedRedirect(geminiWeb, { MCP_REDIRECT_ALLOW: `=${geminiWeb}` }), true);
 });
 
 test('the unsupported hosts cover their subdomains and nothing that merely ends alike', () => {
-  for (const host of ['chatgpt.com', 'CHATGPT.COM.', 'chat.com', 'gemini.google.com', 'gemini.google', 'x.ai', 'api.x.ai', 'grok.com', 'x.com', 'twitter.com']) assert.equal(isUnsupportedAiHost(host), true, host);
-  for (const host of ['claude.ai', 'notchatgpt.com', 'max.ai', 'teams.microsoft.com', 'app.harvey.ai', 'google.com.evil.example']) {
+  for (const host of [
+    'chatgpt.com',
+    'CHATGPT.COM.',
+    'chat.com',
+    'x.ai',
+    'api.x.ai',
+    'grok.com',
+    'x.com',
+    'twitter.com',
+    'meta.ai',
+    'meta.com',
+    'facebook.com',
+    'instagram.com',
+    'cursor.com',
+    'app.cursor.sh',
+  ]) {
+    assert.equal(isUnsupportedAiHost(host), true, host);
+  }
+  for (const host of [
+    'claude.ai',
+    'notchatgpt.com',
+    'max.ai',
+    'teams.microsoft.com',
+    'app.harvey.ai',
+    'google.com',
+    'vertexaisearch.cloud.google.com',
+    'gemini.google',
+    'business.gemini.google',
+    'google.com.evil.example',
+  ]) {
     assert.equal(isUnsupportedAiHost(host), false, host);
   }
   assert.equal(isUnsupportedAiUri('https://chatgpt.com/oauth/client.json'), true);
+  assert.equal(isUnsupportedAiUri('https://cursor.sh/oauth/client.json'), true);
+  assert.equal(isUnsupportedAiUri('https://vertexaisearch.cloud.google.com/oauth-redirect'), false);
   assert.equal(isUnsupportedAiUri('a-registered-client-id'), false);
   assert.equal(isUnsupportedAiUri(null), false);
 });

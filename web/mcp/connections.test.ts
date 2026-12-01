@@ -196,3 +196,46 @@ test('a failed revoke is a 503, writes no audit row and logs a code only', async
   assert.deepEqual(audits, []);
   assert.deepEqual(logged, [[JSON.stringify({ event: 'connections.revoke_failed', code: 'TypeError' })]]);
 });
+
+test('members can create and disconnect personal MCP bearer tokens on /connections', async () => {
+  const { env, audits, audit } = setup();
+  const body = new FormData();
+  body.set(FORM_FIELD, TOKEN);
+  body.set('action', 'create_token');
+  body.set('label', 'Workstation');
+  body.set('client_name', 'OpenCode');
+  const createdRes = await handleConnections(
+    new Request(`${ORIGIN}/connections`, {
+      method: 'POST',
+      headers: { cookie: `${FORM_COOKIE}=${TOKEN}`, origin: ORIGIN },
+      body,
+    }),
+    env,
+    ADA,
+    audit,
+  );
+  assert.equal(createdRes.status, 200);
+  const html = await createdRes.text();
+  assert.match(html, /lgl_[A-Za-z0-9_-]{20,}/);
+  assert.equal(audits.at(-1)?.action, 'ai_connect');
+
+  const idMatch = /name="token_id" value="([^"]+)"/.exec(html);
+  assert.ok(idMatch?.[1]);
+  const delBody = new FormData();
+  delBody.set(FORM_FIELD, TOKEN);
+  delBody.set('action', 'revoke_token');
+  delBody.set('token_id', idMatch[1]);
+  const delRes = await handleConnections(
+    new Request(`${ORIGIN}/connections`, {
+      method: 'POST',
+      headers: { cookie: `${FORM_COOKIE}=${TOKEN}`, origin: ORIGIN },
+      body: delBody,
+    }),
+    env,
+    ADA,
+    audit,
+  );
+  assert.equal(delRes.status, 200);
+  assert.doesNotMatch(await delRes.text(), new RegExp(idMatch[1]));
+  assert.equal(audits.at(-1)?.action, 'ai_disconnect');
+});

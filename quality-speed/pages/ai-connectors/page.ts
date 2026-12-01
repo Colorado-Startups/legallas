@@ -24,8 +24,8 @@ const AIS = ['claude', 'copilot', 'harvey', 'open_weight'] as const;
 const AI_LABEL: Readonly<Record<string, string>> = { claude: 'Claude', copilot: 'Copilot', harvey: 'Harvey', open_weight: 'Open-weight' };
 const STAGES: readonly [string, string][] = [['discover', 'Discover'], ['register', 'Register'], ['sign_in', 'Sign in'], ['tools', 'Tools'], ['revoke', 'Revoke']];
 const PROBES: readonly [string, string][] = [
-  ['chatgpt_stable', 'ChatGPT'], ['chatgpt_per_app', 'ChatGPT app'], ['chatgpt_client_document', 'ChatGPT document'], ['gemini_enterprise', 'Gemini'],
-  ['openai_subdomain', 'OpenAI'], ['google_subdomain', 'Google'], ['grok_subdomain', 'Grok'], ['x_ai_subdomain', 'x.ai'], ['x_com_subdomain', 'x.com'],
+  ['chatgpt_stable', 'ChatGPT'], ['chatgpt_per_app', 'ChatGPT app'], ['chatgpt_client_document', 'ChatGPT document'],
+  ['openai_subdomain', 'OpenAI'], ['meta_subdomain', 'Meta AI'], ['cursor_subdomain', 'Cursor'], ['grok_subdomain', 'Grok'], ['x_ai_subdomain', 'x.ai'], ['x_com_subdomain', 'x.com'],
 ];
 
 /** The lab lane's drill-down, read as untrusted: only known keys, and only 0, 1, null or a whole number survive. */
@@ -95,7 +95,7 @@ function stageClass(metrics: readonly Scored[]): string {
 
 /**
  * The infographic: the road from a guide to a connection, each stage full, part or empty, with what it reads;
- * below it, ChatGPT, Gemini and Grok meet the gate, and a red line runs through when it lets them in.
+ * below it, ChatGPT, Grok, Meta AI and Cursor meet the gate, and a red line runs through when it lets them in.
  */
 function road(by: (id: string) => Scored): string {
   const shown = (m: Scored, text: string) => (m.reading === 'measured' ? text : '?');
@@ -113,7 +113,7 @@ function road(by: (id: string) => Scored): string {
   }
   parts.push(`<line x1="40" y1="112" x2="${open ? 340 : 150}" y2="${open ? 52 : 112}" class="${open ? 'qs-cap' : 'qs-link'}"/>`);
   parts.push(`<rect x="150" y="100" width="6" height="24" rx="2" class="${open ? 'qs-track-empty' : gate.score >= 100 ? 'qs-fill-q' : 'qs-track-empty'}"/>`);
-  parts.push(`<text x="40" y="140" class="qs-tick-label">ChatGPT · Gemini · Grok</text>`);
+  parts.push(`<text x="40" y="140" class="qs-tick-label">ChatGPT · Grok · Meta · Cursor</text>`);
   const label = 'From a guide to a connection; unsupported AIs at the gate';
   const rows = [...stages.map((s) => [s.label, s.value]), ['Gate', open ? 'open' : gate.score >= 100 ? 'closed' : '?']];
   return `<figure class="qs-chart" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 440 150" width="100%" aria-hidden="true">${parts.join('')}</svg>${tableView(label, ['Stage', 'Reads'], rows)}</figure>`;

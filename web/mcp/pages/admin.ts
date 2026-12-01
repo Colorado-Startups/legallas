@@ -54,7 +54,7 @@ const CREATE_FORM = (token: string) => `<h2>Add a client</h2>
 <form method="post" action="/admin/clients">${hidden(FORM_FIELD, token)}${hidden(FIELDS.action, 'create')}
 <div class="field"><label for="client-name">Name</label><input class="input" id="client-name" name="${FIELDS.clientName}" required maxlength="80" autocomplete="off"></div>
 <div class="field"><label for="redirect-uris">Redirect URIs</label><textarea class="input" id="redirect-uris" name="${FIELDS.redirectUris}" rows="3" required autocomplete="off" spellcheck="false" aria-describedby="redirect-hint"></textarea>
-<small id="redirect-hint">One per line. Each must be a Harvey, Microsoft or Claude address on the allow list.</small></div>
+<small id="redirect-hint">One per line. Each must be a Harvey, Microsoft, Gemini or Claude address on the allow list.</small></div>
 <div class="actions"><button class="btn btn--primary" type="submit">Create client</button></div></form>`;
 
 const LISTS = [
@@ -134,6 +134,19 @@ function waitingNote(view: RedirectsView): string {
  * The owner's registered clients: the one-time secret panel, the list toggle, Delete old smoke clients (All clients
  * only), the list with Delete and Load more, the sign-in callbacks (when the view carries them), and the create form.
  */
+function loopbackSection(view: AdminClientsView): string {
+  const on = view.loopback === true;
+  const next = on ? '0' : '1';
+  const state = on ? 'Enabled' : 'Disabled (default)';
+  const label = on ? 'Disable loopback OAuth' : 'Enable loopback OAuth';
+  return `<section aria-labelledby="loopback-title">
+<h2 id="loopback-title">Loopback OAuth for desktop clients</h2>
+<p class="prose">Allow local desktop AI clients on <span class="u-mono">http://localhost</span> and <span class="u-mono">http://127.0.0.1</span> to use browser OAuth without redeploying. Current status: <strong>${state}</strong>.</p>
+<form method="post" action="/admin/clients">${hidden(FORM_FIELD, view.formToken)}${hidden(FIELDS.action, 'toggle_loopback')}${hidden('enabled', next)}
+<div class="actions"><button class="btn btn--small" type="submit">${label}</button></div></form>
+</section>`;
+}
+
 export function renderAdminClientsPage(view: AdminClientsView & RedirectsView & SmokeSweepView): string {
   const created = view.created ? secretPanel(view.created) : '';
   const lead = LISTS.find((l) => l.list === view.list)?.lead ?? LISTS[0].lead;
@@ -147,6 +160,7 @@ ${smokeSweep(view)}
 ${clientsTable(view)}
 ${more}
 ${callbackSections(view)}
+${loopbackSection(view)}
 ${CREATE_FORM(view.formToken)}`;
   return frame({ title: 'Registered clients', body, nav: [{ href: '/connections', label: 'AI connections' }] });
 }

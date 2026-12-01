@@ -18,6 +18,7 @@ import { withRevocationAudit } from './revoke-audit.ts';
 import { recordSignInFailure } from './signin-failure.ts';
 import { sweepSmokeClients } from './smoke-clients.ts';
 import { sweepOrphanGrants } from './sweep.ts';
+import { handleBearerMcp } from './tokens.ts';
 import { sweepLapsedChecks } from '../worker/public-records.ts';
 import { sweepRetention } from '../worker/data-retention.ts';
 
@@ -73,6 +74,8 @@ export default {
   async fetch(request: Request, workerEnv: McpEnv, ctx: ExecutionContext): Promise<Response> {
     const refused = (await rateLimitGate(request, workerEnv)) ?? originGate(request, workerEnv);
     if (refused) return withNosniff(refused);
+    const bearer = await handleBearerMcp(request, workerEnv);
+    if (bearer) return withNosniff(bearer);
     request = rootResourceMetadataRequest(request) ?? request;
     let oauth = provider;
     const loaded = await allowedRedirectsFor(request, workerEnv);

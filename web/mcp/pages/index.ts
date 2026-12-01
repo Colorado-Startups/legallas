@@ -30,10 +30,27 @@ export interface ConsentView {
   proposes?: { drafts: boolean; records: boolean };
 }
 
+export interface PersonalTokenRow {
+  id: string;
+  memberEmail: string;
+  label: string;
+  clientName: string;
+  tokenPrefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+}
+
 export interface ConnectionsView {
   memberEmail: string;
   isOwner: boolean;
   rows: ConnectionRow[];
+  /** Active personal MCP bearer tokens visible to this member. */
+  tokens?: PersonalTokenRow[];
+  /** Shown once immediately after minting a new personal token. */
+  createdToken?: { token: string; label: string; clientName: string };
+  /** True when the room and member role permit proposing drafts/checks. */
+  offerPropose?: boolean;
   /** The forms.ts double-submit token for the Disconnect buttons. */
   formToken: string;
   notice?: string;
@@ -48,6 +65,8 @@ export interface AdminClientsView {
   list: 'static' | 'all';
   /** Set when more rows follow: the page links to `?list=<list>&cursor=<nextCursor>`. */
   nextCursor?: string | null;
+  /** True when loopback OAuth redirects (http://localhost, http://127.0.0.1) are enabled in KV. */
+  loopback?: boolean;
 }
 
 export interface MessageView {
