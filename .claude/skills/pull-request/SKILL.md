@@ -109,11 +109,18 @@ use `gh api --cache 5m <path>`, which answers from a local copy.
 ## Merging
 
 Merge rule (`CLAUDE.md`): required checks (`ci-ok`, `dco`) green on the head, then
-the merge queue (squash). Queue it with the head pinned, so a push in between fails
-instead of slipping in:
+the merge queue (squash). Queue it with `expectedHeadOid` pinned to the reviewed SHA
+using the `enqueuePullRequest` GraphQL mutation (`gh pr merge` fails when the main
+ruleset enforces the merge queue):
 
 ```bash
-gh pr merge <n> --squash --match-head-commit <sha>
+pr_id=$(gh pr view <n> -R Colorado-Startups/legallas --json id --jq .id)
+gh api graphql -f query='
+  mutation($id: ID!, $sha: GitObjectID!) {
+    enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $sha }) {
+      mergeQueueEntry { position state }
+    }
+  }' -f id="$pr_id" -f sha="<sha>"
 ```
 
 The queue runs CI on the pull request merged onto `main`, with any pull requests

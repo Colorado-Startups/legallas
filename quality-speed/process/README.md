@@ -1,6 +1,6 @@
 # Process page
 
-Legallas's process maps, drawn by Git Crafter `actions/pages`, each step scored by a Legallas Quality and Speed metric.
+Legallas's process maps, adapted by `adapt.ts` and rendered by `render.ts` into `dist/`, each step scored by a Legallas Quality and Speed metric.
 
 ```mermaid
 flowchart LR
@@ -9,7 +9,7 @@ flowchart LR
   MP[maps.json] --> A
   A --> T["out/targets/legallas.json"]
   A --> L["out/data/latest.json"]
-  T --> P["Git Crafter actions/pages<br/>pages: process"]
+  T --> P["render.ts"]
   L --> P
   MP --> P
   P --> D["dist/index.html"]
@@ -18,8 +18,9 @@ flowchart LR
 | File | Is |
 |---|---|
 | `maps.json` | 17 maps (9 own, 8 from the Git Crafter library), 2 to 6 steps each, one metric a step |
-| `adapt.ts` | Legallas records and goals to Git Crafter's run format |
-| `quality.json` | The Quality config the action reads: `out/` |
+| `adapt.ts` | Legallas records and goals to target/data JSON |
+| `render.ts` | Builds `dist/index.html` and `dist/process.css` from `out/` and `maps.json` |
+| `quality.json` | Schema metadata for `out/` |
 | `config.json` | The Process page config |
 | `process.json` | The Maps tab's ideal |
 

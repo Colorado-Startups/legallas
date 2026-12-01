@@ -9,6 +9,7 @@ import { isPublicPage, PAGE_GROUPS, PUBLIC_PAGES } from '../contract/pages.ts';
 import { IDEAL_MAX_WORDS } from '../contract/validate.ts';
 import { processLink } from '../core/guard.ts';
 import { adapt, stepMetrics, toDef, toEntry } from './adapt.ts';
+import { renderProcess } from './render.ts';
 
 const def: MetricDef = { id: 'pushes_per_merge', lens: 'quality', unit: 'ratio', direction: 'lower', floor: 6, goal: 2, weight: 1, max_age_hours: 48, min_samples: 10 };
 const now = Date.parse('2026-11-05T12:00:00Z');
@@ -78,4 +79,14 @@ test('every link the maps carry passes the publish guard, so the Process page ca
   const links = [...text.matchAll(/https:\/\/[^"\s]+/g)].map((m) => m[0]);
   assert.ok(links.length >= 10, `${links.length} links`);
   assert.deepEqual(links.filter((url) => !processLink(url)), []);
+});
+
+test('renderProcess builds static HTML and CSS under MAX_PROCESS_BYTES', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'qs-process-render-'));
+  adapt(dir, path.join(dir, 'out'));
+  const { html } = renderProcess({ out: path.join(dir, 'out'), dist: path.join(dir, 'dist') });
+  assert.match(html, /Process maps/);
+  assert.ok(Buffer.byteLength(html) < 384_000);
+  assert.equal(readFileSync(path.join(dir, 'dist', 'index.html'), 'utf8'), html);
+  assert.ok(readFileSync(path.join(dir, 'dist', 'process.css'), 'utf8').length > 20);
 });
