@@ -1,8 +1,10 @@
+const electionRuleBody = ELECTION_83B.body.replace('[transfer date]: by [date]', 'the transfer date');
 ---
 // Act I Formation Quest HUD: 5-region campaign progression, interactive Entity Forge, 30-day Section 83(b) Ember Clock,
 // and highlighted Fight-Deciding Clause Runes backed by D1 migration 0032 (/api/quests).
 import { ANY_DEADLINE, ELECTION_83B, SHORT_LINE, TAX_LINE } from '../../../worker/product-notices.ts';
 import { ACT_I_REGIONS, ENTITY_PATH_OPTIONS, FIGHT_DECIDING_RUNES } from '../../scripts/adventure/quests-model.ts';
+const electionRuleBody = ELECTION_83B.body.replace('[transfer date]: by [date]', 'the transfer date');
 ---
 
 <section class="adv-hud" data-quest-hud aria-labelledby="hud-title">
@@ -51,8 +53,8 @@ import { ACT_I_REGIONS, ENTITY_PATH_OPTIONS, FIGHT_DECIDING_RUNES } from '../../
         <p class="t-small hud-muted" data-ember-detail>
           Recording the incorporation or stock transfer date starts the 30-day calendar countdown.
         </p>
-        <p class="t-caption hud-notice">
-          <strong>{ELECTION_83B.title}</strong> {ELECTION_83B.body}
+        <p class="t-caption hud-notice" data-ember-rule>
+          <strong>{ELECTION_83B.title}</strong> {electionRuleBody}
         </p>
         <p class="t-caption hud-muted">{ANY_DEADLINE.title} {ANY_DEADLINE.body}</p>
       </article>

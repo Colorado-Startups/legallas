@@ -39,7 +39,7 @@ test('levelProgress computes level and remainder accurately', () => {
   assert.deepEqual(levelProgress(375), { level: 2, xpInLevel: 125, xpForNext: 250, pct: 50 });
 });
 
-test('formatEmberClock handles unscheduled, urgent, overdue, and filed states', () => {
+test('formatEmberClock handles all 5 EmberStatus states cleanly', () => {
   assert.equal(formatEmberClock(null).status, 'unscheduled');
 
   const base: EntityDecisionView = {
@@ -47,13 +47,25 @@ test('formatEmberClock handles unscheduled, urgent, overdue, and filed states', 
     incorporationDate: '2026-11-25',
     election83bDue: '2026-12-25',
     election83bFiled: false,
-    daysLeft: 6,
-    emberStatus: 'urgent',
+    daysLeft: 15,
+    emberStatus: 'open',
     registeredAgent: 'Registered Agent Inc.',
     decidedBy: 'owner@example.test',
     decidedAt: '2026-12-01T00:00:00.000Z',
   };
-  assert.deepEqual(formatEmberClock(base).badgeText, '6d left');
-  assert.equal(formatEmberClock({ ...base, daysLeft: -2, emberStatus: 'overdue' }).badgeText, '2d overdue');
-  assert.equal(formatEmberClock({ ...base, election83bFiled: true, emberStatus: 'filed' }).status, 'filed');
+  const open = formatEmberClock(base);
+  assert.equal(open.status, 'open');
+  assert.equal(open.badgeText, '15d left');
+
+  const urgent = formatEmberClock({ ...base, daysLeft: 6, emberStatus: 'urgent' });
+  assert.equal(urgent.status, 'urgent');
+  assert.equal(urgent.badgeText, '6d left');
+
+  const overdue = formatEmberClock({ ...base, daysLeft: -2, emberStatus: 'overdue' });
+  assert.equal(overdue.status, 'overdue');
+  assert.equal(overdue.badgeText, '2d overdue');
+
+  const filed = formatEmberClock({ ...base, election83bFiled: true, emberStatus: 'filed' });
+  assert.equal(filed.status, 'filed');
+  assert.equal(filed.badgeText, 'Filed');
 });
