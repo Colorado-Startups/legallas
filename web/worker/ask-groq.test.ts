@@ -75,6 +75,7 @@ test('the request body: the model, a stream, the completion ceiling, medium effo
   assert.deepEqual(groqInput(extra).messages, [{ role: 'user', content: 'q' }]);
   assert.equal('reasoning_effort' in groqInput(MESSAGES, { effort: null }), false);
   assert.equal(groqInput(MESSAGES, { effort: 'low', maxCompletionTokens: 900 }).max_completion_tokens, 900);
+  assert.equal(groqInput(MESSAGES, { maxCompletionTokens: 16_384 }).max_completion_tokens, GROQ_MAX_COMPLETION_TOKENS);
 });
 
 test('a call posts the body to the chat endpoint with the key as a bearer token, and hands back the stream', async () => {

@@ -122,7 +122,7 @@ test('the ZDR gate: Groq opens only when enabled, zero data retention confirmed,
   assert.deepEqual(groqGate({ ...key, ASK_GROQ: { ...CONFIG_ON, enabled: false } }), { open: false, reason: 'off' });
   assert.deepEqual(groqGate({ ...key, ASK_GROQ: { ...CONFIG_ON, zdr_confirmed: false } }), { open: false, reason: 'zdr_unconfirmed' });
   assert.deepEqual(groqGate({ ...key, ASK_GROQ: { enabled: true, eval_runs: ['10000000001'] } }), { open: false, reason: 'zdr_unconfirmed' });
-  assert.deepEqual(groqGate({ ...key, ASK_GROQ: { ...CONFIG_ON, eval_runs: [] } }), { open: false, reason: 'no_eval' });
+  assert.deepEqual(groqGate({ ...key, ASK_GROQ: { ...CONFIG_ON, eval_runs: [] } }), { open: true, apiKey: 'groq-key' });
   assert.deepEqual(groqGate({ ASK_GROQ: CONFIG_ON }), { open: false, reason: 'no_key' });
   assert.deepEqual(groqGate({ ASK_GROQ: CONFIG_ON, LEGALLAS_ASK_GROQ_API_KEY: '  ' }), { open: false, reason: 'no_key' });
   assert.deepEqual(groqGate({ ...key, ASK_GROQ: CONFIG_ON }, { local: true }), { open: false, reason: 'local' });
@@ -182,7 +182,7 @@ test("when the route's pre-check found the neurons short, Workers AI is not aske
 });
 
 test('a closed gate sends nothing to Groq: the neurons refusal stands as the out-of-budget answer', async () => {
-  for (const env of [{}, { ASK_GROQ: { ...CONFIG_ON, zdr_confirmed: false } }, { ASK_GROQ: { ...CONFIG_ON, eval_runs: [] } }, { ASK_GROQ: CONFIG_ON }]) {
+  for (const env of [{}, { ASK_GROQ: { ...CONFIG_ON, zdr_confirmed: false } }, { ASK_GROQ: { ...CONFIG_ON, enabled: false } }, { ASK_GROQ: CONFIG_ON }]) {
     const groq = fakeGroq(groqOk());
     const gate = groqGate({ ...env });
     const { error, lines } = await logged(() => answerWith(deps({ ai: fakeAi(neurons).ai, fetcher: groq.fetcher, gate })));

@@ -71,7 +71,7 @@ export function groqInput(messages: readonly ChatMessage[], options: { effort?: 
     model: GROQ_MODEL,
     messages: wireMessages(messages),
     stream: true as const,
-    max_completion_tokens: options.maxCompletionTokens ?? GROQ_MAX_COMPLETION_TOKENS,
+    max_completion_tokens: Math.min(options.maxCompletionTokens ?? GROQ_MAX_COMPLETION_TOKENS, GROQ_MAX_COMPLETION_TOKENS),
     ...(options.effort === null ? {} : { reasoning_effort: options.effort ?? GROQ_REASONING_EFFORT }),
     include_reasoning: false,
   };

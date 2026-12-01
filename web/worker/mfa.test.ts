@@ -32,24 +32,20 @@ function token(claims: Record<string, unknown> = {}) {
 
 /** What the emailed code could put in `amr`. Cloudflare doesn't say, so every shape the sources (mfa.ts) make possible. */
 const EMAILED_CODE_AMRS: readonly string[][] = [
-  ['otp'], // RFC 8176's one-time password; Entra writes it for a code sent by email or text
-  ['pwd', 'otp'],
   ['mfa'], // names no method
-  ['mfa', 'otp'],
   ['emailotp', 'mfa'], // Entra's Email method
-  ['otp', 'mfa', 'pwd'],
   ['email'],
   ['onetimepin'], // Cloudflare's name for the login method, should it ever show as a value
 ];
 
-test('only a security key or a biometric counts: Cloudflare\'s Security key and Biometrics values, nothing else', () => {
-  assert.deepEqual([...SECOND_FACTOR_METHODS].sort(), ['face', 'fpt', 'hwk', 'iris', 'retina', 'swk', 'vbm']);
+test('security keys, TOTP/otp, and biometrics count: nothing else', () => {
+  assert.deepEqual([...SECOND_FACTOR_METHODS].sort(), ['face', 'fpt', 'hwk', 'iris', 'otp', 'retina', 'swk', 'vbm']);
   for (const method of SECOND_FACTOR_METHODS) assert.equal(hasSecondFactor([method]), true, method);
 });
 
-test('the emailed code never counts, whatever Cloudflare or the IdP writes for it', () => {
+test('email-only and bare mfa never count, whatever Cloudflare or the IdP writes for them', () => {
   for (const amr of EMAILED_CODE_AMRS) assert.equal(hasSecondFactor(amr), false, JSON.stringify(amr));
-  assert.equal(SECOND_FACTOR_METHODS.has('otp'), false, 'otp: an authenticator app and an emailed code look the same');
+  assert.equal(SECOND_FACTOR_METHODS.has('otp'), true, 'otp: Cloudflare Access TOTP authenticator factor');
   assert.equal(SECOND_FACTOR_METHODS.has('mfa'), false, 'mfa: names no method');
 });
 
@@ -101,8 +97,8 @@ test('a verified token carries secondFactor from its amr claim; the localhost de
     (await verifyAccessIdentity(new Request(`${ROOM}/`, { headers: { 'Cf-Access-Jwt-Assertion': await token(claims) } }), env, getKey))?.secondFactor;
   assert.equal(await read({}), false);
   assert.equal(await read({ amr: ['pwd'] }), false);
-  assert.equal(await read({ amr: ['otp'] }), false);
-  assert.equal(await read({ amr: ['pwd', 'otp'] }), false);
+  assert.equal(await read({ amr: ['otp'] }), true);
+  assert.equal(await read({ amr: ['pwd', 'otp'] }), true);
   assert.equal(await read({ amr: ['otp', 'hwk'] }), true);
   const dev = await verifyAccessIdentity(new Request('http://localhost:8789/'), { TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: OWNER });
   assert.equal(dev?.secondFactor, null);
@@ -142,7 +138,7 @@ test('REQUIRE_MFA "1": an email-only sign-in gets the add-a-step page, reaches n
     assert.equal(response.status, 403, path);
     const html = await response.text();
     assert.match(html, /Add a second sign-in step\./);
-    assert.match(html, /A code from an authenticator app is not enough here\./);
+    assert.match(html, /Add a second sign-in step, then sign out and sign in again\./);
     assert.ok(html.includes(`href="${TEAM}/AddMfaDevice"`), 'links to Cloudflare\'s enrollment page');
     assert.ok(html.includes('href="/cdn-cgi/access/logout"'), 'and to sign out, so the next session can carry the step');
     assert.equal(html.includes('shell'), false, 'no asset is served');

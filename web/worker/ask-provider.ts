@@ -20,7 +20,7 @@
 import { runModel, ModelUnavailable } from './ask-model.ts';
 import { fitTurn, type Dropped } from './ask-fit.ts';
 import { askTurn, type Turn, type TurnInput } from './ask-turn.ts';
-import { groqChat, groqInput, GroqRefused, GroqUnavailable, GROQ_PROMPT_CHARS, type Fetcher } from './ask-groq.ts';
+import { groqChat, groqInput, GroqRefused, GroqUnavailable, GROQ_MAX_COMPLETION_TOKENS, GROQ_PROMPT_CHARS, type Fetcher } from './ask-groq.ts';
 import { hostChat, hostInput, type HostGate } from './ask-host.ts';
 import { ChatRefused, ChatUnavailable } from './ask-chat.ts';
 import { backendConfig, backendGate, type BackendConfig, type Gate } from './ask-gate.ts';
@@ -80,6 +80,10 @@ export interface AnswerDeps {
   turnOptions?: Parameters<typeof askTurn>[1];
   /** runModel's pause before its retry (tests pass one that does not wait). */
   wait?: Parameters<typeof runModel>[3];
+  /** Abort signal forwarded to external chat completions requests. */
+  signal?: AbortSignal;
+  /** Completion token cap forwarded to external chat completions requests. */
+  maxTokens?: number;
 }
 
 const isNeuronRefusal = (error: unknown): boolean => error instanceof BudgetExhausted && error.meter === 'neurons';
@@ -126,7 +130,8 @@ async function groqAnswer(deps: AnswerDeps, apiKey: string): Promise<ProviderAns
     throw new ModelUnavailable('groq_prompt_too_long');
   }
   const turn = askTurn(fit.input, deps.turnOptions);
-  const call = () => groqChat(deps.fetcher, apiKey, groqInput(turn.messages));
+  const maxCompletionTokens = deps.maxTokens === undefined ? undefined : Math.min(deps.maxTokens, GROQ_MAX_COMPLETION_TOKENS);
+  const call = () => groqChat(deps.fetcher, apiKey, groqInput(turn.messages, { maxCompletionTokens }), { signal: deps.signal });
   // Counts only: how much of the turn Groq's minute left out.
   const { law, passages, briefLines, brief, pages } = fit.dropped;
   console.error('ask_groq_answer', law, passages, briefLines, brief ? 1 : 0, pages);
@@ -151,7 +156,7 @@ async function groqAnswer(deps: AnswerDeps, apiKey: string): Promise<ProviderAns
  */
 async function hostAnswer(deps: AnswerDeps, host: Extract<HostGate, { open: true }>): Promise<ProviderAnswer> {
   const turn = askTurn(deps.input, deps.turnOptions);
-  const call = () => hostChat(deps.fetcher, host, hostInput(host, turn.messages));
+  const call = () => hostChat(deps.fetcher, host, hostInput(host, turn.messages, { maxTokens: deps.maxTokens }), { signal: deps.signal });
   let first: ReadableStream<Uint8Array>;
   try {
     first = await call();
