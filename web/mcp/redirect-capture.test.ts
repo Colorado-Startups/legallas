@@ -122,7 +122,8 @@ test("an unsupported AI's callback is never kept for the owner or emailed", asyn
   t.mock.method(console, 'warn', () => {});
   const { env: e, kv: k, sent } = env();
   await recordRefusedRedirect(e, 'https://chatgpt.com/connector_platform_oauth_redirect', NOW);
-  await recordRefusedRedirect(e, 'https://vertexaisearch.cloud.google.com/oauth-redirect', NOW);
+  await recordRefusedRedirect(e, 'https://meta.ai/oauth/callback', NOW);
+  await recordRefusedRedirect(e, 'https://cursor.sh/oauth/callback', NOW);
   assert.deepEqual(k.puts, []);
   assert.equal(sent.length, 0);
 });
