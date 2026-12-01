@@ -14,6 +14,10 @@ function setup(objects: Record<string, { bytes: Uint8Array; etag: string }> = {}
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'owner', 'Founder')").run(OWNER);
   const files = {
+    head: async (key: string) => {
+      const hit = objects[key];
+      return hit ? { httpEtag: hit.etag } : null;
+    },
     get: async (key: string) => {
       const hit = objects[key];
       if (!hit) return null;
@@ -33,9 +37,14 @@ function setup(objects: Record<string, { bytes: Uint8Array; etag: string }> = {}
 
 test('strangers are refused and unknown or missing R2 slots return 404', async () => {
   const { call } = setup();
+  assert.equal((await call(STRANGER, '/api/adventure/assets')).status, 403);
   assert.equal((await call(STRANGER, '/api/adventure/assets/avatar')).status, 403);
   assert.equal((await call(OWNER, '/api/adventure/assets/unknown')).status, 404);
   assert.equal((await call(OWNER, '/api/adventure/assets/avatar')).status, 404);
+
+  const empty = await call(OWNER, '/api/adventure/assets');
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), { slots: { avatar: false, table: false } });
 });
 
 test('populated avatar and table slots stream GLB bytes with ETag and 304 support', async () => {
@@ -44,6 +53,10 @@ test('populated avatar and table slots stream GLB bytes with ETag and 304 suppor
     'assets/3d/avatar.glb': { bytes: glbMagic, etag: '"avatar-v1"' },
     'assets/3d/table.glb': { bytes: glbMagic, etag: '"table-v1"' },
   });
+
+  const manifest = await call(OWNER, '/api/adventure/assets');
+  assert.equal(manifest.status, 200);
+  assert.deepEqual(await manifest.json(), { slots: { avatar: true, table: true } });
 
   const ok = await call(OWNER, '/api/adventure/assets/avatar');
   assert.equal(ok.status, 200);
