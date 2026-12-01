@@ -8,11 +8,15 @@ declare const ROOM_STORED_NAME: string | undefined;
 export const THEME_KEY = `${typeof ROOM_STORED_NAME === 'string' ? ROOM_STORED_NAME : 'legallas'}-adventure-theme`;
 export const NIGHT_CITADEL_THEME = 'night-citadel';
 
+export type TrackVisualState = 'idle' | 'active' | 'complete';
+
 export interface StageController {
   setPaused(paused: boolean): void;
   setTheme(nightCitadel: boolean): void;
   resetView(): void;
   focusRegion?(regionId: string): void;
+  setTrackStates?(states: Readonly<Record<string, TrackVisualState>>): void;
+  celebrate?(trackId?: string): void;
   dispose(): void;
 }
 
@@ -66,8 +70,12 @@ export function supportsWebGL(doc: Pick<Document, 'createElement'>): boolean {
 
 export async function startAdventure(
   doc: Document = document,
-  loadStage: () => Promise<{ mountStage: (mount: HTMLElement, options: { paused: boolean; nightCitadel: boolean; onStatus: (text: string) => void }) => Promise<StageController> }> = () =>
-    import('./stage-3d.ts'),
+  loadStage: () => Promise<{
+    mountStage: (
+      mount: HTMLElement,
+      options: { paused: boolean; nightCitadel: boolean; onStatus: (text: string) => void; onSelectTrack?: (trackId: string) => void },
+    ) => Promise<StageController>;
+  }> = () => import('./stage-3d.ts'),
 ): Promise<StageController | null> {
   const mount = doc.querySelector<HTMLElement>('[data-adventure-stage]');
   if (!mount) return null;
@@ -127,11 +135,14 @@ export async function startAdventure(
 
   try {
     setStatus('Loading 3D stage.');
+    let hudApi: Awaited<typeof import('./quests.ts')> | null = null;
     const [mod, hud] = await Promise.all([loadStage(), import('./quests.ts')]);
+    hudApi = hud;
     controller = await mod.mountStage(mount, {
       paused,
       nightCitadel,
       onStatus: setStatus,
+      onSelectTrack: (trackId) => hudApi?.selectTrackFromStage(doc, controller, trackId),
     });
     if (fallback) fallback.hidden = true;
     controller.setTheme(nightCitadel);

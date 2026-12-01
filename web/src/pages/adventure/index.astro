@@ -1,9 +1,10 @@
 ---
 // Adventure mode stage (/adventure/): lazy-loaded Three.js WebGL stage backed by authenticated R2 GLB assets
-// (/api/adventure/assets/avatar and table), procedural 3D fallback, static SVG fallback, Night Citadel toggle, and
-// Pause motion control.
+// (/api/adventure/assets/avatar and table), 6 clickable Startup Process beacons, procedural 3D fallback,
+// Night Citadel toggle, and Pause motion control.
 import Room from '../../layouts/Room.astro';
 import FormationHud from '../../components/adventure/FormationHud.astro';
+import { names } from '../../scripts/room-config.ts';
 import '../../styles/adventure.css';
 ---
 
@@ -13,7 +14,7 @@ import '../../styles/adventure.css';
       <div class="adv-head__copy">
         <h1 id="adv-title" class="t-h1">Adventure</h1>
         <p class="t-small adv-head__lead">
-          Interactive formation workspace with a 3D stage, entity planning tools, and checklist tracking.
+          Interactive founder workspace with {names.assistantName} as your guide across six company, fundraising, and conflict processes.
         </p>
       </div>
       <div class="adv-toolbar">
