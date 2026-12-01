@@ -68,7 +68,16 @@
   height: 100%;
   min-height: 33rem;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 35%, var(--forest-tint), var(--panel));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--brass-rule) 18%, var(--canvas)) 0%,
+    var(--panel) 52%,
+    color-mix(in srgb, var(--forest) 16%, var(--surface)) 100%
+  );
+}
+
+:root[data-theme='night-citadel'] .adv-stage__viewport {
+  background: radial-gradient(circle at 50% 36%, var(--forest-tint), var(--canvas));
 }
 
 .adv-stage__canvas-host {
@@ -248,17 +257,25 @@
 
 .hud-regions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
 .hud-region-btn {
   justify-content: space-between;
+  gap: var(--space-1);
   width: 100%;
+  min-width: 0;
   height: auto;
   min-height: 2.25rem;
   padding-inline: var(--space-2);
   padding-block: var(--space-1);
+  overflow: hidden;
+  font-size: var(--text-12);
+}
+
+.hud-region-count {
+  flex-shrink: 0;
 }
 
 .hud-col {
