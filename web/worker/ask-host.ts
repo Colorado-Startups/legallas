@@ -166,8 +166,8 @@ export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: 
       const { model: _ignored, stream: _stream, ...rest } = input;
       const body = {
         ...host.body,
-        ...(isOpenRouter(host.url) ? { provider: openrouterZdr(host.body.provider) } : {}),
         ...rest,
+        ...(isOpenRouter(host.url) ? { provider: openrouterZdr(host.body.provider) } : {}),
         model: host.model,
         stream: false,
       };
@@ -179,13 +179,21 @@ export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: 
           method: 'POST',
           headers: { authorization: `Bearer ${host.apiKey}`, 'content-type': 'application/json' },
           body: JSON.stringify(body),
+          // Never follow a redirect: the ZDR gate and the key are bound to this URL only.
+          redirect: 'manual',
           signal,
         });
       } catch {
         throw new ChatUnavailable(`${HOST_LABEL}_fetch_failed`);
       }
-      if (response.status === 429) throw new ChatRefused(HOST_LABEL, retryAfterSeconds(response.headers.get('retry-after')));
-      if (!response.ok) throw new ChatUnavailable(`${HOST_LABEL}_http_${response.status}`);
+      if (response.status === 429) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ChatRefused(HOST_LABEL, retryAfterSeconds(response.headers.get('retry-after')));
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ChatUnavailable(`${HOST_LABEL}_http_${response.status}`);
+      }
       return await response.json();
     },
   };
