@@ -40,6 +40,7 @@ test('the page CSP is pinned: wasm may compile, nothing may eval, the network st
       "script-src 'self' 'wasm-unsafe-eval'",
       "style-src 'self'",
       "img-src 'self' data: blob:",
+      "media-src 'self'",
       "font-src 'self'",
       "connect-src 'self'",
       "worker-src 'self' blob:",
