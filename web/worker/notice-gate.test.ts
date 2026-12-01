@@ -76,6 +76,7 @@ test('the notice page shows A3 in full, the privilege block, a required tick and
   const { as } = room();
   const res = await as(COUNSEL, '/notice/?next=/ask/');
   assert.equal(res.status, 200);
+  assert.equal(res.headers.get('Referrer-Policy'), 'same-origin');
   assert.match(res.headers.get('Content-Security-Policy') ?? '', /form-action 'self'/);
   const html = await res.text();
   assert.match(html, /<h1[^>]*>Before you use Legallas<\/h1>/);
@@ -92,12 +93,16 @@ test('the tick is required on the server, and only for the version on screen', a
   const { tick, rows } = room();
   const unticked = await tick(OWNER, { version: NOTICE_VERSION, next: '/ask/' });
   assert.equal(unticked.status, 400);
+  assert.equal(unticked.headers.get('Referrer-Policy'), 'same-origin');
   assert.match(await unticked.text(), /Tick the box to continue\./);
   const stale = await tick(OWNER, { version: 'A3-00000000', tick: '1', next: '/ask/' });
   assert.equal(stale.status, 409);
+  assert.equal(stale.headers.get('Referrer-Policy'), 'same-origin');
   assert.match(await stale.text(), /This notice changed while you read it\./);
   const crossSite = await tick(OWNER, { version: NOTICE_VERSION, tick: '1' }, { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' });
   assert.equal(crossSite.status, 403);
+  const nullOrigin = await tick(OWNER, { version: NOTICE_VERSION, tick: '1' }, { Origin: 'null', 'Sec-Fetch-Site': 'same-origin' });
+  assert.equal(nullOrigin.status, 403);
   assert.deepEqual(rows(), [], 'nothing recorded');
 });
 
