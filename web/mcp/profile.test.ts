@@ -83,7 +83,7 @@ test('resolveClientKind treats personal bearer tokens (token:*) as desktop witho
     ['client-g2', 'gemini', 'https://gemini.google.com/cb'],
   ] as const) {
     const calls: string[] = [];
-    let uris = [initial];
+    let uris: string[] = [initial];
     const env = { OAUTH_PROVIDER: { lookupClient: async (cid: string) => (calls.push(cid), { clientId: cid, redirectUris: uris }) } } as unknown as Pick<McpEnv, 'OAUTH_PROVIDER'>;
     assert.equal(await resolveClientKind(env, id), expected);
     // The owner adds a foreign redirect on /admin/clients: the very next call stops treating the client as image-capable.
