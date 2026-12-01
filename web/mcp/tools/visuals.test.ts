@@ -146,7 +146,12 @@ test('a visual by slug or id returns its text as case data, its tab and room lin
   assert.equal(value.text, '<case-record>\n# Doe route map\nCopperline delivers 212 meals to the Roe Commissary.\n</case-record>');
   const image = out.content.find((item) => item.type === 'image') as { data: string; mimeType: string };
   assert.deepEqual([image.mimeType, new Uint8Array(Buffer.from(image.data, 'base64'))], ['image/png', PNG]);
-  assert.deepEqual(claude.audits, [{ action: 'ai_read', documentId: 'vis-route-map' }, { action: 'download', documentId: 'vis-route-map' }], 'the PNG is a byte pull');
+  assert.deepEqual(claude.audits, [{ action: 'ai_read', documentId: 'vis-route-map' }]);
+  assert.deepEqual(
+    claude.sqlite.prepare("SELECT action, document_id FROM audit_log WHERE action = 'download'").all(),
+    [{ action: 'download', document_id: 'vis-route-map' }],
+    'the PNG is a byte pull',
+  );
 
   for (const clientKind of ['microsoft', 'harvey', 'unknown']) {
     const other = await call(context(DOE, { clientKind }).ctx, { id: 'vis-route-map' });
