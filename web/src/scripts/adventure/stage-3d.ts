@@ -18,8 +18,8 @@ export interface StageOptions {
   onSelectTrack?: (trackId: string) => void;
 }
 
-const DEFAULT_CAMERA = new THREE.Vector3(0.35, 2.55, 4.75);
-const DEFAULT_TARGET = new THREE.Vector3(0, 0.72, 0);
+const DEFAULT_CAMERA = new THREE.Vector3(0.3, 2.74, 4.16);
+const DEFAULT_TARGET = new THREE.Vector3(0, 0.56, 0);
 
 interface StationSpec {
   id: string;
@@ -174,11 +174,14 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
 
   const floorY = 0.14;
   const plinthMat = new THREE.MeshStandardMaterial({ color: 0x20352c, roughness: 0.78, metalness: 0.14 });
+  const terraceMat = new THREE.MeshStandardMaterial({ color: 0xd9d1bf, roughness: 0.9, metalness: 0.04 });
   const compassMat = new THREE.MeshStandardMaterial({ color: 0xc29f57, roughness: 0.36, metalness: 0.72 });
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0x35444e, roughness: 0.75, metalness: 0.18 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x4b3626, roughness: 0.72, metalness: 0.08 });
   const forestMat = new THREE.MeshStandardMaterial({ color: 0x26543f, roughness: 0.62, metalness: 0.12 });
 
+  const terrace = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.6, 0.06, 48), terraceMat);
+  terrace.position.y = -0.025;
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.38, 2.55, floorY, 48), plinthMat);
   plinth.position.y = floorY / 2;
   const outerRim = new THREE.Mesh(new THREE.TorusGeometry(2.38, 0.026, 8, 64), compassMat);
@@ -187,7 +190,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   const innerCircle = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.014, 6, 64), compassMat);
   innerCircle.rotation.x = Math.PI / 2;
   innerCircle.position.y = floorY + 0.008;
-  scene.add(plinth, outerRim, innerCircle);
+  scene.add(terrace, plinth, outerRim, innerCircle);
 
   // Subtle brass ambient motes
   const moteCount = 64;
@@ -223,6 +226,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   let walkAction: THREE.AnimationAction | null = null;
   let idleAction: THREE.AnimationAction | null = null;
   let avatarRoot: THREE.Object3D;
+  let idleBlend = 1;
 
   if (avatarGltf) {
     avatarRoot = avatarGltf.scene;
@@ -230,14 +234,16 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     if (avatarGltf.animations.length > 0) {
       mixer = new THREE.AnimationMixer(avatarRoot);
       const walkClip = avatarGltf.animations.find((clip) => /walk/i.test(clip.name));
-      const baseClip = avatarGltf.animations.find((clip) => clip !== walkClip);
+      // Ignore static 1-frame A-pose export clips (< 0.25s) so standing arms relax naturally
+      const realIdleClip = avatarGltf.animations.find((clip) => clip !== walkClip && clip.duration > 0.25);
       if (walkClip) {
         walkAction = mixer.clipAction(walkClip);
         walkAction.play();
         walkAction.paused = true;
+        walkAction.setEffectiveWeight(0);
       }
-      if (baseClip) {
-        idleAction = mixer.clipAction(baseClip);
+      if (realIdleClip) {
+        idleAction = mixer.clipAction(realIdleClip);
         idleAction.timeScale = 0.45;
         idleAction.play();
       }
@@ -247,12 +253,57 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     avatarRoot.position.y = floorY;
   }
 
+  const leftArmBone = avatarRoot.getObjectByName('LeftArm');
+  const rightArmBone = avatarRoot.getObjectByName('RightArm');
+  const leftForeArmBone = avatarRoot.getObjectByName('LeftForeArm');
+  const rightForeArmBone = avatarRoot.getObjectByName('RightForeArm');
+  const leftUpLegBone = avatarRoot.getObjectByName('LeftUpLeg');
+  const rightUpLegBone = avatarRoot.getObjectByName('RightUpLeg');
+  const spine02Bone = avatarRoot.getObjectByName('Spine02');
+  const headBone = avatarRoot.getObjectByName('Head');
+
+  const restLeftUpLeg = leftUpLegBone?.quaternion.clone() ?? null;
+  const restRightUpLeg = rightUpLegBone?.quaternion.clone() ?? null;
+  const restSpine = spine02Bone?.quaternion.clone() ?? null;
+  const restHead = headBone?.quaternion.clone() ?? null;
+
+  const idleLeftArm = new THREE.Quaternion(-0.3362, 0.6098, -0.5572, 0.4525).normalize();
+  const idleRightArm = new THREE.Quaternion(-0.3334, -0.6112, 0.5593, 0.45).normalize();
+  const idleLeftForeArm = new THREE.Quaternion(0.08, 0.21, 0.05, 0.97).normalize();
+  const idleRightForeArm = new THREE.Quaternion(0.18, -0.2, -0.1, 0.96).normalize();
+  const xAxis = new THREE.Vector3(1, 0, 0);
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const breathQuat = new THREE.Quaternion();
+  const lookQuat = new THREE.Quaternion();
+  const poseTmpQuat = new THREE.Quaternion();
+
+  const applyIdlePosture = (blend: number, tSec: number) => {
+    if (blend <= 0.001 || idleAction || !avatarGltf) return;
+    leftArmBone?.quaternion.slerp(idleLeftArm, blend);
+    rightArmBone?.quaternion.slerp(idleRightArm, blend);
+    leftForeArmBone?.quaternion.slerp(idleLeftForeArm, blend);
+    rightForeArmBone?.quaternion.slerp(idleRightForeArm, blend);
+    if (leftUpLegBone && restLeftUpLeg) leftUpLegBone.quaternion.slerp(restLeftUpLeg, blend);
+    if (rightUpLegBone && restRightUpLeg) rightUpLegBone.quaternion.slerp(restRightUpLeg, blend);
+    if (spine02Bone && restSpine) {
+      breathQuat.setFromAxisAngle(xAxis, Math.sin(tSec * 1.8) * 0.024);
+      poseTmpQuat.copy(restSpine).multiply(breathQuat);
+      spine02Bone.quaternion.slerp(poseTmpQuat, blend);
+    }
+    if (headBone && restHead) {
+      lookQuat.setFromAxisAngle(yAxis, Math.sin(tSec * 0.75) * 0.065);
+      poseTmpQuat.copy(restHead).multiply(lookQuat);
+      headBone.quaternion.slerp(poseTmpQuat, blend);
+    }
+  };
+
   let currentAvatarAngle = STATIONS[0]!.angle - 0.34;
   let targetAvatarAngle = currentAvatarAngle;
   const avatarOrbitRadius = 1.06;
   avatarRoot.position.x = Math.cos(currentAvatarAngle) * avatarOrbitRadius;
   avatarRoot.position.z = Math.sin(currentAvatarAngle) * avatarOrbitRadius;
   avatarRoot.lookAt(new THREE.Vector3(Math.cos(STATIONS[0]!.angle) * 1.66, avatarRoot.position.y, Math.sin(STATIONS[0]!.angle) * 1.66));
+  applyIdlePosture(1, 0);
   scene.add(avatarRoot);
 
   // Build 6 distinct architectural monuments + projected 3D waypoint pins
@@ -553,8 +604,12 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
         continue;
       }
       rig.pinBtn.hidden = false;
-      const sx = Math.round((projVec.x * 0.5 + 0.5) * viewW);
-      const sy = Math.round((-projVec.y * 0.5 + 0.5) * viewH);
+      const halfW = Math.max((rig.pinBtn.offsetWidth || 126) / 2, 56);
+      const pinH = Math.max(rig.pinBtn.offsetHeight || 26, 26);
+      const rawX = (projVec.x * 0.5 + 0.5) * viewW;
+      const rawY = (-projVec.y * 0.5 + 0.5) * viewH;
+      const sx = Math.round(Math.max(halfW + 10, Math.min(viewW - halfW - 10, rawX)));
+      const sy = Math.round(Math.max(pinH + 10, Math.min(viewH - 124, rawY)));
       rig.pinBtn.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
     }
   };
@@ -601,7 +656,17 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       lookTarget.set(Math.cos(st.angle) * st.radius, avatarRoot.position.y, Math.sin(st.angle) * st.radius);
       avatarRoot.lookAt(lookTarget);
     }
-    if (walkAction) walkAction.paused = true;
+    idleBlend = 1;
+    if (walkAction) {
+      walkAction.paused = true;
+      walkAction.setEffectiveWeight(0);
+    }
+    if (idleAction) {
+      idleAction.paused = false;
+      idleAction.setEffectiveWeight(1);
+    }
+    mixer?.update(0);
+    applyIdlePosture(1, elapsed);
   };
 
   const renderOnce = () => {
@@ -614,11 +679,15 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   const setTheme = (nightCitadel: boolean) => {
     if (nightCitadel) {
       plinthMat.color.setHex(0x16222c);
+      terraceMat.color.setHex(0x1e2c36);
+      scene.fog = new THREE.FogExp2(0x14222b, 0.055);
       ambient.intensity = 1.0;
       tableLantern.intensity = 2.6;
       rimLight.intensity = 1.1;
     } else {
       plinthMat.color.setHex(0x233b30);
+      terraceMat.color.setHex(0xd8cfbc);
+      scene.fog = new THREE.FogExp2(0xebe3d0, 0.045);
       ambient.intensity = 1.18;
       tableLantern.intensity = 1.9;
       rimLight.intensity = 0.78;
@@ -660,14 +729,26 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       avatarRoot.position.x = nextX;
       avatarRoot.position.z = nextZ;
       currentAvatarAngle = nextAngle;
+      idleBlend = Math.max(0, idleBlend - dt * 6);
       if (walkAction) {
         walkAction.paused = false;
         walkAction.timeScale = 1.05;
+        walkAction.setEffectiveWeight(1 - idleBlend);
       }
-      if (idleAction) idleAction.paused = true;
+      if (idleAction) {
+        idleAction.paused = true;
+        idleAction.setEffectiveWeight(idleBlend);
+      }
     } else {
-      if (walkAction) walkAction.paused = true;
-      if (idleAction) idleAction.paused = false;
+      idleBlend = Math.min(1, idleBlend + dt * 6);
+      if (walkAction) {
+        walkAction.setEffectiveWeight(1 - idleBlend);
+        if (idleBlend >= 0.99) walkAction.paused = true;
+      }
+      if (idleAction) {
+        idleAction.paused = false;
+        idleAction.setEffectiveWeight(idleBlend);
+      }
       const activeSt = STATIONS.find((s) => s.id === worldState.activeTrackId);
       if (activeSt) {
         lookTarget.set(Math.cos(activeSt.angle) * activeSt.radius, avatarRoot.position.y, Math.sin(activeSt.angle) * activeSt.radius);
@@ -676,6 +757,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     }
 
     if (mixer) mixer.update(dt);
+    applyIdlePosture(idleBlend, elapsed);
     motes.rotation.y += dt * 0.06;
 
     for (const rig of monuments.values()) {
@@ -844,6 +926,23 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       controls.removeEventListener('change', onControlChange);
       for (const el of pinElements) el.remove();
       clearSpark();
+      mixer?.stopAllAction();
+      scene.traverse((obj) => {
+        if ('geometry' in obj && obj.geometry instanceof THREE.BufferGeometry) obj.geometry.dispose();
+        if ('material' in obj && obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            for (const val of Object.values(mat as unknown as Record<string, unknown>)) {
+              if (val && typeof val === 'object' && 'isTexture' in val && typeof (val as THREE.Texture).dispose === 'function') {
+                (val as THREE.Texture).dispose();
+              }
+            }
+            (mat as THREE.Material).dispose();
+          }
+        }
+      });
+      scene.fog = null;
+      scene.clear();
       controls.dispose();
       renderer.dispose();
     },
