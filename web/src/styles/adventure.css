@@ -545,6 +545,146 @@
   font-size: var(--text-12);
 }
 
+.hud-vitals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hud-vitals__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.hud-chest-panel {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--panel);
+  border: var(--hairline) solid var(--brass-rule);
+  border-radius: var(--radius);
+}
+
+.hud-chest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.hud-chest-meter {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.hud-chest-meter__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.hud-relic-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-relic-pill {
+  padding: 2px var(--space-2);
+  font-size: var(--text-12);
+  background: var(--surface);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius-chip);
+  color: var(--ink-2);
+}
+
+.hud-relic-pill[data-unlocked='true'] {
+  color: var(--forest);
+  background: var(--forest-tint);
+  border-color: var(--forest);
+}
+
+.hud-boss-card {
+  border-color: var(--brass-rule);
+}
+
+.hud-boss-card[data-defeated='true'] {
+  border-color: var(--forest);
+}
+
+.hud-boss-hp::-webkit-progress-value {
+  background: var(--oxblood);
+}
+
+.hud-boss-hp::-moz-progress-bar {
+  background: var(--oxblood);
+}
+
+.hud-boss-card[data-defeated='true'] .hud-boss-hp::-webkit-progress-value {
+  background: var(--forest);
+}
+
+.hud-boss-card[data-defeated='true'] .hud-boss-hp::-moz-progress-bar {
+  background: var(--forest);
+}
+
+.hud-boss-moves {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.hud-boss-btn {
+  justify-content: flex-start;
+  text-align: left;
+  height: auto;
+  min-height: 2rem;
+  padding-block: var(--space-1);
+}
+
+.hud-boss-btn--trap {
+  border-color: var(--oxblood);
+  color: var(--oxblood);
+  background: var(--oxblood-tint);
+}
+
+.hud-horn-details {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.hud-horn-details summary {
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hud-horn-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.hud-horn-chords {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.hud-horn-chords .c-button {
+  min-height: 1.85rem;
+  font-size: var(--text-12);
+}
+
 @media (max-width: 68rem) {
   .adv-deck {
     grid-template-columns: minmax(0, 1fr);
@@ -563,7 +703,9 @@
   .hud-missions,
   .hud-dropzone__row,
   .hud-regions,
-  .hud-two-col {
+  .hud-two-col,
+  .hud-chest-grid,
+  .hud-horn-chords {
     grid-template-columns: minmax(0, 1fr);
   }
 }

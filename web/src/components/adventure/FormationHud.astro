@@ -63,6 +63,47 @@ const FOLDER_OPTIONS = [
       }
     </nav>
     <p class="t-caption hud-status" data-hud-status role="status">Connecting to room data.</p>
+
+    <div class="hud-vitals" aria-label="Founder Vitals">
+      <div class="hud-vitals__pills">
+        <span class="c-chip" data-rpg-hearts>Shield 5/5</span>
+        <span class="c-chip" data-rpg-elixir>Elixir: Set 83(b) Date</span>
+        <span class="c-chip u-mono" data-rpg-xp>0 XP</span>
+        <span class="c-chip u-mono" data-rpg-relics>Relics 0/6</span>
+      </div>
+      <button type="button" class="c-button c-button--quiet" data-chest-toggle aria-expanded="false">Open Diligence Chest</button>
+    </div>
+
+    <div class="hud-chest-panel" data-chest-panel hidden>
+      <div class="hud-card__head">
+        <strong class="t-small">Diligence Chest Audit</strong>
+        <span class="c-chip" data-chest-verdict>Danger (0%)</span>
+      </div>
+      <p class="t-caption hud-muted" data-chest-headline>Checking live room readiness across all 4 diligence pillars.</p>
+      <div class="hud-chest-grid" data-chest-meters></div>
+      <ul class="hud-relic-list" data-chest-relics></ul>
+      <div class="hud-forge-actions">
+        <button type="button" class="c-button c-button--primary" data-chest-fix>Jump to weakest gap</button>
+      </div>
+    </div>
+
+    <details class="hud-horn-details" data-horn-bar>
+      <summary class="t-small">War-Horn Chords &amp; WASD Controls</summary>
+      <div class="hud-horn-notes">
+        <button type="button" class="c-button c-button--quiet u-mono" data-horn-note="C4">C Up</button>
+        <button type="button" class="c-button c-button--quiet u-mono" data-horn-note="D4">D Right</button>
+        <button type="button" class="c-button c-button--quiet u-mono" data-horn-note="E4">E Left</button>
+        <button type="button" class="c-button c-button--quiet u-mono" data-horn-note="G4">G Down</button>
+        <button type="button" class="c-button c-button--quiet u-mono" data-horn-note="A4">A Crown</button>
+        <span class="c-chip u-mono" data-horn-seq>_ - _ - _</span>
+      </div>
+      <div class="hud-horn-chords">
+        <button type="button" class="c-button" data-horn-chord="C4,E4,G4">C-E-G Founding</button>
+        <button type="button" class="c-button" data-horn-chord="D4,G4,A4">D-G-A Vaults</button>
+        <button type="button" class="c-button" data-horn-chord="E4,G4,A4">E-G-A Shield</button>
+      </div>
+      <p class="t-caption hud-muted" data-horn-status>Move: WASD or Arrow keys. Lock target: Z or click any monument.</p>
+    </details>
   </div>
 
   <!-- Drag-and-Drop Station File Intake & Inline Checklist Match -->
@@ -104,6 +145,21 @@ const FOLDER_OPTIONS = [
       </label>
       <button type="button" class="c-button c-button--primary" data-upload-match-btn>Match as signed</button>
     </div>
+  </article>
+
+  <!-- Active Station Shadow Threat Boss Encounter -->
+  <article class="hud-card hud-boss-card" data-boss-card data-defeated="false" aria-labelledby="boss-title">
+    <div class="hud-card__head">
+      <div>
+        <span class="t-label">Shadow Threat Encounter</span>
+        <h3 id="boss-title" class="t-h3" data-boss-name>Uncorporated Chaos</h3>
+      </div>
+      <span class="c-chip u-mono" data-boss-status>HP 100/100</span>
+    </div>
+    <progress class="hud-progress hud-boss-hp" data-boss-hp-bar max="100" value="100"></progress>
+    <p class="t-caption hud-muted" data-boss-summary>Personal liability and missed Section 83(b) deadlines linger until entity choices and charter dates lock.</p>
+    <div class="hud-boss-moves" data-boss-moves></div>
+    <p class="t-caption hud-status" data-boss-feedback role="status">Strike the weak point below to advance real startup records.</p>
   </article>
 
   <!-- Station 1: Entity Forge + 30-Day 83(b) Ember Clock -->
