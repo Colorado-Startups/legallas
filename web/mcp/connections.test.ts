@@ -53,7 +53,7 @@ function setup() {
   const env = { DB: db, OAUTH_PROVIDER: helpers, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
   const audits: AiAuditEntry[] = [];
   const audit = async (_env: Pick<McpEnv, 'DB'>, entry: AiAuditEntry) => void audits.push(entry);
-  return { env, revoked, audits, audit };
+  return { env, sqlite, revoked, audits, audit };
 }
 
 const TOKEN = formToken(new Request(`${ORIGIN}/connections`)).token;
@@ -246,7 +246,7 @@ test('personal token creation fails closed with 503 and mints no token when ai_c
   const { env, sqlite } = setup();
   const failingAudit = (async () => {
     throw new Error('audit write failed');
-  }) as unknown as typeof aiAudit;
+  }) as unknown as Parameters<typeof handleConnections>[3];
   const body = new FormData();
   body.set(FORM_FIELD, TOKEN);
   body.set('action', 'create_token');
