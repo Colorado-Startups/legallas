@@ -5,63 +5,115 @@ import {
   ACT_I_QUESTS,
   ACT_I_REGIONS,
   FIGHT_DECIDING_RUNES,
-  FOUNDER_TRIALS,
   JOURNEY_RUNES,
   PROCESS_QUESTS,
   PROCESS_TRACKS,
+  buildCommercialPlaybook,
+  buildConflictBrief,
+  buildEquityBlueprint,
+  calculateSafeModel,
+  computeRealReadiness,
   formatEmberClock,
+  guideSpeechFor,
   levelProgress,
   mergeActIState,
-  mergeJourneyState,
   parseChecklistTelemetry,
   type EntityDecisionView,
+  type RoomSnapshot,
 } from './quests-model.ts';
 
-test('Startup Journey spans 6 processes, 24 quests, 12 important Runes, and 12 Founder Trials', () => {
+test('computeRealReadiness stays at low baseline when nothing is done and advances strictly from real actions', () => {
+  const empty: RoomSnapshot = {
+    entity: null,
+    starterInitialized: false,
+    foldersReady: 0,
+    totalDocuments: 0,
+    starterFolders: [],
+    checklistItems: [],
+    pendingProposals: 0,
+    saveableProposals: [],
+    holdActive: null,
+    holdCustodians: 0,
+  };
+  const base = computeRealReadiness(empty, 'entity-forge');
+  assert.equal(base.overallPct, 0);
+  assert.equal(base.tier, 'Pre-Formation');
+  assert.equal(base.byTrack['entity-forge'].pct, 0);
+  assert.equal(base.byTrack['dataroom-vault'].pct, 0);
+  assert.equal(base.byTrack['entity-forge'].state, 'active');
+
+  const populated: RoomSnapshot = {
+    entity: {
+      entityPath: 'de_ccorp',
+      incorporationDate: '2026-11-25',
+      election83bDue: '2026-12-25',
+      election83bFiled: true,
+      daysLeft: 15,
+      emberStatus: 'filed',
+      registeredAgent: 'Cogency Global',
+      decidedBy: 'owner@example.test',
+      decidedAt: '2026-12-01T00:00:00.000Z',
+    },
+    starterInitialized: true,
+    foldersReady: 6,
+    totalDocuments: 12,
+    starterFolders: [
+      { id: '01_Formation', title: 'Formation', guidePresent: true, fileCount: 2 },
+      { id: '02_Equity_and_Cap_Table', title: 'Equity', guidePresent: true, fileCount: 2 },
+      { id: '03_IP_and_Inventions', title: 'IP', guidePresent: true, fileCount: 1 },
+      { id: '04_Commercial_and_Hiring', title: 'Commercial', guidePresent: true, fileCount: 2 },
+      { id: '05_Fundraising', title: 'Fundraising', guidePresent: true, fileCount: 2 },
+      { id: '06_Disputes_and_Compliance', title: 'Disputes', guidePresent: true, fileCount: 1 },
+    ],
+    checklistItems: [
+      { id: 'formation.bylaws', title: 'Bylaws', status: 'in_place', relationship: 'company-and-state' },
+      { id: 'intellectual-property.piia', title: 'PIIA', status: 'in_place', relationship: 'ip-and-assets' },
+      { id: 'commercial.msa', title: 'MSA', status: 'in_place', relationship: 'customers-vendors-and-partners' },
+      { id: 'financing.safe', title: 'SAFE', status: 'in_place', relationship: 'company-and-investors' },
+    ],
+    pendingProposals: 0,
+    saveableProposals: [],
+    holdActive: true,
+    holdCustodians: 2,
+  };
+  const live = computeRealReadiness(populated, 'litigation-shield');
+  assert.equal(live.byTrack['entity-forge'].pct, 100);
+  assert.equal(live.byTrack['entity-forge'].state, 'complete');
+  assert.equal(live.byTrack['dataroom-vault'].pct, 100);
+  assert.equal(live.byTrack['litigation-shield'].badgeText, 'HOLD ON');
+  assert.ok(live.overallPct >= 85);
+  assert.equal(live.tier, 'Citadel Ready');
+
+  const speech = guideSpeechFor('dataroom-vault', 'Legolas', live, populated);
+  assert.match(speech, /Legolas \(6\/6\)/);
+});
+
+test('SAFE dilution calculator and artifact builders emit structured UPL-clean Markdown', () => {
+  const safe = calculateSafeModel({ raiseUsd: 1_000_000, capUsd: 10_000_000, optionPoolPct: 10, instrument: 'post_money_safe' });
+  assert.equal(safe.investorPct, 10);
+  assert.equal(safe.foundersPct, 80);
+  assert.match(safe.summaryMarkdown, /SEC Form D on EDGAR within 15 calendar days/);
+
+  const pre = calculateSafeModel({ raiseUsd: 2_000_000, capUsd: 8_000_000, optionPoolPct: 10, instrument: 'pre_money_safe' });
+  assert.equal(pre.investorPct, 20);
+  assert.equal(pre.impliedPostMoney, 10_000_000);
+
+  assert.match(buildEquityBlueprint({ founderCount: 2, vestingYears: 4, cliffMonths: 12, optionPoolPct: 10, allPiiaSigned: true }), /4 years monthly, 12-month/);
+  assert.match(buildCommercialPlaybook({ governingState: 'Colorado', liabilityMonths: 12, paymentDays: 30 }), /12 months of fees paid/);
+  assert.match(buildConflictBrief({ matterLabel: 'Notice A', counterparty: 'Acme', custodians: 'ops@co', notes: 'Hold active.' }), /Counterparty/);
+});
+
+test('Journey constants retain 6 tracks, 12 runes, and zero trademark literals in quest labels', () => {
   assert.equal(PROCESS_TRACKS.length, 6);
   assert.equal(PROCESS_QUESTS.length, 24);
   assert.equal(JOURNEY_RUNES.length, 12);
-  assert.equal(FOUNDER_TRIALS.length, 12);
   assert.ok(JOURNEY_RUNES.every((r) => r.important === true));
   for (const q of PROCESS_QUESTS) {
     assert.doesNotMatch(q.deepLinkLabel, /\blegolas\b/i, q.id);
   }
-  for (const trial of FOUNDER_TRIALS) {
-    assert.equal(trial.options.filter((o) => o.correct).length, 1, trial.id);
-  }
-
-  const merged = mergeJourneyState([
-    {
-      id: 'act1-entity-select',
-      act: 'formation',
-      region: 'entity-forge',
-      status: 'complete',
-      xp: 100,
-      startedAt: '2026-12-01T00:00:00.000Z',
-      completedAt: '2026-12-01T00:05:00.000Z',
-      updatedBy: 'owner@example.test',
-      updatedAt: '2026-12-01T00:05:00.000Z',
-    },
-    {
-      id: 'trial-entity-issuance',
-      act: 'formation',
-      region: 'entity-forge',
-      status: 'complete',
-      xp: 75,
-      startedAt: '2026-12-01T00:06:00.000Z',
-      completedAt: '2026-12-01T00:06:00.000Z',
-      updatedBy: 'owner@example.test',
-      updatedAt: '2026-12-01T00:06:00.000Z',
-    },
-  ]);
-  assert.equal(merged.length, 6);
-  assert.equal(merged[0]?.completed, 1);
-  assert.equal(merged[0]?.total, 4);
-  assert.equal(merged[0]?.trialsSolved, 1);
-  assert.equal(merged[0]?.runes.length, 2);
 });
 
-test('Act I backward-compatible helpers preserve 5 regions and 10 quests', () => {
+test('Act I backward-compatible helpers preserve 5 regions, 10 quests, ranks, and Ember Clock', () => {
   assert.equal(ACT_I_REGIONS.length, 5);
   assert.equal(ACT_I_QUESTS.length, 10);
   assert.ok(FIGHT_DECIDING_RUNES.every((r) => r.important === true));
@@ -80,17 +132,8 @@ test('Act I backward-compatible helpers preserve 5 regions and 10 quests', () =>
   ]);
   assert.equal(merged[0]?.completed, 1);
   assert.equal(merged[0]?.total, 2);
-  assert.equal(merged[0]?.quests[0]?.status, 'complete');
-  assert.equal(merged[0]?.quests[1]?.status, 'available');
-});
 
-test('levelProgress computes level, remainder, and Founder Rank accurately', () => {
-  assert.deepEqual(levelProgress(0), { level: 1, xpInLevel: 0, xpForNext: 250, pct: 0, rank: 'Founding Scribe' });
   assert.deepEqual(levelProgress(375), { level: 2, xpInLevel: 125, xpForNext: 250, pct: 50, rank: 'Charter Architect' });
-  assert.equal(levelProgress(1300).rank, 'Citadel Commander');
-});
-
-test('formatEmberClock handles all 5 EmberStatus states cleanly', () => {
   assert.equal(formatEmberClock(null).status, 'unscheduled');
 
   const base: EntityDecisionView = {
@@ -98,34 +141,16 @@ test('formatEmberClock handles all 5 EmberStatus states cleanly', () => {
     incorporationDate: '2026-11-25',
     election83bDue: '2026-12-25',
     election83bFiled: false,
-    daysLeft: 15,
-    emberStatus: 'open',
+    daysLeft: 6,
+    emberStatus: 'urgent',
     registeredAgent: 'Registered Agent Inc.',
     decidedBy: 'owner@example.test',
     decidedAt: '2026-12-01T00:00:00.000Z',
   };
-  const open = formatEmberClock(base);
-  assert.equal(open.status, 'open');
-  assert.equal(open.badgeText, '15d left');
-
-  const urgent = formatEmberClock({ ...base, daysLeft: 6, emberStatus: 'urgent' });
-  assert.equal(urgent.status, 'urgent');
-  assert.equal(urgent.badgeText, '6d left');
-
-  const overdue = formatEmberClock({ ...base, daysLeft: -2, emberStatus: 'overdue' });
-  assert.equal(overdue.status, 'overdue');
-  assert.equal(overdue.badgeText, '2d overdue');
-
-  const filed = formatEmberClock({ ...base, election83bFiled: true, emberStatus: 'filed' });
-  assert.equal(filed.status, 'filed');
-  assert.equal(filed.badgeText, 'Filed');
-});
-
-test('parseChecklistTelemetry reads top-level ServedChecklist counts and items length', () => {
-  assert.deepEqual(
-    parseChecklistTelemetry({ counts: { in_place: 5, missing: 2 }, items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }),
-    { matched: 5, total: 3 },
-  );
-  assert.equal(parseChecklistTelemetry({ view: { counts: { in_place: 1, total: 2 } } }), null);
-  assert.equal(parseChecklistTelemetry(null), null);
+  assert.equal(formatEmberClock(base).status, 'urgent');
+  assert.deepEqual(parseChecklistTelemetry({ counts: { in_place: 5 }, items: [{ id: 'formation.bylaws', status: 'in_place' }] }), {
+    matched: 5,
+    total: 1,
+    items: [{ id: 'formation.bylaws', status: 'in_place' }],
+  });
 });

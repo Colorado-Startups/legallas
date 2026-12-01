@@ -217,3 +217,41 @@ test('storeRoomMarkdown deletes the R2 object if the D1 document insert fails', 
   assert.equal(objects.size, 0);
   assert.equal(deletedKeys.length, 1);
 });
+
+test('POST /api/dataroom/artifact is owner-only, validates inputs, blocks printed SSNs, and writes control-numbered Markdown', async () => {
+  const { call, sqlite, objects } = setup();
+  const payload = {
+    folder: '05_Fundraising',
+    filename: 'seed-safe-model.md',
+    title: 'Seed Post-Money SAFE Model',
+    markdown: '- Raise: $1,000,000\n- Valuation cap: $8,000,000\n',
+  };
+
+  assert.equal((await call(STRANGER, 'POST', '/api/dataroom/artifact', payload)).status, 403);
+  assert.equal((await call(COUNSEL, 'POST', '/api/dataroom/artifact', payload)).status, 403);
+  assert.equal((await call(OWNER, 'POST', '/api/dataroom/artifact', { ...payload, folder: '99_Nope' })).status, 400);
+  assert.equal((await call(OWNER, 'POST', '/api/dataroom/artifact', { ...payload, filename: 'CLAUDE.md' })).status, 400);
+  assert.equal(
+    (await call(OWNER, 'POST', '/api/dataroom/artifact', { ...payload, markdown: 'Tax ID 123-45-6789 included' })).status,
+    422,
+  );
+
+  const res = await call(OWNER, 'POST', '/api/dataroom/artifact', payload);
+  assert.equal(res.status, 200);
+  const saved = (await res.json()) as { documentId: string; path: string; folder: string; name: string; controlSeq: number };
+  assert.equal(saved.folder, '05_Fundraising');
+  assert.equal(saved.name, 'seed-safe-model.md');
+  assert.equal(saved.path, '05_Fundraising/seed-safe-model.md');
+  assert.ok(Number.isInteger(saved.controlSeq));
+
+  const row = sqlite.prepare('SELECT r2_key FROM documents WHERE id = ?').get(saved.documentId) as { r2_key: string };
+  const text = new TextDecoder().decode(objects.get(row.r2_key));
+  assert.match(text, /Working planning record created by founder@example\.test/);
+  assert.match(text, /You aren't receiving legal advice from a licensed lawyer\./);
+  assert.match(text, /# Seed Post-Money SAFE Model/);
+
+  const summary = (await (await call(OWNER, 'GET', '/api/dataroom/starter')).json()) as {
+    folders: { id: string; fileCount: number }[];
+  };
+  assert.equal(summary.folders.find((f) => f.id === '05_Fundraising')?.fileCount, 1);
+});

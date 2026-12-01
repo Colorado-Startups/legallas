@@ -1,20 +1,19 @@
 ---
-// Adventure mode stage (/adventure/): lazy-loaded Three.js WebGL stage backed by authenticated R2 GLB assets
-// (/api/adventure/assets/avatar and table), 6 clickable Startup Process beacons, procedural 3D fallback,
-// Night Citadel toggle, and Pause motion control.
+// Living 3D War Room (/adventure/): full-width split command deck with the 3D Citadel table, walking guide
+// avatar, projected 3D waypoint pins, tactical dialogue overlay, and the focused Station Action Console.
 import Room from '../../layouts/Room.astro';
 import FormationHud from '../../components/adventure/FormationHud.astro';
 import { names } from '../../scripts/room-config.ts';
 import '../../styles/adventure.css';
 ---
 
-<Room title="Adventure" guide="adventure">
+<Room title="War Room">
   <section class="adv" aria-labelledby="adv-title">
     <header class="adv-head">
       <div class="adv-head__copy">
-        <h1 id="adv-title" class="t-h1">Adventure</h1>
+        <h1 id="adv-title" class="t-h1">War Room</h1>
         <p class="t-small adv-head__lead">
-          Interactive founder workspace with {names.assistantName} as your guide across six company, fundraising, and conflict processes.
+          Guide: {names.assistantName}. Every control on this table writes live room records, updates your checklist, and builds the citadel.
         </p>
       </div>
       <div class="adv-toolbar">
@@ -25,25 +24,42 @@ import '../../styles/adventure.css';
       </div>
     </header>
 
-    <div class="adv-stage-card">
-      <div class="adv-stage__viewport" data-adventure-stage>
-        <div class="adv-stage__fallback" data-stage-fallback>
-          <svg class="adv-stage__svg" viewBox="0 0 240 160" aria-hidden="true" focusable="false">
-            <ellipse cx="120" cy="134" rx="88" ry="14" fill="none" stroke="currentColor" stroke-width="2" />
-            <path d="M52 126l26-66 42-22 42 22 26 66" fill="none" stroke="currentColor" stroke-width="2" />
-            <circle cx="94" cy="78" r="14" fill="none" stroke="currentColor" stroke-width="2" />
-            <rect x="132" y="92" width="46" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2" />
-          </svg>
-          <p class="t-small">Static stage view ready when WebGL is paused or unavailable.</p>
+    <div class="adv-deck">
+      <div class="adv-stage-card">
+        <div class="adv-stage__viewport">
+          <div class="adv-stage__canvas-host" data-adventure-stage>
+            <div class="adv-stage__fallback" data-stage-fallback>
+              <svg class="adv-stage__svg" viewBox="0 0 240 160" aria-hidden="true" focusable="false">
+                <ellipse cx="120" cy="134" rx="88" ry="14" fill="none" stroke="currentColor" stroke-width="2" />
+                <path d="M52 126l26-66 42-22 42 22 26 66" fill="none" stroke="currentColor" stroke-width="2" />
+                <circle cx="94" cy="78" r="14" fill="none" stroke="currentColor" stroke-width="2" />
+                <rect x="132" y="92" width="46" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="2" />
+              </svg>
+              <p class="t-small">Static stage view ready when WebGL is paused or unavailable.</p>
+            </div>
+          </div>
+
+          <div class="adv-stage__pins" data-stage-pins aria-label="3D Station Waypoints"></div>
+
+          <div class="adv-dialogue" aria-live="polite">
+            <div class="adv-dialogue__copy">
+              <p class="t-small adv-dialogue__speech" data-guide-speech>
+                {names.assistantName}: Preparing War Table telemetry.
+              </p>
+              <div class="adv-dialogue__prompts" data-guide-prompts></div>
+            </div>
+            <button type="button" class="c-button c-button--primary" data-guide-ask-btn>Ask {names.assistantName}</button>
+          </div>
+        </div>
+
+        <div class="adv-stage__bar">
+          <p class="t-caption adv-stage__status" data-stage-status role="status">Preparing stage.</p>
+          <a class="t-caption" href="/checklist/">Open full checklist</a>
         </div>
       </div>
-      <div class="adv-stage__bar">
-        <p class="t-caption adv-stage__status" data-stage-status role="status">Preparing stage.</p>
-        <a class="t-caption" href="/checklist/">Open checklist</a>
-      </div>
-    </div>
 
-    <FormationHud />
+      <FormationHud />
+    </div>
   </section>
 </Room>
 

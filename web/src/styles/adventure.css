@@ -1,11 +1,11 @@
 /*
-  Adventure stage & Night Citadel workspace (src/pages/adventure/index.astro).
-  Uses tokens from tokens.css only; Night Citadel activates only when html[data-theme='night-citadel'] is toggled.
+  Living 3D War Room (/adventure/): full-width split layout, projected 3D waypoint pins, translucent dialogue dock,
+  ownership split visualizer, and Night Citadel theme tokens. Uses CSS custom properties from tokens.css only.
 */
 
 .adv {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-4);
 }
 
 .adv-head {
@@ -36,10 +36,22 @@
   align-items: center;
 }
 
+.adv-deck {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.adv-console {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .adv-stage-card {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(20rem, 28rem) auto;
+  grid-template-rows: minmax(33rem, 70vh) auto;
   overflow: hidden;
   background: var(--surface);
   border: var(--hairline) solid var(--border);
@@ -54,8 +66,14 @@
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 20rem;
+  min-height: 33rem;
+  overflow: hidden;
   background: radial-gradient(circle at 50% 35%, var(--forest-tint), var(--panel));
+}
+
+.adv-stage__canvas-host {
+  width: 100%;
+  height: 100%;
 }
 
 .adv-stage__canvas {
@@ -80,6 +98,82 @@
   color: var(--forest);
 }
 
+.adv-stage__pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.adv-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: var(--space-1) var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-chip);
+  box-shadow: var(--shadow-overlay);
+}
+
+.adv-pin[data-pin-state='active'] {
+  color: var(--on-forest);
+  background: var(--forest);
+  border-color: var(--brass-rule);
+}
+
+.adv-pin[data-pin-state='complete'] {
+  border-color: var(--forest);
+}
+
+.adv-dialogue {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  left: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: var(--hairline) solid var(--brass-rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+}
+
+.adv-dialogue__copy {
+  display: grid;
+  flex: 1 1 16rem;
+  gap: var(--space-2);
+}
+
+.adv-dialogue__speech {
+  margin: 0;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.adv-dialogue__prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.adv-prompt-btn {
+  min-height: 1.75rem;
+  padding: 2px var(--space-2);
+  font-size: var(--text-12);
+}
+
 .adv-stage__bar {
   display: flex;
   flex-wrap: wrap;
@@ -96,32 +190,6 @@
   color: var(--ink-2);
 }
 
-.adv-hud {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.hud-telemetry {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.hud-stat {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  color: inherit;
-  text-decoration: none;
-  background: var(--surface);
-  border: var(--hairline) solid var(--rule);
-  border-radius: var(--radius);
-}
-
-.hud-stat:hover {
-  border-color: var(--forest);
-}
-
 .hud-banner,
 .hud-card {
   display: grid;
@@ -132,15 +200,11 @@
   border-radius: var(--radius);
 }
 
-.hud-guide-console {
-  border-color: var(--brass-rule);
-}
-
 .hud-banner__meta,
 .hud-card__head,
-.hud-quest__head,
 .hud-rune__head,
-.hud-folder-row {
+.hud-folder-row,
+.hud-mini-row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
@@ -183,34 +247,32 @@
 }
 
 .hud-regions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
 .hud-region-btn {
+  justify-content: space-between;
+  width: 100%;
   height: auto;
   min-height: 2.25rem;
+  padding-inline: var(--space-2);
   padding-block: var(--space-1);
-}
-
-.hud-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: var(--space-4);
-  align-items: start;
 }
 
 .hud-col {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
-.hud-muted {
-  margin: 0;
-  color: var(--ink-2);
+.hud-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
 }
 
+.hud-muted,
 .hud-status {
   margin: 0;
   color: var(--ink-2);
@@ -245,8 +307,8 @@
 .hud-forge-form,
 .hud-forge-options,
 .hud-folder-list,
-.hud-trial-list,
-.hud-trial__options {
+.hud-mini-list,
+.hud-rune-list {
   display: grid;
   gap: var(--space-2);
   margin: 0;
@@ -284,58 +346,32 @@
   cursor: pointer;
 }
 
-.hud-forge-actions,
-.hud-quest__actions {
+.hud-forge-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 }
 
-.hud-quest-list,
-.hud-rune-list {
+.hud-subblock {
   display: grid;
   gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  padding-top: var(--space-2);
+  border-top: var(--hairline) solid var(--rule);
 }
 
-.hud-quest,
-.hud-rune,
-.hud-trial,
-.hud-folder-row {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
+.hud-folder-row,
+.hud-mini-row,
+.hud-rune {
+  padding: var(--space-2) var(--space-3);
   background: var(--panel);
   border: var(--hairline) solid var(--rule);
   border-radius: var(--radius);
 }
 
-.hud-folder-row {
-  display: flex;
-  padding: var(--space-2) var(--space-3);
-}
-
-.hud-trial-btn {
-  justify-content: flex-start;
-  height: auto;
-  padding: var(--space-2) var(--space-3);
-  text-align: left;
-  white-space: normal;
-}
-
-.hud-trial-btn[data-trial-choice='right'],
-.hud-trial[data-trial-solved='true'],
-.hud-quest[data-quest-status='complete'] {
-  background: var(--forest-tint);
-  border-color: var(--forest);
-}
-
-.hud-trial-btn[data-trial-choice='wrong'] {
-  background: var(--oxblood-tint);
-  border-color: var(--oxblood);
+.hud-rune {
+  display: grid;
+  gap: var(--space-1);
 }
 
 .hud-rune[data-active='true'] {
@@ -351,28 +387,68 @@
   border-color: var(--brass-rule);
 }
 
-@media (max-width: 56rem) {
-  .hud-telemetry {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.hud-split-bar {
+  display: flex;
+  width: 100%;
+  height: var(--space-3);
+  overflow: hidden;
+  background: var(--panel);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius-chip);
+}
+
+.hud-split-seg {
+  height: 100%;
+  transition: width var(--dur-2) var(--ease);
+}
+
+.hud-split-seg--founders {
+  background: var(--forest);
+}
+
+.hud-split-seg--investors {
+  background: var(--brass-rule);
+}
+
+.hud-split-seg--pool {
+  background: var(--slate);
+}
+
+.hud-split-legend {
+  color: var(--ink-2);
+}
+
+.hud-details summary {
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (max-width: 68rem) {
+  .adv-deck {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .hud-grid {
+  .adv-stage-card {
+    grid-template-rows: minmax(22rem, 28rem) auto;
+  }
+
+  .adv-stage__viewport {
+    min-height: 22rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .hud-regions,
+  .hud-two-col {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 48rem) {
-  .adv-stage-card {
-    grid-template-rows: minmax(16rem, 22rem) auto;
-  }
-
-  .adv-stage__viewport {
-    min-height: 16rem;
-  }
-}
-
 @media print {
-  .adv-toolbar {
+  .adv-toolbar,
+  .adv-stage__pins,
+  .adv-dialogue__prompts,
+  [data-guide-ask-btn] {
     display: none;
   }
 }
