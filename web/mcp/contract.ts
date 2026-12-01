@@ -156,7 +156,7 @@ export const RECORDS_TOOL_NAME = 'legallas_check_public_records';
  * Which AI app a grant belongs to, read from its registered redirect URIs on every call (mcp/server.ts
  * clientKindOf): claude.ai and claude.com, harvey.ai, or Microsoft's Teams and Power Platform consent hosts.
  */
-export type ClientKind = 'claude' | 'harvey' | 'microsoft' | 'unknown';
+export type ClientKind = 'claude' | 'harvey' | 'desktop' | 'gemini' | 'microsoft' | 'unknown';
 
 /**
  * How much one tool result may carry. Microsoft 365 Copilot declarative agents take about 4,096 tokens and 45 s per
@@ -167,9 +167,26 @@ export type ResponseProfile = 'compact' | 'standard';
 export const PROFILE_OF: Readonly<Record<ClientKind, ResponseProfile>> = {
   claude: 'standard',
   harvey: 'standard',
+  desktop: 'standard',
+  gemini: 'standard',
   microsoft: 'compact',
   unknown: 'compact',
 };
+
+/** Clients that render MCP embedded `ImageContent` blocks reliably. */
+export const IMAGE_CLIENT_KINDS: ReadonlySet<ClientKind> = new Set(['claude', 'desktop', 'gemini']);
+
+export function canEmbedImages(kind: ClientKind): boolean {
+  return IMAGE_CLIENT_KINDS.has(kind);
+}
+
+export type ProposalClientKind = 'claude' | 'harvey' | 'microsoft' | 'unknown';
+
+/** Maps a detected client kind into the DB CHECK constraint set on `proposals.client_kind`. */
+export function toProposalClientKind(kind: ClientKind): ProposalClientKind {
+  if (kind === 'claude' || kind === 'harvey' || kind === 'microsoft') return kind;
+  return 'unknown';
+}
 
 /** Items and characters one result may carry. Tools pass their own caps; format.ts limitsFor narrows them. */
 export interface ResultLimits {
@@ -351,7 +368,7 @@ export interface ToolContext {
   /** Fresh from D1 for this call: removal from `members` cuts every connection at once. */
   member: Member;
   now: Date;
-  /** The app behind this grant (mcp/server.ts clientKindOf). Only `claude` receives embedded binary content. */
+  /** The app behind this grant (mcp/server.ts clientKindOf). Image-capable clients (`canEmbedImages`) receive embedded binary content. */
   clientKind: ClientKind;
   /** PROFILE_OF[clientKind] unless a test or the replica sets it. Tools size every result with format.ts limitsFor. */
   profile: ResponseProfile;

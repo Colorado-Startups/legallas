@@ -15,7 +15,7 @@ import { withinBurst } from '../worker/burst.ts';
 import { BudgetExhausted, budgetCode, isLocalRequest, LocalSpendOff, withSpendGuards } from '../worker/spend.ts';
 import { aiAudit } from './audit.ts';
 import { dailyToolCap, takeToolCall } from './caps.ts';
-import { NOTICE_FIRST, PROFILE_OF, PROPOSE_ANNOTATIONS, READ_ONLY_ANNOTATIONS, RECORDS_ANNOTATIONS, SERVER_NAME, type ClientKind, type McpEnv, type Props, type ToolContext, type ToolDefinition } from './contract.ts';
+import { canEmbedImages, NOTICE_FIRST, PROFILE_OF, PROPOSE_ANNOTATIONS, READ_ONLY_ANNOTATIONS, RECORDS_ANNOTATIONS, SERVER_NAME, type ClientKind, type McpEnv, type Props, type ToolContext, type ToolDefinition } from './contract.ts';
 import { convertedAt, stoppedByConversion } from './conversion.ts';
 import { forProfile, toolError } from './format.ts';
 import { retentionRefusal } from './retention.ts';
@@ -146,22 +146,33 @@ export const BUDGET_HINTS = {
 } as const;
 
 const CLAUDE_HOSTS = new Set(['claude.ai', 'claude.com']);
+const GEMINI_HOSTS = new Set(['vertexaisearch.cloud.google.com', 'gemini.google.com', 'aistudio.google.com']);
+const GEMINI_SUFFIXES = ['.vertexaisearch.cloud.google.com', '.gemini.google.com'];
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1']);
 const MICROSOFT_HOSTS = new Set(['teams.microsoft.com', 'global.consent.azure-apim.net']);
 const MICROSOFT_SUFFIXES = ['.microsoft.com', '.office.com', '.cloud.microsoft', '.azure-apim.net'];
 
-/** The app a client is, from its redirect URIs' hosts (https only). Anything mixed or unrecognised is `unknown`. */
+/** The app a client is, from its redirect URIs' hosts (https, plus http loopback). Anything mixed or unrecognised is `unknown`. */
 export function clientKindOf(redirectUris: readonly string[] | undefined): ClientKind {
   const kinds = new Set<ClientKind>();
   for (const uri of redirectUris ?? []) {
+    if (uri.includes('#')) return 'unknown';
+    let url: URL;
     let host: string;
     try {
-      const url = new URL(uri);
-      if (url.protocol !== 'https:') return 'unknown';
+      url = new URL(uri);
+      if (url.username || url.password) return 'unknown';
       host = url.hostname.toLowerCase();
     } catch {
       return 'unknown';
     }
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && LOOPBACK_HOSTS.has(host)) {
+      kinds.add('desktop');
+      continue;
+    }
+    if (url.protocol !== 'https:') return 'unknown';
     if (CLAUDE_HOSTS.has(host)) kinds.add('claude');
+    else if (GEMINI_HOSTS.has(host) || GEMINI_SUFFIXES.some((suffix) => host.endsWith(suffix))) kinds.add('gemini');
     else if (host === 'harvey.ai' || host.endsWith('.harvey.ai')) kinds.add('harvey');
     else if (MICROSOFT_HOSTS.has(host) || MICROSOFT_SUFFIXES.some((suffix) => host.endsWith(suffix))) kinds.add('microsoft');
     else return 'unknown';
@@ -170,10 +181,10 @@ export function clientKindOf(redirectUris: readonly string[] | undefined): Clien
 }
 
 /**
- * A client's kind and refusal, per isolate, bounded, and never for `claude`: that kind is the one that receives file
- * bytes, so it is looked up on every call and a redirect the owner adds later (mcp/admin-clients.ts) takes effect at
- * once. Other kinds only size results, and a refusal comes from the client's own callbacks, which registration fixes,
- * so a cached entry stays true. A failed lookup is never cached.
+ * A client's kind and refusal, per isolate, bounded, and never for image-capable clients (`claude`, `desktop`,
+ * `gemini`): they receive file bytes, so they are looked up on every call and a redirect the owner adds later
+ * (mcp/admin-clients.ts) takes effect at once. Other kinds only size results, and a refusal comes from the client's
+ * own callbacks, which registration fixes, so a cached entry stays true. A failed lookup is never cached.
  */
 const kindCache = new Map<string, Looked>();
 const KIND_CACHE_MAX = 200;
@@ -186,8 +197,8 @@ interface Looked {
 
 /** The kind and the refusal of a grant's client through the OAuth library (cached as kindCache says); `unknown` on failure. */
 async function lookUp(env: Pick<McpEnv, 'OAUTH_PROVIDER'>, clientId: string): Promise<Looked> {
-  // A personal D1 bearer token (`token:<id>`) is not an OAuth client record in KV; skip lookupClient.
-  if (clientId.startsWith('token:')) return { kind: 'unknown', refused: false };
+  // A personal D1 bearer token (`token:<id>`) is used by a desktop/CLI tool (Antigravity, OpenCode, Ollama, Zed, Goose).
+  if (clientId.startsWith('token:')) return { kind: 'desktop', refused: false };
   // A client ID on an unsupported AI's host is a metadata document: refused before the library fetches it, so a failed
   // fetch can't fall through to serving the call.
   if (isUnsupportedAiUri(clientId)) return { kind: 'unknown', refused: true };
@@ -201,7 +212,7 @@ async function lookUp(env: Pick<McpEnv, 'OAUTH_PROVIDER'>, clientId: string): Pr
     console.error('mcp_client_lookup_failed', error instanceof Error ? error.name : 'unknown');
     return looked;
   }
-  if (looked.kind === 'claude') return looked;
+  if (canEmbedImages(looked.kind)) return looked;
   if (kindCache.size >= KIND_CACHE_MAX) kindCache.delete(kindCache.keys().next().value as string);
   kindCache.set(clientId, looked);
   return looked;

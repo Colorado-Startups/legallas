@@ -17,7 +17,7 @@ export interface ConsentView {
   clientDomain?: string;
   redirectHost: string;
   redirectIsLoopback: boolean;
-  /** The app as the server treats it on every tool call (mcp/server.ts resolveClientKind); only `claude` gets files. */
+  /** The app as the server treats it on every tool call (mcp/server.ts resolveClientKind); image-capable clients get files. */
   clientKind: ClientKind;
   /** Posted back to /authorize (approveConsent / denyConsent). */
   handle: string;

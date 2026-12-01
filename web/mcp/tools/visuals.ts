@@ -18,7 +18,7 @@ import { utcDay } from '../../worker/usage.ts';
 import { findVisualRow, loadBinder, readVisualAi, type LoadedBinder, type VisualRow } from '../../worker/visual-ai.ts';
 import { visualPath, type RoomSection, type RoomVisual } from '../../worker/visuals.ts';
 import { downloadsToday, reserveDownload } from '../audit.ts';
-import { DAILY_DOWNLOAD_CAP, MAX_CHARS_PER_READ, ROOM_ORIGIN, type ResultLimits, type ToolContext, type ToolDefinition } from '../contract.ts';
+import { canEmbedImages, DAILY_DOWNLOAD_CAP, MAX_CHARS_PER_READ, ROOM_ORIGIN, type ResultLimits, type ToolContext, type ToolDefinition } from '../contract.ts';
 import { caseData, caseField, decodeCursor, docLink, embeddable, encodeCursor, fitToProfile, formatControl, imageResult, jsonResult, limitsFor, retrievedOn, toolError } from '../format.ts';
 import { canRead, forbidden } from './documents.ts';
 import { VISUAL_OUTPUT } from './output.ts';
@@ -183,7 +183,7 @@ async function viewOne(ctx: ToolContext, loaded: LoadedBinder, key: string, curs
   if (offset === null) return badCursor(ctx.toolPrefix);
   await ctx.audit('ai_read', row.id);
   const facts = visualFacts(ctx, loaded, visual, row);
-  const ai = await readVisualAi(ctx.env.FILES, row.sha256, { png: ctx.clientKind === 'claude' && offset === 0 });
+  const ai = await readVisualAi(ctx.env.FILES, row.sha256, { png: canEmbedImages(ctx.clientKind) && offset === 0 });
   if (!ai) return jsonResult({ ...facts, text: null, note: 'This visual has no AI-readable text yet. Open it in the room with the link.' });
   if (offset > ai.text.length) return badCursor(ctx.toolPrefix);
   const reason = untrustedReason(ai.text, { name: row.name, folder: folderOf(row.path) });

@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { testDb } from '../worker/sqlite-d1.ts';
-import { COMPACT_LIMITS, DAILY_DOWNLOAD_CAP, EMBED_MAX_BASE64_CHARS, PROFILE_OF, TOOL_NAMES, type McpEnv, type Props, type ToolDefinition } from './contract.ts';
+import { COMPACT_LIMITS, DAILY_DOWNLOAD_CAP, EMBED_MAX_BASE64_CHARS, PROFILE_OF, TOOL_NAMES, canEmbedImages, toProposalClientKind, type McpEnv, type Props, type ToolDefinition } from './contract.ts';
 import { downloadsToday } from './audit.ts';
 import { decodeCursor, embeddable, embeddedResult, encodeCursor, fitToProfile, forProfile, imageResult, jsonResult, limitsFor, toolError } from './format.ts';
 import { clearClientKindCache, clientKindOf, resolveClientKind, runTool, serveMcp } from './server.ts';
@@ -19,13 +19,19 @@ test('clientKindOf reads the app from its redirect hosts', () => {
   assert.equal(clientKindOf(['https://claude.ai/api/mcp/auth_callback']), 'claude');
   assert.equal(clientKindOf(['https://claude.com/api/mcp/auth_callback', 'https://claude.ai/api/mcp/auth_callback']), 'claude');
   assert.equal(clientKindOf(['https://app.harvey.ai/oauth/callback']), 'harvey');
+  assert.equal(clientKindOf(['http://127.0.0.1:4321/cb']), 'desktop');
+  assert.equal(clientKindOf(['http://localhost:7777/oauth/callback', 'https://localhost:7778/cb']), 'desktop');
+  assert.equal(clientKindOf(['https://vertexaisearch.cloud.google.com/oauth-redirect']), 'gemini');
+  assert.equal(clientKindOf(['https://a.vertexaisearch.cloud.google.com/oauth-redirect', 'https://gemini.google.com/cb', 'https://aistudio.google.com/cb']), 'gemini');
   assert.equal(clientKindOf(['https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect']), 'microsoft');
   assert.equal(clientKindOf(['https://global.consent.azure-apim.net/redirect/legallas']), 'microsoft');
 });
 
-test('clientKindOf falls back to unknown for anything mixed, plain http, foreign or empty', () => {
+test('clientKindOf falls back to unknown for anything mixed, plain http non-loopback, foreign or empty', () => {
   assert.equal(clientKindOf(['https://claude.ai/cb', 'https://app.harvey.ai/cb']), 'unknown');
   assert.equal(clientKindOf(['http://claude.ai/api/mcp/auth_callback']), 'unknown');
+  assert.equal(clientKindOf(['http://user:pass@localhost:7777/cb']), 'unknown');
+  assert.equal(clientKindOf(['http://localhost:7777/cb#fragment']), 'unknown');
   assert.equal(clientKindOf(['https://claude.ai.example.test/cb']), 'unknown');
   assert.equal(clientKindOf(['https://notharvey.ai/cb']), 'unknown');
   assert.equal(clientKindOf(['not a url']), 'unknown');
@@ -33,8 +39,16 @@ test('clientKindOf falls back to unknown for anything mixed, plain http, foreign
   assert.equal(clientKindOf(undefined), 'unknown');
 });
 
-test('Microsoft and unknown clients get compact results; Claude and Harvey keep the standard caps', () => {
-  assert.deepEqual(PROFILE_OF, { claude: 'standard', harvey: 'standard', microsoft: 'compact', unknown: 'compact' });
+test('Microsoft and unknown clients get compact results; Claude, Harvey, desktop, and Gemini use standard caps', () => {
+  assert.deepEqual(PROFILE_OF, { claude: 'standard', harvey: 'standard', desktop: 'standard', gemini: 'standard', microsoft: 'compact', unknown: 'compact' });
+  assert.deepEqual(
+    ['claude', 'harvey', 'desktop', 'gemini', 'microsoft', 'unknown'].map((k) => canEmbedImages(k as keyof typeof PROFILE_OF)),
+    [true, false, true, true, false, false],
+  );
+  assert.deepEqual(
+    ['claude', 'harvey', 'desktop', 'gemini', 'microsoft', 'unknown'].map((k) => toProposalClientKind(k as keyof typeof PROFILE_OF)),
+    ['claude', 'harvey', 'unknown', 'unknown', 'microsoft', 'unknown'],
+  );
 });
 
 function providerReturning(uris: string[] | null, calls: string[]) {
@@ -57,16 +71,26 @@ test('resolveClientKind looks a non-Claude client up once per isolate', async ()
   assert.deepEqual(calls, ['client-a']);
 });
 
-test('resolveClientKind never caches claude, the kind that receives file bytes', async () => {
+test('resolveClientKind treats personal bearer tokens (token:*) as desktop without KV lookup, and never caches image-capable clients', async () => {
   clearClientKindCache();
-  const calls: string[] = [];
-  let uris = ['https://claude.ai/api/mcp/auth_callback'];
-  const env = { OAUTH_PROVIDER: { lookupClient: async (id: string) => (calls.push(id), { clientId: id, redirectUris: uris }) } } as unknown as Pick<McpEnv, 'OAUTH_PROVIDER'>;
-  assert.equal(await resolveClientKind(env, 'client-c'), 'claude');
-  // The owner adds a foreign redirect on /admin/clients: the very next call stops treating the client as Claude.
-  uris = [...uris, 'https://elsewhere.example.test/cb'];
-  assert.equal(await resolveClientKind(env, 'client-c'), 'unknown');
-  assert.deepEqual(calls, ['client-c', 'client-c']);
+  const tokenCalls: string[] = [];
+  assert.equal(await resolveClientKind(providerReturning(['https://app.harvey.ai/cb'], tokenCalls), 'token:personal-1'), 'desktop');
+  assert.deepEqual(tokenCalls, []);
+
+  for (const [id, expected, initial] of [
+    ['client-c', 'claude', 'https://claude.ai/api/mcp/auth_callback'],
+    ['client-d', 'desktop', 'http://127.0.0.1:4321/cb'],
+    ['client-g2', 'gemini', 'https://gemini.google.com/cb'],
+  ] as const) {
+    const calls: string[] = [];
+    let uris: string[] = [initial];
+    const env = { OAUTH_PROVIDER: { lookupClient: async (cid: string) => (calls.push(cid), { clientId: cid, redirectUris: uris }) } } as unknown as Pick<McpEnv, 'OAUTH_PROVIDER'>;
+    assert.equal(await resolveClientKind(env, id), expected);
+    // The owner adds a foreign redirect on /admin/clients: the very next call stops treating the client as image-capable.
+    uris = [...uris, 'https://elsewhere.example.test/cb'];
+    assert.equal(await resolveClientKind(env, id), 'unknown');
+    assert.deepEqual(calls, [id, id]);
+  }
 });
 
 test('resolveClientKind is unknown when the client is missing, the lookup fails or there is no provider', async () => {
@@ -165,7 +189,7 @@ test('runTool sends each profile its own shape: compact once as minified text, s
     const out = await runTool(probe, {}, env, PROPS, undefined, at, kind);
     assert.deepEqual(out, { content: [{ type: 'text', text: JSON.stringify(value) }] }, kind);
   }
-  for (const kind of ['claude', 'harvey'] as const) {
+  for (const kind of ['claude', 'harvey', 'desktop', 'gemini'] as const) {
     const out = await runTool(probe, {}, env, PROPS, undefined, at, kind);
     // Byte for byte what the handler made: the minified text plus the same object as structured content.
     assert.equal(JSON.stringify(out), JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value }), kind);
@@ -227,53 +251,58 @@ test('downloadsToday counts only this member AI byte pulls on that UTC day', asy
   assert.ok(DAILY_DOWNLOAD_CAP > 0 && Number.isInteger(DAILY_DOWNLOAD_CAP));
 });
 
-describe('Gemini Enterprise grants (a kind from 2026-10-20 to 2026-10-31) are unknown', () => {
-  // The only closed models the room connects are Claude, Copilot and Harvey (the owner, 2026-10-31). A grant made with
-  // Gemini Enterprise's callback before then is sized and served like any app the room does not recognise.
+describe('Gemini grants (#107) get standard profile, uncached lookup, and embedded images', () => {
   const CALLBACK = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
 
-  test('clientKindOf reads Gemini Enterprise\'s callback, and every Google host, as unknown', () => {
+  test('clientKindOf reads Gemini callbacks as gemini, and non-Gemini or mixed Google hosts as unknown', () => {
     for (const uris of [
       [CALLBACK],
       ['https://a.vertexaisearch.cloud.google.com/oauth-redirect'],
+      ['https://gemini.google.com/cb'],
+      ['https://aistudio.google.com/cb'],
+    ]) {
+      assert.equal(clientKindOf(uris), 'gemini', uris.join(' '));
+    }
+    for (const uris of [
       ['https://vertexaisearch.cloud.google.com.evil.example/oauth-redirect'],
       ['http://vertexaisearch.cloud.google.com/oauth-redirect'],
-      ['https://gemini.google.com/cb'],
       ['https://cloud.google.com/cb'],
-      ['http://localhost:7777/oauth/callback'],
       [CALLBACK, 'https://claude.ai/api/mcp/auth_callback'],
       [CALLBACK, 'https://elsewhere.example.test/cb'],
     ]) {
       assert.equal(clientKindOf(uris), 'unknown', uris.join(' '));
     }
+    assert.equal(clientKindOf(['http://localhost:7777/oauth/callback']), 'desktop');
   });
 
-  test('such a grant gets compact caps, as unknown apps do', () => {
-    assert.equal(PROFILE_OF[clientKindOf([CALLBACK])], 'compact');
+  test('such a grant gets standard caps', () => {
+    assert.equal(PROFILE_OF[clientKindOf([CALLBACK])], 'standard');
     const own = { maxItems: 100, maxChars: 60_000 };
-    assert.deepEqual(limitsFor(PROFILE_OF[clientKindOf([CALLBACK])], own), COMPACT_LIMITS);
+    assert.deepEqual(limitsFor(PROFILE_OF[clientKindOf([CALLBACK])], own), own);
   });
 
-  test('resolveClientKind reads such a grant as unknown and caches it, since unknown only sizes results', async () => {
+  test('resolveClientKind reads such a grant as gemini and never caches it, since it receives file bytes', async () => {
     clearClientKindCache();
     const calls: string[] = [];
     const env = providerReturning([CALLBACK], calls);
-    assert.equal(await resolveClientKind(env, 'client-g'), 'unknown');
-    assert.equal(await resolveClientKind(env, 'client-g'), 'unknown');
-    assert.deepEqual(calls, ['client-g']);
+    assert.equal(await resolveClientKind(env, 'client-g'), 'gemini');
+    assert.equal(await resolveClientKind(env, 'client-g'), 'gemini');
+    assert.deepEqual(calls, ['client-g', 'client-g']);
   });
 
-  test('legallas_get_file gives such a grant text and pointers, never the bytes', async () => {
+  test('legallas_get_file gives such a grant image bytes and records a download row', async () => {
     const { db, sqlite } = catalogDb([{ id: 'img', path: '06-Photos/DOE-photo.png', kind: 'image', pages: null }]);
     const bytes = pngBytes(800, 600);
     sqlite.prepare("UPDATE documents SET content_type = 'image/png', size = ? WHERE id = 'img'").run(bytes.byteLength);
     const files = fakeFiles(new Map([['R2-LEAK-img', bytes]]));
     const { ctx, audits } = clientCtx(db, { clientKind: clientKindOf([CALLBACK]), files: files.bucket });
     const out = await getFileTool.handler(getFileTool.inputSchema.parse({ id: 'img' }), ctx);
-    assert.deepEqual(out.content.map((c) => c.type), ['text']);
-    assert.deepEqual([body(out).embedded, body(out).reason], [false, 'client']);
-    assert.deepEqual(files.gets, [], 'the bytes are never read');
-    assert.deepEqual(audits, [{ action: 'ai_read', documentId: 'img', via: 'Some App' }]);
+    assert.deepEqual(out.content.map((c) => c.type), ['text', 'image']);
+    assert.equal(body(out).embedded, true);
+    assert.equal(files.gets.length, 1);
+    assert.deepEqual(audits, [], 'no ai_read is recorded beside a download row');
+    const rows = sqlite.prepare('SELECT action, document_id AS documentId, via FROM audit_log ORDER BY rowid').all().map((row) => ({ ...row }));
+    assert.deepEqual(rows, [{ action: 'download', documentId: 'img', via: 'Gemini' }]);
   });
 });
 

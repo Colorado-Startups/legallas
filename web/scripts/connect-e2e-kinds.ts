@@ -27,7 +27,7 @@ export interface KindSpec {
   /** How the client registers and authenticates at the token endpoint (RFC 7591). */
   authMethod: AuthMethod;
   profile: 'compact' | 'standard';
-  /** May receive embedded image bytes: Claude only. */
+  /** May receive embedded image bytes: Claude, desktop loopback, and Gemini. */
   images: boolean;
 }
 
@@ -46,10 +46,10 @@ export const KIND_NAMES = Object.keys(KINDS) as ConnectKind[];
 
 /**
  * OpenCode, the way an open-weight model connects (docs/design/ai-connectors.md, section 4): a public client by
- * registration on its loopback callback. The server knows no such app, so it answers with the compact profile and no bytes.
+ * registration on its loopback callback. Loopback desktop clients receive the standard profile and embedded images.
  */
 export const DESKTOP_KINDS: Readonly<Record<DesktopKind, KindSpec>> = {
-  opencode: { kind: 'opencode', redirect: OPENCODE_REDIRECT, authMethod: 'none', profile: 'compact', images: false },
+  opencode: { kind: 'opencode', redirect: OPENCODE_REDIRECT, authMethod: 'none', profile: 'standard', images: true },
 };
 
 /** The tools whose results may carry bytes for a kind that takes them (mcp/tools/files.ts, visuals.ts). */

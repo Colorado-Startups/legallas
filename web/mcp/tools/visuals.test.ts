@@ -153,6 +153,14 @@ test('a visual by slug or id returns its text as case data, its tab and room lin
     'the PNG is a byte pull',
   );
 
+  for (const clientKind of ['desktop', 'gemini'] as const) {
+    const allowed = context(DOE, { clientKind });
+    const vis = await call(allowed.ctx, { id: 'vis-route-map' });
+    assert.equal(vis.content.some((item) => item.type === 'image'), true, clientKind);
+    assert.equal(body(vis).image_embedded, true, clientKind);
+    assert.equal(allowed.sqlite.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'download'").get()?.n, 1, clientKind);
+  }
+
   for (const clientKind of ['microsoft', 'harvey', 'unknown']) {
     const other = await call(context(DOE, { clientKind }).ctx, { id: 'vis-route-map' });
     assert.equal(other.content.some((item) => item.type === 'image'), false, clientKind);

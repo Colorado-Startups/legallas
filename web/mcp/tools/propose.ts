@@ -15,7 +15,7 @@ import { canPerform } from '../../worker/auth.ts';
 import { privilegedByDefault, savedSlug } from '../../worker/proposal-visual.ts';
 import { cleanText, cleanTitle, createDraftProposal, PROPOSAL_LIMITS, proposalsEnabled, TEMPLATE_PATHS, type CreateResult, type ProposalKind, type ProposalSource } from '../../worker/proposals.ts';
 import { auditVia } from '../audit.ts';
-import { PROPOSE_TOOL_NAME, ROOM_ORIGIN, type ToolContext, type ToolDefinition } from '../contract.ts';
+import { PROPOSE_TOOL_NAME, ROOM_ORIGIN, toProposalClientKind, type ToolContext, type ToolDefinition } from '../contract.ts';
 import { jsonResult, toolError } from '../format.ts';
 import { PROPOSAL_OUTPUT } from './output.ts';
 
@@ -151,7 +151,7 @@ export const proposeDraftTool:ToolDefinition<typeof inputSchema> = {
     const result = await createDraftProposal(
       ctx.env.DB,
       // The app's name as audit_log.via stores it (mcp/audit.ts).
-      { member: ctx.member, via: auditVia(ctx.props.clientName), clientKind: ctx.props.ask === true ? 'ask' : ctx.clientKind },
+      { member: ctx.member, via: auditVia(ctx.props.clientName), clientKind: ctx.props.ask === true ? 'ask' : toProposalClientKind(ctx.clientKind) },
       {
         title,
         why,
