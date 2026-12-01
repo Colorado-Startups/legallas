@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// Starter data-room folders, planning record saveback, and approved-proposal saveback (W3.2 / #114).
+// Starter data-room folders, folder uploads, planning record saveback, and approved-proposal saveback (W3.2 / #114).
 // room.ts has already verified Access, loaded the member row, and enforced same-origin headers on writes.
 //
 //   GET  /api/dataroom/starter   live counts and guide status for the 6 founder data-room folders (view)
 //   POST /api/dataroom/starter   idempotently creates missing CLAUDE.md folder guides in R2 + D1 (setCompany: owner only)
 //   POST /api/dataroom/artifact  stores a working Markdown planning record in a starter folder with provenance (setCompany: owner only)
+//   PUT  /api/dataroom/upload    streams a file into a starter folder with content checks and SHA-256 deduplication (setCompany: owner only)
+import { activeContentGuard, scanKindOf } from '../active-content.ts';
+import { audit } from '../audit.ts';
 import { canPerform } from '../auth.ts';
 import { readLimited } from '../comments.ts';
 import type { RequestContext } from '../env.ts';
 import { NEXT_CONTROL_SEQ_SQL, NOT_HIDDEN_SQL } from '../files-catalog.ts';
-import { sanitizeUploadName } from '../files-upload.ts';
+import { checkContentLength, HEAD_BYTES, matchesMagic, peekStream, sanitizeUploadName, uploadTypeOf } from '../files-upload.ts';
 import { errorJson, json } from '../http.ts';
-import { holdsPrintedNumber } from '../printed-number.ts';
+import { holdsPrintedNumber, printedNumberGuard } from '../printed-number.ts';
 import { privilegeFilter } from '../privilege.ts';
 import type { Route } from '../router.ts';
+import { putExactly, uploadNameHeader } from './files.ts';
 
 const MARKDOWN = 'text/markdown; charset=utf-8';
 
@@ -76,6 +80,87 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+interface ExistingSlot {
+  documentId: string;
+  path: string;
+  folder: string;
+  name: string;
+  kind: string;
+  size: number;
+  controlSeq: number | null;
+  alreadySaved: true;
+}
+
+async function resolveDocumentSlot(
+  db: D1Database,
+  folder: string,
+  name: string,
+  hash: string,
+): Promise<{ existing: ExistingSlot } | { finalName: string; finalPath: string }> {
+  const exactPath = folder ? `${folder}/${name}` : name;
+  const existing = await db
+    .prepare(
+      'SELECT id, path, folder, name, kind, size, control_seq, sha256 FROM documents WHERE path = ?1 AND removed_at IS NULL',
+    )
+    .bind(exactPath)
+    .first<{
+      id: string;
+      path: string;
+      folder: string;
+      name: string;
+      kind: string;
+      size: number;
+      control_seq: number | null;
+      sha256: string | null;
+    }>();
+
+  if (existing && existing.sha256 === hash) {
+    return {
+      existing: {
+        documentId: existing.id,
+        path: existing.path,
+        folder: existing.folder,
+        name: existing.name,
+        kind: existing.kind,
+        size: existing.size,
+        controlSeq: existing.control_seq,
+        alreadySaved: true,
+      },
+    };
+  }
+
+  let finalName = name;
+  if (existing) {
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    finalName = `${stem}-${hash.slice(0, 8)}${ext}`;
+  }
+  const finalPath = folder ? `${folder}/${finalName}` : finalName;
+
+  const conflict = await db
+    .prepare(
+      'SELECT id, path, folder, name, kind, size, control_seq FROM documents WHERE path = ?1 AND removed_at IS NULL',
+    )
+    .bind(finalPath)
+    .first<{ id: string; path: string; folder: string; name: string; kind: string; size: number; control_seq: number | null }>();
+  if (conflict) {
+    return {
+      existing: {
+        documentId: conflict.id,
+        path: conflict.path,
+        folder: conflict.folder,
+        name: conflict.name,
+        kind: conflict.kind,
+        size: conflict.size,
+        controlSeq: conflict.control_seq,
+        alreadySaved: true,
+      },
+    };
+  }
+  return { finalName, finalPath };
+}
+
 export async function storeRoomMarkdown(
   env: { DB: D1Database; FILES: R2Bucket },
   opts: { folder: string; name: string; markdown: string; uploadedBy: string; now: Date },
@@ -84,48 +169,8 @@ export async function storeRoomMarkdown(
   const bytes = new TextEncoder().encode(opts.markdown.endsWith('\n') ? opts.markdown : `${opts.markdown}\n`);
   const hash = await sha256Hex(bytes);
 
-  const exactPath = folder ? `${folder}/${opts.name}` : opts.name;
-  const existing = await env.DB.prepare(
-    'SELECT id, path, folder, name, control_seq, sha256 FROM documents WHERE path = ?1 AND removed_at IS NULL',
-  )
-    .bind(exactPath)
-    .first<{ id: string; path: string; folder: string; name: string; control_seq: number | null; sha256: string | null }>();
-
-  if (existing && existing.sha256 === hash) {
-    return {
-      documentId: existing.id,
-      path: existing.path,
-      folder: existing.folder,
-      name: existing.name,
-      controlSeq: existing.control_seq,
-      alreadySaved: true,
-    };
-  }
-
-  let finalName = opts.name;
-  if (existing) {
-    const dot = opts.name.lastIndexOf('.');
-    const stem = dot > 0 ? opts.name.slice(0, dot) : opts.name;
-    const ext = dot > 0 ? opts.name.slice(dot) : '';
-    finalName = `${stem}-${hash.slice(0, 8)}${ext}`;
-  }
-  const finalPath = folder ? `${folder}/${finalName}` : finalName;
-
-  const conflict = await env.DB.prepare(
-    'SELECT id, path, folder, name, control_seq FROM documents WHERE path = ?1 AND removed_at IS NULL',
-  )
-    .bind(finalPath)
-    .first<{ id: string; path: string; folder: string; name: string; control_seq: number | null }>();
-  if (conflict) {
-    return {
-      documentId: conflict.id,
-      path: conflict.path,
-      folder: conflict.folder,
-      name: conflict.name,
-      controlSeq: conflict.control_seq,
-      alreadySaved: true,
-    };
-  }
+  const slot = await resolveDocumentSlot(env.DB, folder, opts.name, hash);
+  if ('existing' in slot) return slot.existing;
 
   const docId = crypto.randomUUID();
   const r2Key = crypto.randomUUID();
@@ -135,7 +180,7 @@ export async function storeRoomMarkdown(
       'INSERT INTO documents (id, path, folder, name, kind, content_type, size, sha256, pages, r2_key, source, uploaded_by, updated_at, control_seq) ' +
         `VALUES (?1, ?2, ?3, ?4, 'markdown', ?5, ?6, ?7, NULL, ?8, 'mirror', ?9, ?10, ${NEXT_CONTROL_SEQ_SQL})`,
     )
-      .bind(docId, finalPath, folder, finalName, MARKDOWN, bytes.byteLength, hash, r2Key, opts.uploadedBy, opts.now.toISOString())
+      .bind(docId, slot.finalPath, folder, slot.finalName, MARKDOWN, bytes.byteLength, hash, r2Key, opts.uploadedBy, opts.now.toISOString())
       .run();
   } catch (error) {
     await env.FILES.delete(r2Key);
@@ -145,9 +190,9 @@ export async function storeRoomMarkdown(
   const inserted = await env.DB.prepare('SELECT control_seq FROM documents WHERE id = ?1').bind(docId).first<{ control_seq: number | null }>();
   return {
     documentId: docId,
-    path: finalPath,
+    path: slot.finalPath,
     folder,
-    name: finalName,
+    name: slot.finalName,
     controlSeq: inserted?.control_seq ?? null,
     alreadySaved: false,
   };
@@ -279,8 +324,93 @@ async function postArtifact(c: RequestContext): Promise<Response> {
   return json(saved);
 }
 
+const PLAIN_KINDS = new Set(['markdown', 'csv', 'text']);
+
+async function putUpload(c: RequestContext): Promise<Response> {
+  if (!canPerform(c.member.role, 'setCompany')) return errorJson('forbidden', 403);
+
+  const folder = (c.request.headers.get('X-Upload-Folder') ?? '').trim();
+  if (!STARTER_FOLDER_IDS.includes(folder)) return json({ error: 'invalid_request', field: 'folder' }, 400);
+
+  const name = sanitizeUploadName(uploadNameHeader(c.request));
+  if (!name || name === 'CLAUDE.md') return errorJson('bad_name', 400);
+  if (holdsPrintedNumber(name)) return errorJson('pii_in_name', 422);
+  const type = uploadTypeOf(name);
+  if (!type) return errorJson('type_not_allowed', 415);
+
+  const length = checkContentLength(c.request.headers.get('Content-Length'));
+  if (!length.ok) return errorJson(length.error, length.status);
+  if (!c.request.body) return errorJson('empty_file', 400);
+
+  const { head, stream } = await peekStream(c.request.body, HEAD_BYTES);
+  if (!matchesMagic(type, head)) {
+    await stream.cancel();
+    return errorJson('content_mismatch', 415);
+  }
+
+  const id = crypto.randomUUID();
+  const r2Key = crypto.randomUUID();
+  const scan = activeContentGuard(scanKindOf(head));
+  const pii = printedNumberGuard(PLAIN_KINDS.has(type.kind));
+  let stored: { etag: string; sha256: string } | null = null;
+  try {
+    stored = await putExactly(c, r2Key, stream.pipeThrough(scan.stream).pipeThrough(pii.stream), length.size, type.contentType);
+  } catch {
+    // Aborted or mismatched body length; delete partial object below.
+  }
+
+  const refused = scan.finding();
+  if (!stored || refused) {
+    await c.env.FILES.delete(r2Key);
+    if (!refused) return errorJson('incomplete_body', 400);
+    console.warn('dataroom_upload_active_content', refused);
+    return errorJson('active_content', 422);
+  }
+  if (pii.found()) {
+    await c.env.FILES.delete(r2Key);
+    return errorJson('pii_in_file', 422);
+  }
+
+  const slot = await resolveDocumentSlot(c.env.DB, folder, name, stored.sha256);
+  if ('existing' in slot) {
+    await c.env.FILES.delete(r2Key);
+    return json({ ...slot.existing, id: slot.existing.documentId }, 200);
+  }
+
+  const now = new Date().toISOString();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO documents (id, path, folder, name, kind, content_type, size, sha256, etag, pages, r2_key, source, uploaded_by, updated_at, control_seq) ' +
+        `VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?12, ?8, NULL, ?9, 'mirror', ?10, ?11, ${NEXT_CONTROL_SEQ_SQL})`,
+    )
+      .bind(id, slot.finalPath, folder, slot.finalName, type.kind, type.contentType, length.size, stored.etag, r2Key, c.member.email, now, stored.sha256)
+      .run();
+  } catch (error) {
+    await c.env.FILES.delete(r2Key);
+    throw error;
+  }
+
+  const inserted = await c.env.DB.prepare('SELECT control_seq FROM documents WHERE id = ?1').bind(id).first<{ control_seq: number | null }>();
+  await audit(c, 'upload', id);
+  return json(
+    {
+      id,
+      documentId: id,
+      path: slot.finalPath,
+      folder,
+      name: slot.finalName,
+      kind: type.kind,
+      size: length.size,
+      controlSeq: inserted?.control_seq ?? null,
+      alreadySaved: false,
+    },
+    201,
+  );
+}
+
 export const routes: Route[] = [
   { method: 'GET', path: '/api/dataroom/starter', handler: getStarter },
   { method: 'POST', path: '/api/dataroom/starter', handler: postStarter },
   { method: 'POST', path: '/api/dataroom/artifact', handler: postArtifact },
+  { method: 'PUT', path: '/api/dataroom/upload', handler: putUpload },
 ];

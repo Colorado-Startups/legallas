@@ -7,6 +7,7 @@ import type { EmberStatus, TrackVisualState } from './quests-model.ts';
 declare const ROOM_STORED_NAME: string | undefined;
 
 export const THEME_KEY = `${typeof ROOM_STORED_NAME === 'string' ? ROOM_STORED_NAME : 'legallas'}-adventure-theme`;
+export const MISSION_STORAGE_KEY = `${typeof ROOM_STORED_NAME === 'string' ? ROOM_STORED_NAME : 'legallas'}-adventure-mission`;
 export const NIGHT_CITADEL_THEME = 'night-citadel';
 
 export interface StageWorldState {
@@ -17,6 +18,7 @@ export interface StageWorldState {
   folderFileCounts: readonly number[];
   emberStatus: EmberStatus;
   holdActive: boolean | null;
+  missionTracks?: readonly string[];
 }
 
 export interface StageController {
