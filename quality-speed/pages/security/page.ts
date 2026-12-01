@@ -2,7 +2,7 @@
 // The Security page: counts and pass marks only, so no finding, path, package or advisory reaches the site. Its one
 // infographic is a shield of the layers that keep a weakness out, each lit only as far as today's readings prove it.
 import type { PageContext, PageOutput } from '../../core/build.ts';
-import { bullets, dataTable, dotMatrix, esc, markKey, meter, metricBullet, roadTo100, totalOf, trend } from '../../core/charts/index.ts';
+import { bullets, dataTable, dotMatrix, esc, markKey, metricBullet, roadTo100, totalOf, trend } from '../../core/charts/index.ts';
 import { fixGain } from '../../core/charts/road.ts';
 import type { Metric } from '../../contract/format.ts';
 
@@ -18,7 +18,6 @@ const LAYERS: readonly { label: string; ids: readonly string[] }[] = [
   { label: 'Packages', ids: ['alerts_critical_high_open', 'alerts_medium_low_open', 'osv_vulnerabilities_open'] },
   { label: 'Code', ids: ['sast_findings_open'] },
   { label: 'Practices', ids: ['scorecard_checks_at_goal'] },
-  { label: 'Keys', ids: ['key_age_max_days'] },
 ];
 
 /** Each metric's full name for the tables, which the word budget leaves out, and one word for Road to 100, which it doesn't. */
@@ -32,7 +31,6 @@ const NAMES: Readonly<Record<string, { full: string; short: string }>> = {
   forbidden_paths_in_history: { full: 'Forbidden paths in history', short: 'Paths' },
   case_paths_ignored: { full: 'Case paths ignored', short: 'Ignored' },
   secret_scan_gate_coverage: { full: 'Secret scan on every commit', short: 'Gate' },
-  key_age_max_days: { full: 'Oldest key', short: 'Keys' },
   scanner_drills_passing: { full: 'Planted drills found', short: 'Drills' },
   time_to_fix_critical_high_hours: { full: 'Fix critical and high', short: 'Fix high' },
   time_to_fix_medium_low_hours: { full: 'Fix medium and low', short: 'Fix medium' },
@@ -158,8 +156,6 @@ export function render(context: PageContext): PageOutput {
   };
   const layers = LAYERS.map((layer) => ({ label: layer.label, score: layerScore(layer.ids, (id) => scoreOf(context, id)) }));
   const checks = context.detail?.checks ?? {};
-  const keyAge = byId('key_age_max_days');
-  const keyMeter = keyAge?.value !== null && keyAge?.value !== undefined ? meter({ label: 'Oldest key', value: keyAge.value, limit: keyAge.goal, unit: 'days' }) : '';
   const drills = dotMatrix({
     caption: 'Planted drills',
     rows: ['Found'],
@@ -173,7 +169,7 @@ export function render(context: PageContext): PageOutput {
 
   // The build draws the page's ring, and Road to 100 draws its own. A trend line scores nothing, so it waits for a second run.
   const body =
-    `<div class="qs-grid-2">${shield(layers)}<div>${drills}${keyMeter}</div></div>` +
+    `<div class="qs-grid-2">${shield(layers)}<div>${drills}</div></div>` +
     markKey() +
     bullets('Open', [
       bullet('alerts_critical_high_open', 'Open high'),

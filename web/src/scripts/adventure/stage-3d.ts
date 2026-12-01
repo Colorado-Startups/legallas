@@ -51,6 +51,17 @@ function shortestAngleDiff(from: number, to: number): number {
   return diff;
 }
 
+async function fetchAssetSlots(): Promise<Record<'avatar' | 'table', boolean>> {
+  try {
+    const res = await fetch('/api/adventure/assets', { credentials: 'same-origin' });
+    if (!res.ok) return { avatar: false, table: false };
+    const data = (await res.json()) as { slots?: Partial<Record<'avatar' | 'table', boolean>> };
+    return { avatar: Boolean(data.slots?.avatar), table: Boolean(data.slots?.table) };
+  } catch {
+    return { avatar: false, table: false };
+  }
+}
+
 async function fetchGlb(loader: GLTFLoader, slot: 'avatar' | 'table'): Promise<GLTF | null> {
   try {
     const res = await fetch(`/api/adventure/assets/${slot}`, { credentials: 'same-origin' });
@@ -220,9 +231,13 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   const motes = new THREE.Points(moteGeo, moteMat);
   scene.add(motes);
 
-  // Load GLB table & guide avatar
+  // Check optional R2 GLB slots first so procedural rooms never trigger avoidable 404 requests.
   const loader = new GLTFLoader();
-  const [avatarGltf, tableGltf] = await Promise.all([fetchGlb(loader, 'avatar'), fetchGlb(loader, 'table')]);
+  const slots = await fetchAssetSlots();
+  const [avatarGltf, tableGltf] = await Promise.all([
+    slots.avatar ? fetchGlb(loader, 'avatar') : Promise.resolve(null),
+    slots.table ? fetchGlb(loader, 'table') : Promise.resolve(null),
+  ]);
 
   let tableRoot: THREE.Object3D;
   if (tableGltf) {
