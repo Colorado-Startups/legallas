@@ -21,9 +21,12 @@ import { clientInfo } from '../audit.ts';
 import { canPerform } from '../auth.ts';
 import { landCounselDraft } from '../counsel-drafts.ts';
 import { readLimited } from '../comments.ts';
+import { draftText, type DraftRow } from '../draft-text.ts';
 import type { RequestContext } from '../env.ts';
+import { sanitizeUploadName } from '../files-upload.ts';
 import { withSecurityHeaders } from '../headers.ts';
 import { errorJson, isAllowedDocumentRead, json } from '../http.ts';
+import { STARTER_FOLDER_IDS, storeRoomMarkdown } from './dataroom.ts';
 import {
   approvedDraft,
   approveProposal,
@@ -159,11 +162,63 @@ async function visual(c: RequestContext): Promise<Response> {
   return withSecurityHeaders(new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }), 'visual');
 }
 
+const SAVEABLE_KINDS = new Set(['draft_document', 'filled_template', 'prepared_filing', 'prepared_message']);
+
+async function readOptionalFolder(c: RequestContext): Promise<string | Response> {
+  const type = c.request.headers.get('Content-Type') ?? '';
+  if (!type) {
+    const raw = await readLimited(c.request, 2048);
+    if (raw === null) return errorJson('payload_too_large', 413);
+    if (!raw.trim()) return STARTER_FOLDER_IDS[0]!;
+    return errorJson('unsupported_media_type', 415);
+  }
+  const input = await readObject(c);
+  if (input instanceof Response) return input;
+  const rawFolder = field(input.value, 'folder');
+  if (rawFolder === undefined || rawFolder === null || rawFolder === '') return STARTER_FOLDER_IDS[0]!;
+  if (typeof rawFolder !== 'string' || !STARTER_FOLDER_IDS.includes(rawFolder)) {
+    return json({ error: 'invalid_request', field: 'folder' }, 400);
+  }
+  return rawFolder;
+}
+
+async function saveToRoom(c: RequestContext): Promise<Response> {
+  if (!canPerform(c.member.role, 'setCompany')) return errorJson('forbidden', 403);
+  const folder = await readOptionalFolder(c);
+  if (folder instanceof Response) return folder;
+
+  const id = c.params.id!;
+  if (!ID.test(id)) return errorJson('not_found', 404);
+
+  const row = await c.env.DB.prepare(
+    'SELECT p.kind, p.status, p.title, p.body, p.final_title, p.final_body, p.via, p.proposed_by, p.created_at, p.decided_by, p.decided_at, ' +
+      '(SELECT 1 FROM proposal_visuals v WHERE v.proposal_id = p.id) AS is_visual FROM proposals p WHERE p.id = ?1',
+  )
+    .bind(id)
+    .first<DraftRow & { kind: string; status: string; is_visual: number | null }>();
+
+  if (!row) return errorJson('not_found', 404);
+  if (row.status !== 'approved') return errorJson('not_approved', 409);
+  if (!SAVEABLE_KINDS.has(row.kind) || row.is_visual !== null) return errorJson('not_draft', 409);
+
+  const baseTitle = (row.final_title ?? row.title).trim();
+  const name = sanitizeUploadName(`${baseTitle}.md`) ?? `proposal-${id.slice(0, 8)}.md`;
+  const saved = await storeRoomMarkdown(c.env, {
+    folder,
+    name,
+    markdown: draftText(row),
+    uploadedBy: c.member.email,
+    now: new Date(),
+  });
+  return json(saved);
+}
+
 export const routes: Route[] = [
   { method: 'GET', path: '/api/proposals', handler: list },
   { method: 'GET', path: '/api/proposals/:id', handler: one },
   { method: 'POST', path: '/api/proposals/:id/approve', handler: approve },
   { method: 'POST', path: '/api/proposals/:id/reject', handler: reject },
+  { method: 'POST', path: '/api/proposals/:id/save-to-room', handler: saveToRoom },
   { method: 'GET', path: '/api/proposals/:id/draft', handler: draft },
   { method: 'GET', path: '/api/proposals/:id/visual', handler: visual },
 ];

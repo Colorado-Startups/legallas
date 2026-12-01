@@ -80,6 +80,7 @@ test('off by default: every proposals path answers exactly like a path that does
       ['GET', '/api/proposals/abc/visual'],
       ['POST', '/api/proposals/abc/approve'],
       ['POST', '/api/proposals/abc/reject'],
+      ['POST', '/api/proposals/abc/save-to-room'],
       ['DELETE', '/api/proposals/abc'],
     ];
     for (const [method, path] of paths) {

@@ -21,6 +21,7 @@ import { matchRoute, type Route } from './router.ts';
 import { routes as checkRoutes } from './routes/checks.ts';
 import { routes as checklistRoutes } from './routes/checklist.ts';
 import { routes as commentRoutes } from './routes/comments.ts';
+import { routes as dataroomRoutes } from './routes/dataroom.ts';
 import { routes as entityMatrixRoutes } from './routes/entity-matrix.ts';
 import { routes as fileRoutes } from './routes/files.ts';
 import { routes as holdRoutes } from './routes/hold.ts';
@@ -44,7 +45,7 @@ import { trackSignIn } from './signins.ts';
 import { isSyncPath, syncEnabled } from './sync.ts';
 
 /** The core's routes. */
-export const CORE_ROUTES: readonly Route[] = [...meRoutes, ...fileRoutes, ...commentRoutes, ...checkRoutes, ...OWNER_ROOM_ROUTES, ...holdRoutes, ...versionRoutes, ...litigationRoutes, ...entityMatrixRoutes, ...questRoutes, ...adventureAssetRoutes];
+export const CORE_ROUTES: readonly Route[] = [...meRoutes, ...fileRoutes, ...commentRoutes, ...checkRoutes, ...OWNER_ROOM_ROUTES, ...holdRoutes, ...versionRoutes, ...litigationRoutes, ...entityMatrixRoutes, ...questRoutes, ...adventureAssetRoutes, ...dataroomRoutes];
 
 /**
  * Every route the room serves: the core's, then the ones packages added (extensions.ts), read per request, then the
