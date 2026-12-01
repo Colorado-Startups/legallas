@@ -1,0 +1,145 @@
+---
+// Act I Formation Quest HUD: 5-region campaign progression, interactive Entity Forge, 30-day Section 83(b) Ember Clock,
+// and highlighted Fight-Deciding Clause Runes backed by D1 migration 0032 (/api/quests).
+import { ANY_DEADLINE, ELECTION_83B, SHORT_LINE, TAX_LINE } from '../../../worker/product-notices.ts';
+import { ACT_I_REGIONS, ENTITY_PATH_OPTIONS, FIGHT_DECIDING_RUNES } from '../../scripts/adventure/quests-model.ts';
+---
+
+<section class="adv-hud" data-quest-hud aria-labelledby="hud-title">
+  <!-- Campaign XP & 5-Region Progression Strip -->
+  <div class="hud-banner">
+    <div class="hud-banner__meta">
+      <div>
+        <span class="t-label">Act I Campaign</span>
+        <h2 id="hud-title" class="t-h2">Formation Realm</h2>
+      </div>
+      <div class="hud-level">
+        <span class="c-chip" data-hud-level>Level 1</span>
+        <span class="t-mono" data-hud-xp>0 XP</span>
+      </div>
+    </div>
+    <progress class="hud-progress" data-hud-xp-bar max="250" value="0"></progress>
+    <p class="t-caption hud-status" data-hud-status role="status">Loading formation campaign progress.</p>
+    <nav class="hud-regions" aria-label="Act I Formation Regions" data-hud-regions>
+      {
+        ACT_I_REGIONS.map((r, index) => (
+          <button
+            type="button"
+            class="c-button hud-region-btn"
+            data-region-btn={r.id}
+            aria-pressed={index === 0 ? 'true' : 'false'}
+          >
+            <span class="u-mono">{r.order}.</span>
+            <span>{r.title}</span>
+            <span class="c-chip hud-region-count" data-region-count={r.id}>0/2</span>
+          </button>
+        ))
+      }
+    </nav>
+  </div>
+
+  <!-- Two-Column Workspace: Entity Forge + 83(b) Ember Clock | Region Quest Board -->
+  <div class="hud-grid">
+    <div class="hud-col">
+      <!-- 30-Day Section 83(b) Ember Clock -->
+      <article class="hud-card" data-ember-card data-ember-status="unscheduled" aria-labelledby="ember-title">
+        <div class="hud-card__head">
+          <h3 id="ember-title" class="t-h3">Section 83(b) Ember Clock</h3>
+          <span class="c-chip hud-ember-badge" data-ember-badge>Not scheduled</span>
+        </div>
+        <p class="t-ui-strong" data-ember-headline>Set incorporation date in Entity Forge</p>
+        <p class="t-small hud-muted" data-ember-detail>
+          Recording the incorporation or stock transfer date starts the 30-day calendar countdown.
+        </p>
+        <p class="t-caption hud-notice">
+          <strong>{ELECTION_83B.title}</strong> {ELECTION_83B.body}
+        </p>
+        <p class="t-caption hud-muted">{ANY_DEADLINE.title} {ANY_DEADLINE.body}</p>
+      </article>
+
+      <!-- Interactive Entity Forge -->
+      <article class="hud-card" aria-labelledby="forge-title">
+        <div class="hud-card__head">
+          <h3 id="forge-title" class="t-h3">Entity Forge</h3>
+          <a class="t-small" href="/entity/">Full comparison</a>
+        </div>
+        <form class="hud-forge-form" data-entity-forge>
+          <fieldset class="hud-forge-options">
+            <legend class="t-small">Select entity path</legend>
+            {
+              ENTITY_PATH_OPTIONS.map((opt) => (
+                <label class="hud-radio">
+                  <input type="radio" name="entityPath" value={opt.id} />
+                  <span>
+                    <strong>{opt.label}</strong>
+                    <span class="t-caption hud-muted">{opt.note}</span>
+                  </span>
+                </label>
+              ))
+            }
+          </fieldset>
+
+          <label class="hud-field">
+            <span class="t-small">Incorporation / transfer date</span>
+            <input class="c-input u-mono" type="date" name="incorporationDate" data-forge-date />
+          </label>
+
+          <label class="hud-field">
+            <span class="t-small">Registered agent (optional)</span>
+            <input class="c-input" type="text" name="registeredAgent" maxlength="120" placeholder="Agent name" data-forge-agent />
+          </label>
+
+          <label class="hud-check">
+            <input type="checkbox" name="election83bFiled" data-forge-filed />
+            <span class="t-small">Section 83(b) election mailed and recorded</span>
+          </label>
+
+          <div class="hud-forge-actions">
+            <button type="submit" class="c-button c-button--primary" data-forge-save>Save Entity Forge</button>
+            <a class="c-button" href="/checklist/">Checklist</a>
+          </div>
+          <p class="t-caption hud-status" data-forge-status role="status"></p>
+        </form>
+        <p class="t-caption hud-muted">{TAX_LINE}</p>
+      </article>
+    </div>
+
+    <!-- Active Region Quest Board -->
+    <div class="hud-col">
+      <article class="hud-card" aria-labelledby="board-title">
+        <div class="hud-card__head">
+          <div>
+            <h3 id="board-title" class="t-h3" data-board-title>Entity Forge</h3>
+            <p class="t-small hud-muted" data-board-subtitle>Jurisdiction, corporate form, and registered agent</p>
+          </div>
+          <a class="c-button c-button--quiet" href="/entity/" data-board-link>Open Entity choice</a>
+        </div>
+        <ul class="hud-quest-list" data-quest-list></ul>
+      </article>
+
+      <!-- Highlighted Fight-Deciding Clause Runes -->
+      <article class="hud-card" aria-labelledby="runes-title">
+        <div class="hud-card__head">
+          <h3 id="runes-title" class="t-h3">Fight-Deciding Clause Runes</h3>
+          <span class="c-chip">Important clauses</span>
+        </div>
+        <ul class="hud-rune-list" data-rune-list>
+          {
+            FIGHT_DECIDING_RUNES.map((rune) => (
+              <li class="hud-rune" data-rune-region={rune.region} data-important={rune.important ? 'true' : undefined}>
+                <div class="hud-rune__head">
+                  <strong>{rune.title}</strong>
+                  <span class="c-chip hud-rune-tag">Important</span>
+                </div>
+                <p class="t-small hud-muted">{rune.rule}</p>
+                <a class="t-caption" href={rune.href}>{rune.hrefLabel}</a>
+              </li>
+            ))
+          }
+        </ul>
+      </article>
+    </div>
+  </div>
+
+  <p class="t-caption hud-muted">{SHORT_LINE}</p>
+</section>

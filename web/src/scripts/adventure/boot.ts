@@ -121,12 +121,13 @@ export async function startAdventure(
   if (!supportsWebGL(doc)) {
     if (fallback) fallback.hidden = false;
     setStatus('WebGL is unavailable in this browser; showing the static stage view.');
+    void import('./quests.ts').then((m) => m.mountFormationHud(doc, null));
     return null;
   }
 
   try {
     setStatus('Loading 3D stage.');
-    const mod = await loadStage();
+    const [mod, hud] = await Promise.all([loadStage(), import('./quests.ts')]);
     controller = await mod.mountStage(mount, {
       paused,
       nightCitadel,
@@ -135,10 +136,12 @@ export async function startAdventure(
     if (fallback) fallback.hidden = true;
     controller.setTheme(nightCitadel);
     controller.setPaused(paused);
+    void hud.mountFormationHud(doc, controller);
     return controller;
   } catch {
     if (fallback) fallback.hidden = false;
     setStatus('Could not start the 3D stage; showing the static stage view.');
+    void import('./quests.ts').then((m) => m.mountFormationHud(doc, null));
     return null;
   }
 }
