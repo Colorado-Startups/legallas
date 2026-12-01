@@ -119,6 +119,8 @@ interface MonumentRig {
   ring: THREE.Mesh;
   ringMat: THREE.MeshStandardMaterial;
   coreMat: THREE.MeshStandardMaterial;
+  bossGroup: THREE.Group;
+  bossMat: THREE.MeshStandardMaterial;
   pct: number;
   state: TrackVisualState;
   pinBtn: HTMLButtonElement | null;
@@ -130,6 +132,16 @@ interface SparkBurst {
   velocities: Float32Array;
   age: number;
   duration: number;
+}
+
+interface ArrowStrike {
+  group: THREE.Group;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  age: number;
+  duration: number;
+  trackId: string;
+  shattered: boolean;
 }
 
 function tagTrack(obj: THREE.Object3D, id: string, targets: THREE.Object3D[]): void {
@@ -306,6 +318,48 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   applyIdlePosture(1, 0);
   scene.add(avatarRoot);
 
+  // Z-Target lock-on reticle floating over active station + 6 miniature 3D Table Relics
+  const reticleMat = new THREE.MeshStandardMaterial({
+    color: 0xe3c888,
+    emissive: 0x3b9874,
+    emissiveIntensity: 1.15,
+    roughness: 0.25,
+    metalness: 0.7,
+  });
+  const reticleGroup = new THREE.Group();
+  const reticleRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.015, 6, 28), reticleMat);
+  reticleRing.rotation.x = Math.PI / 2;
+  const reticleDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), reticleMat);
+  reticleDiamond.position.y = 0.16;
+  reticleGroup.add(reticleRing, reticleDiamond);
+  scene.add(reticleGroup);
+
+  const tableRelics = new Map<string, THREE.Mesh>();
+  const relicGroup = new THREE.Group();
+  const relicMat = new THREE.MeshStandardMaterial({
+    color: 0xe3c888,
+    emissive: 0x6f5319,
+    emissiveIntensity: 0.7,
+    roughness: 0.28,
+    metalness: 0.8,
+  });
+  for (let i = 0; i < STATIONS.length; i += 1) {
+    const spec = STATIONS[i]!;
+    const a = (i / STATIONS.length) * Math.PI * 2 + 0.35;
+    const relicGeo =
+      i % 3 === 0
+        ? new THREE.CylinderGeometry(0.055, 0.06, 0.05, 8)
+        : i % 3 === 1
+          ? new THREE.OctahedronGeometry(0.055, 0)
+          : new THREE.TorusGeometry(0.048, 0.016, 6, 16);
+    const relic = new THREE.Mesh(relicGeo, relicMat);
+    relic.position.set(Math.cos(a) * 0.42, floorY + 0.87, Math.sin(a) * 0.42);
+    relic.visible = false;
+    relicGroup.add(relic);
+    tableRelics.set(spec.id, relic);
+  }
+  scene.add(relicGroup);
+
   // Build 6 distinct architectural monuments + projected 3D waypoint pins
   const pickTargets: THREE.Object3D[] = [];
   const monuments = new Map<string, MonumentRig>();
@@ -349,6 +403,23 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       roughness: 0.28,
       metalness: 0.5,
     });
+
+    // Hovering Shadow Threat boss above incomplete stations (disappears at 0 HP)
+    const bossMat = new THREE.MeshStandardMaterial({
+      color: 0x6b1e23,
+      emissive: 0x9b2229,
+      emissiveIntensity: 0.95,
+      roughness: 0.32,
+      metalness: 0.45,
+    });
+    const bossGroup = new THREE.Group();
+    bossGroup.position.set(0, 0.74, 0);
+    const bossBody = new THREE.Mesh(new THREE.IcosahedronGeometry(0.125, 0), bossMat);
+    const bossHalo = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.012, 6, 20), bossMat);
+    bossHalo.rotation.x = 1.05;
+    bossGroup.add(bossBody, bossHalo);
+    tagTrack(bossBody, spec.id, pickTargets);
+    group.add(bossGroup);
 
     let updateVisual: MonumentRig['updateVisual'] = () => {};
 
@@ -523,6 +594,8 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       ring,
       ringMat,
       coreMat,
+      bossGroup,
+      bossMat,
       pct: 0,
       state: 'idle',
       pinBtn,
@@ -530,7 +603,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     });
   }
 
-  options.onStatus('War Room ready. Click any 3D monument or waypoint pin to inspect or update your startup.');
+  options.onStatus('War Room ready. Move with WASD/Arrows or click any 3D monument or Z-target to act.');
 
   let paused = options.paused;
   let disposed = false;
@@ -540,6 +613,13 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   let desiredPos: THREE.Vector3 | null = null;
   let desiredTarget: THREE.Vector3 | null = null;
   let activeSpark: SparkBurst | null = null;
+  let activeArrow: ArrowStrike | null = null;
+  let keyControlled = false;
+  let lastProximityTrack = '';
+  const pressedKeys = new Set<string>();
+  const moveForward = new THREE.Vector3();
+  const moveRight = new THREE.Vector3();
+  const moveDelta = new THREE.Vector3();
   let worldState: StageWorldState = {
     activeTrackId: 'entity-forge',
     trackStates: { 'entity-forge': 'active' },
@@ -548,6 +628,9 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     folderFileCounts: [0, 0, 0, 0, 0, 0],
     emberStatus: 'unscheduled',
     holdActive: null,
+    defeatedTracks: [],
+    bossHpByTrack: {},
+    lockedTrackId: 'entity-forge',
   };
 
   const raycaster = new THREE.Raycaster();
@@ -557,12 +640,32 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   let pointerDownPos: { x: number; y: number } | null = null;
 
   const paintMonuments = () => {
+    const defeatedSet = new Set(worldState.defeatedTracks ?? []);
+    const lockId = worldState.lockedTrackId ?? worldState.activeTrackId;
     for (const [id, rig] of monuments.entries()) {
       const state = worldState.trackStates[id] ?? (id === worldState.activeTrackId ? 'active' : 'idle');
       const inMission = !worldState.missionTracks || worldState.missionTracks.length === 0 || worldState.missionTracks.includes(id);
       const dimmed = !inMission && id !== worldState.activeTrackId;
       rig.state = state;
       rig.pct = worldState.trackPcts[id] ?? 0;
+
+      const bossHp = worldState.bossHpByTrack?.[id] ?? (defeatedSet.has(id) ? 0 : Math.max(10, 100 - rig.pct));
+      const alive = bossHp > 0 && !defeatedSet.has(id);
+      rig.bossGroup.visible = alive;
+      if (alive) {
+        const s = 0.58 + 0.42 * (bossHp / 100);
+        rig.bossGroup.scale.setScalar(s);
+        rig.bossMat.emissiveIntensity = id === lockId ? 1.15 : 0.7;
+      }
+
+      const relic = tableRelics.get(id);
+      if (relic) relic.visible = defeatedSet.has(id);
+
+      if (id === lockId) {
+        reticleGroup.visible = true;
+        reticleGroup.position.set(rig.group.position.x, floorY + 0.94, rig.group.position.z);
+      }
+
       if (state === 'complete') {
         rig.ringMat.color.setHex(0x3b9874);
         rig.ringMat.emissive.setHex(0x286e52);
@@ -624,6 +727,46 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     activeSpark.points.geometry.dispose();
     (activeSpark.points.material as THREE.Material).dispose();
     activeSpark = null;
+  };
+
+  const clearArrow = () => {
+    if (!activeArrow) return;
+    scene.remove(activeArrow.group);
+    activeArrow.group.traverse((obj) => {
+      if ('geometry' in obj && obj.geometry instanceof THREE.BufferGeometry) obj.geometry.dispose();
+      if ('material' in obj && obj.material instanceof THREE.Material) obj.material.dispose();
+    });
+    activeArrow = null;
+  };
+
+  const spawnArrowStrike = (trackId: string, shattered = false) => {
+    const rig = monuments.get(trackId);
+    if (!rig || paused) {
+      spawnBurst(trackId);
+      return;
+    }
+    clearArrow();
+    const arrowGroup = new THREE.Group();
+    const arrowMat = new THREE.MeshStandardMaterial({
+      color: 0xf2cf72,
+      emissive: 0xe3b84c,
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+      metalness: 0.85,
+    });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.38, 6), arrowMat);
+    shaft.rotation.x = Math.PI / 2;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.1, 6), arrowMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = 0.22;
+    arrowGroup.add(shaft, tip);
+
+    const from = new THREE.Vector3(avatarRoot.position.x, floorY + 1.05, avatarRoot.position.z);
+    const to = new THREE.Vector3(rig.group.position.x, floorY + 0.74, rig.group.position.z);
+    arrowGroup.position.copy(from);
+    arrowGroup.lookAt(to);
+    scene.add(arrowGroup);
+    activeArrow = { group: arrowGroup, from, to, age: 0, duration: 0.36, trackId, shattered };
   };
 
   const spawnBurst = (trackId?: string) => {
@@ -720,19 +863,76 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       }
     }
 
-    // Move the guide avatar cleanly around the War Table toward the selected station, walking only while moving
-    const angleDiff = shortestAngleDiff(currentAvatarAngle, targetAvatarAngle);
-    const isWalking = Math.abs(angleDiff) > 0.035;
-    if (isWalking) {
-      const step = Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), dt * 2.1);
-      const nextAngle = currentAvatarAngle + step;
-      const nextX = Math.cos(nextAngle) * avatarOrbitRadius;
-      const nextZ = Math.sin(nextAngle) * avatarOrbitRadius;
-      lookTarget.set(nextX, avatarRoot.position.y, nextZ);
+    // Move avatar via WASD/Arrow keys (camera-relative on plinth ring) OR glide toward selected station
+    const keyForward = (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp') ? 1 : 0) - (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown') ? 1 : 0);
+    const keyStrafe = (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight') ? 1 : 0) - (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft') ? 1 : 0);
+    let isWalking = false;
+
+    if (keyForward !== 0 || keyStrafe !== 0) {
+      keyControlled = true;
+      isWalking = true;
+      camera.getWorldDirection(moveForward);
+      moveForward.y = 0;
+      if (moveForward.lengthSq() > 0.0001) moveForward.normalize();
+      moveRight.set(-moveForward.z, 0, moveForward.x);
+      moveDelta
+        .set(0, 0, 0)
+        .addScaledVector(moveForward, keyForward)
+        .addScaledVector(moveRight, keyStrafe)
+        .normalize()
+        .multiplyScalar(dt * 1.85);
+      let nx = avatarRoot.position.x + moveDelta.x;
+      let nz = avatarRoot.position.z + moveDelta.z;
+      const dist = Math.hypot(nx, nz);
+      if (dist > 2.15) {
+        nx = (nx / dist) * 2.15;
+        nz = (nz / dist) * 2.15;
+      } else if (dist < 0.88 && dist > 0.001) {
+        nx = (nx / dist) * 0.88;
+        nz = (nz / dist) * 0.88;
+      }
+      lookTarget.set(nx, avatarRoot.position.y, nz);
       avatarRoot.lookAt(lookTarget);
-      avatarRoot.position.x = nextX;
-      avatarRoot.position.z = nextZ;
-      currentAvatarAngle = nextAngle;
+      avatarRoot.position.x = nx;
+      avatarRoot.position.z = nz;
+      currentAvatarAngle = Math.atan2(nz, nx);
+      targetAvatarAngle = currentAvatarAngle;
+
+      // Auto-select station if the user runs close to a different monument
+      for (const st of STATIONS) {
+        const sx = Math.cos(st.angle) * st.radius;
+        const sz = Math.sin(st.angle) * st.radius;
+        if (Math.hypot(nx - sx, nz - sz) < 0.78) {
+          if (st.id !== worldState.activeTrackId && lastProximityTrack !== st.id) {
+            lastProximityTrack = st.id;
+            options.onSelectTrack?.(st.id);
+          }
+          break;
+        }
+      }
+    } else if (!keyControlled) {
+      const angleDiff = shortestAngleDiff(currentAvatarAngle, targetAvatarAngle);
+      isWalking = Math.abs(angleDiff) > 0.035;
+      if (isWalking) {
+        const step = Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), dt * 2.1);
+        const nextAngle = currentAvatarAngle + step;
+        const nextX = Math.cos(nextAngle) * avatarOrbitRadius;
+        const nextZ = Math.sin(nextAngle) * avatarOrbitRadius;
+        lookTarget.set(nextX, avatarRoot.position.y, nextZ);
+        avatarRoot.lookAt(lookTarget);
+        avatarRoot.position.x = nextX;
+        avatarRoot.position.z = nextZ;
+        currentAvatarAngle = nextAngle;
+      } else {
+        const activeSt = STATIONS.find((s) => s.id === worldState.activeTrackId);
+        if (activeSt) {
+          lookTarget.set(Math.cos(activeSt.angle) * activeSt.radius, avatarRoot.position.y, Math.sin(activeSt.angle) * activeSt.radius);
+          avatarRoot.lookAt(lookTarget);
+        }
+      }
+    }
+
+    if (isWalking) {
       idleBlend = Math.max(0, idleBlend - dt * 6);
       if (walkAction) {
         walkAction.paused = false;
@@ -753,19 +953,35 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
         idleAction.paused = false;
         idleAction.setEffectiveWeight(idleBlend);
       }
-      const activeSt = STATIONS.find((s) => s.id === worldState.activeTrackId);
-      if (activeSt) {
-        lookTarget.set(Math.cos(activeSt.angle) * activeSt.radius, avatarRoot.position.y, Math.sin(activeSt.angle) * activeSt.radius);
-        avatarRoot.lookAt(lookTarget);
-      }
     }
 
     if (mixer) mixer.update(dt);
     applyIdlePosture(idleBlend, elapsed);
     motes.rotation.y += dt * 0.06;
 
+    // Animate Z-Target reticle, Shadow Threat bosses, and unlocked Table Relics
+    reticleGroup.rotation.y += dt * 1.9;
+    reticleGroup.position.y = floorY + 0.94 + Math.sin(elapsed * 3.4) * 0.04;
     for (const rig of monuments.values()) {
       rig.updateVisual(worldState, dt, elapsed);
+      if (rig.bossGroup.visible) {
+        rig.bossGroup.rotation.y += dt * 1.4;
+        rig.bossGroup.position.y = 0.74 + Math.sin(elapsed * 2.8 + rig.spec.angle) * 0.05;
+      }
+    }
+    for (const relic of tableRelics.values()) {
+      if (relic.visible) relic.rotation.y += dt * 0.8;
+    }
+
+    if (activeArrow) {
+      activeArrow.age += dt;
+      const t = Math.min(1, activeArrow.age / activeArrow.duration);
+      activeArrow.group.position.lerpVectors(activeArrow.from, activeArrow.to, t);
+      if (t >= 1) {
+        const hitTrackId = activeArrow.trackId;
+        clearArrow();
+        spawnBurst(hitTrackId);
+      }
     }
 
     if (activeSpark) {
@@ -850,6 +1066,39 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
   };
   document.addEventListener('visibilitychange', onVisibility);
 
+  const isEditableTarget = (el: EventTarget | null): boolean => {
+    if (!(el instanceof HTMLElement)) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+    if (event.code === 'KeyZ') {
+      const idx = STATIONS.findIndex((s) => s.id === (worldState.lockedTrackId ?? worldState.activeTrackId));
+      const next = STATIONS[(idx + 1) % STATIONS.length]!;
+      options.onSelectTrack?.(next.id);
+      return;
+    }
+    if (/^(?:KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/.test(event.code)) {
+      if (event.code.startsWith('Arrow')) event.preventDefault();
+      pressedKeys.add(event.code);
+    }
+  };
+
+  const onKeyUp = (event: KeyboardEvent) => {
+    pressedKeys.delete(event.code);
+  };
+
+  const onWindowBlur = () => {
+    pressedKeys.clear();
+  };
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onWindowBlur);
+
   const observer = new ResizeObserver((entries) => {
     const entry = entries[0];
     if (!entry || disposed) return;
@@ -885,6 +1134,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     resetView() {
       desiredPos = null;
       desiredTarget = null;
+      keyControlled = false;
       camera.position.copy(DEFAULT_CAMERA);
       controls.target.copy(DEFAULT_TARGET);
       controls.update();
@@ -894,6 +1144,7 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
       const st = STATIONS.find((s) => s.id === regionId);
       const preset = REGION_CAMERA[regionId];
       if (!st || !preset) return;
+      keyControlled = false;
       targetAvatarAngle = st.angle - 0.34;
       if (paused) {
         placeAvatarImmediate(targetAvatarAngle);
@@ -919,17 +1170,29 @@ export async function mountStage(mount: HTMLElement, options: StageOptions): Pro
     celebrate(trackId?: string) {
       spawnBurst(trackId);
     },
+    fireStrike(trackId: string, shattered = false) {
+      spawnArrowStrike(trackId, shattered);
+    },
+    setZTarget(trackId: string | null) {
+      worldState = { ...worldState, lockedTrackId: trackId };
+      paintMonuments();
+      if (paused) renderOnce();
+    },
     dispose() {
       disposed = true;
       if (rafId !== 0) cancelAnimationFrame(rafId);
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('change', onControlChange);
       for (const el of pinElements) el.remove();
       clearSpark();
+      clearArrow();
       mixer?.stopAllAction();
       scene.traverse((obj) => {
         if ('geometry' in obj && obj.geometry instanceof THREE.BufferGeometry) obj.geometry.dispose();

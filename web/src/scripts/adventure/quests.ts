@@ -32,15 +32,38 @@ import {
   type RoomSnapshot,
   type TrackVisualState,
 } from './quests-model.ts';
+import {
+  SHIELD_MAX,
+  WAR_HORN_NOTES,
+  buildBossEncounter,
+  classifyHookshotFile,
+  computeDiligenceChest,
+  computeHeroVitals,
+  matchWarHornChord,
+  type BossMoveDef,
+  type WarHornNoteId,
+} from './rpg-engine.ts';
 
 let selectedMission: FounderMissionId = 'launch';
 let selectedTrack: ProcessTrackId = 'entity-forge';
 let folderSyncedTrack: ProcessTrackId | null = null;
+let manualFolderOverride = false;
 let lastUploadedDoc: { id: string; path: string; controlSeq: number | null } | null = null;
 let lastMatchedItemId: string | null = null;
+let pendingHookshotItemId: string | null = null;
 let pendingChecklistMatch: { itemId: string; folder: string } | null = null;
 let nextActionKind: MissionActionKind = 'focus-station';
 let nextActionTrack: ProcessTrackId = 'entity-forge';
+let trapPenalties = 0;
+let pendingStrikeTrack: ProcessTrackId | null = null;
+let prevDefeatedTracks = new Set<ProcessTrackId>();
+let hornSeq: WarHornNoteId[] = [];
+let audioCtx: AudioContext | null = null;
+
+function markRealWriteStrike(trackId: ProcessTrackId): void {
+  trapPenalties = Math.max(0, trapPenalties - 1);
+  pendingStrikeTrack = trackId;
+}
 const snapshot: RoomSnapshot = {
   entity: null,
   starterInitialized: false,
@@ -152,7 +175,10 @@ async function matchDocumentToChecklist(
     lastUploadedDoc = restoreUploaded;
     lastMatchedItemId = prevMatchedId;
     renderAll(doc, controller);
+    return ok;
   }
+  markRealWriteStrike(selectedTrack);
+  renderAll(doc, controller);
   return ok;
 }
 
@@ -233,7 +259,7 @@ async function uploadRoomFile(
   }
 
   lastUploadedDoc = { id: uploaded.id, path: uploaded.path, controlSeq: uploaded.controlSeq };
-  controller?.celebrate?.(selectedTrack);
+  markRealWriteStrike(selectedTrack);
   await refreshAll(doc, controller);
   if (statusEl) {
     const tag = uploaded.controlSeq ? ` (#${uploaded.controlSeq})` : '';
@@ -488,7 +514,7 @@ async function archiveProposal(doc: Document, controller: StageController | null
       return;
     }
     const saved = (await res.json()) as { path: string; controlSeq: number | null };
-    controller?.celebrate?.('dataroom-vault');
+    markRealWriteStrike('dataroom-vault');
     await refreshAll(doc, controller);
     if (starterStatus) {
       starterStatus.textContent = `Archived ${saved.path}${saved.controlSeq ? ` (#${saved.controlSeq})` : ''}.`;
@@ -509,6 +535,7 @@ function syncUploadControls(
   if (folderSelect && folderSyncedTrack !== selectedTrack) {
     folderSelect.value = TRACK_DEFAULT_FOLDER[selectedTrack];
     folderSyncedTrack = selectedTrack;
+    manualFolderOverride = false;
   }
 
   const matchBar = doc.querySelector<HTMLElement>('[data-upload-match-bar]');
@@ -539,8 +566,225 @@ function syncUploadControls(
     return opt;
   });
   matchSelect.replaceChildren(...options);
+  if (pendingHookshotItemId && options.some((opt) => opt.value === pendingHookshotItemId)) {
+    matchSelect.value = pendingHookshotItemId;
+  }
+  pendingHookshotItemId = null;
   matchBar.hidden = false;
   void controller;
+}
+
+function playHornFrequency(doc: Document, freqHz: number): void {
+  const paused = doc.querySelector<HTMLButtonElement>('[data-stage-pause]')?.getAttribute('aria-pressed') === 'true';
+  if (paused || typeof window === 'undefined') return;
+  try {
+    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    audioCtx = audioCtx ?? new Ctor();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = freqHz;
+    gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.24);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.25);
+  } catch {
+    // Web Audio may be blocked in headless/autoplay contexts; chimes are progressive.
+  }
+}
+
+function activateHornChord(doc: Document, controller: StageController | null, sequence: readonly WarHornNoteId[]): void {
+  const seqEl = doc.querySelector<HTMLElement>('[data-horn-seq]');
+  const statusEl = doc.querySelector<HTMLElement>('[data-horn-status]');
+  if (seqEl) seqEl.textContent = sequence.map((n) => n[0]).join(' - ') || '_ - _ - _';
+  const matched = matchWarHornChord(sequence);
+  if (!matched) {
+    if (sequence.length >= 3 && statusEl) {
+      statusEl.textContent = `Played ${sequence.join('-')}. Try C-E-G, D-G-A, or E-G-A.`;
+      hornSeq = [];
+    }
+    return;
+  }
+
+  hornSeq = [];
+  if (seqEl) seqEl.textContent = matched.notes.map((n) => n[0]).join(' - ');
+  if (statusEl) statusEl.textContent = `${matched.title}: ${matched.summary}`;
+  if (matched.id === 'song-founding') {
+    selectTrack(doc, controller, 'entity-forge');
+    doc.querySelector<HTMLInputElement>('[data-forge-date]')?.focus();
+    controller?.fireStrike?.('entity-forge', false);
+  } else if (matched.id === 'song-vaults') {
+    selectTrack(doc, controller, 'dataroom-vault');
+    doc.querySelector<HTMLButtonElement>('[data-starter-init]')?.click();
+  } else {
+    selectTrack(doc, controller, 'litigation-shield');
+    doc.querySelector<HTMLInputElement>('[data-conflict-form] input[name="matterLabel"]')?.focus();
+    controller?.fireStrike?.('litigation-shield', false);
+  }
+}
+
+function executeBossMove(doc: Document, controller: StageController | null, move: BossMoveDef): void {
+  const feedbackEl = doc.querySelector<HTMLElement>('[data-boss-feedback]');
+  if (feedbackEl) feedbackEl.textContent = move.feedback;
+
+  if (move.actionKind === 'bait-trap') {
+    trapPenalties = Math.min(SHIELD_MAX, trapPenalties + 1);
+    renderAll(doc, controller);
+    return;
+  }
+  if (move.actionKind === 'focus-entity') {
+    selectTrack(doc, controller, 'entity-forge');
+    doc.querySelector<HTMLInputElement>('[data-forge-date]')?.focus();
+    controller?.fireStrike?.('entity-forge', false);
+    return;
+  }
+  if (move.actionKind === 'forge-folders') {
+    selectTrack(doc, controller, 'dataroom-vault');
+    doc.querySelector<HTMLButtonElement>('[data-starter-init]')?.click();
+    return;
+  }
+  if (move.actionKind === 'upload-proof') {
+    doc.querySelector<HTMLButtonElement>('[data-upload-browse]')?.click();
+    return;
+  }
+  if (move.actionKind === 'open-hold') {
+    if (selectedTrack !== 'litigation-shield') {
+      selectTrack(doc, controller, 'litigation-shield');
+      controller?.fireStrike?.('litigation-shield', false);
+    } else {
+      window.location.assign('/hold/');
+    }
+    return;
+  }
+
+  // save-artifact
+  const formMap: Partial<Record<ProcessTrackId, string>> = {
+    'ip-team': '[data-equity-form]',
+    'commercial-ops': '[data-ops-form]',
+    'fundraising-round': '[data-safe-form]',
+    'litigation-shield': '[data-conflict-form]',
+  };
+  const selector = formMap[selectedTrack];
+  const form = selector ? doc.querySelector<HTMLFormElement>(selector) : null;
+  if (!form) return;
+  if (selectedTrack === 'litigation-shield') {
+    const labelInput = form.querySelector<HTMLInputElement>('input[name="matterLabel"]');
+    if (!labelInput?.value.trim()) {
+      labelInput?.focus();
+      return;
+    }
+  }
+  form.requestSubmit();
+}
+
+function renderRpgHud(
+  doc: Document,
+  controller: StageController | null,
+  readiness: ReturnType<typeof computeRealReadiness>,
+): ReturnType<typeof computeHeroVitals> {
+  const vitals = computeHeroVitals(readiness, snapshot, trapPenalties);
+  const chest = computeDiligenceChest(readiness, snapshot);
+  const boss = buildBossEncounter(selectedTrack, readiness, snapshot);
+
+  const heartsEl = doc.querySelector<HTMLElement>('[data-rpg-hearts]');
+  const elixirEl = doc.querySelector<HTMLElement>('[data-rpg-elixir]');
+  const xpEl = doc.querySelector<HTMLElement>('[data-rpg-xp]');
+  const relicsEl = doc.querySelector<HTMLElement>('[data-rpg-relics]');
+  if (heartsEl) heartsEl.textContent = `Shield ${vitals.shieldHearts}/${vitals.maxHearts}`;
+  if (elixirEl) {
+    elixirEl.textContent = `Elixir: ${vitals.elixirLabel}`;
+    elixirEl.className = vitals.elixirUrgent ? 'c-chip hud-boss-btn--trap' : 'c-chip';
+  }
+  if (xpEl) xpEl.textContent = `${vitals.xp} XP`;
+  if (relicsEl) relicsEl.textContent = `Relics ${vitals.defeatedTracks.length}/${vitals.relics.length}`;
+
+  const verdictEl = doc.querySelector<HTMLElement>('[data-chest-verdict]');
+  const headlineEl = doc.querySelector<HTMLElement>('[data-chest-headline]');
+  const metersEl = doc.querySelector<HTMLElement>('[data-chest-meters]');
+  const relicListEl = doc.querySelector<HTMLElement>('[data-chest-relics]');
+  const fixBtn = doc.querySelector<HTMLButtonElement>('[data-chest-fix]');
+  if (verdictEl) {
+    verdictEl.textContent = `${chest.verdict.toUpperCase()} (${chest.score}%)`;
+    verdictEl.className = chest.verdict === 'ready' ? 'c-chip hud-chip-done' : 'c-chip';
+  }
+  if (headlineEl) headlineEl.textContent = chest.headline;
+  if (fixBtn) fixBtn.dataset.weakestTrack = chest.weakestTrackId;
+  if (metersEl) {
+    metersEl.replaceChildren(
+      ...chest.meters.map((m) => {
+        const box = doc.createElement('div');
+        box.className = 'hud-chest-meter';
+        const head = doc.createElement('div');
+        head.className = 'hud-chest-meter__head t-caption';
+        const lbl = doc.createElement('span');
+        lbl.textContent = m.label;
+        const pct = doc.createElement('span');
+        pct.className = 'u-mono';
+        pct.textContent = `${m.pct}%`;
+        head.append(lbl, pct);
+        const prog = doc.createElement('progress');
+        prog.className = 'hud-progress';
+        prog.max = 100;
+        prog.value = m.pct;
+        box.append(head, prog);
+        return box;
+      }),
+    );
+  }
+  if (relicListEl) {
+    relicListEl.replaceChildren(
+      ...vitals.relics.map((r) => {
+        const li = doc.createElement('li');
+        li.className = 'hud-relic-pill';
+        li.dataset.unlocked = String(r.unlocked);
+        li.textContent = r.unlocked ? `Unlocked: ${r.title}` : `Locked: ${r.title}`;
+        return li;
+      }),
+    );
+  }
+
+  const bossCard = doc.querySelector<HTMLElement>('[data-boss-card]');
+  const bossName = doc.querySelector<HTMLElement>('[data-boss-name]');
+  const bossStatus = doc.querySelector<HTMLElement>('[data-boss-status]');
+  const bossHpBar = doc.querySelector<HTMLProgressElement>('[data-boss-hp-bar]');
+  const bossSummary = doc.querySelector<HTMLElement>('[data-boss-summary]');
+  const bossMoves = doc.querySelector<HTMLElement>('[data-boss-moves]');
+  if (bossCard) bossCard.dataset.defeated = String(boss.defeated);
+  if (bossName) bossName.textContent = boss.name;
+  if (bossStatus) {
+    bossStatus.textContent = boss.defeated ? `Cleared | ${boss.relicTitle}` : `HP ${boss.hp}/100`;
+    bossStatus.className = boss.defeated ? 'c-chip u-mono hud-chip-done' : 'c-chip u-mono';
+  }
+  if (bossHpBar) {
+    bossHpBar.max = 100;
+    bossHpBar.value = boss.hp;
+  }
+  if (bossSummary) bossSummary.textContent = boss.summary;
+  if (bossMoves) {
+    bossMoves.replaceChildren(
+      ...boss.moves.map((move) => {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = move.trap ? 'c-button hud-boss-btn hud-boss-btn--trap' : 'c-button hud-boss-btn';
+        btn.dataset.bossMove = move.id;
+        btn.textContent = move.label;
+        btn.addEventListener('click', () => executeBossMove(doc, controller, move));
+        return btn;
+      }),
+    );
+  }
+
+  if (pendingStrikeTrack) {
+    const strikeTrack = pendingStrikeTrack;
+    pendingStrikeTrack = null;
+    const newlyDefeated = vitals.defeatedTracks.includes(strikeTrack) && !prevDefeatedTracks.has(strikeTrack);
+    controller?.fireStrike?.(strikeTrack, newlyDefeated);
+  }
+  prevDefeatedTracks = new Set(vitals.defeatedTracks);
+  return vitals;
 }
 
 function renderAll(doc: Document, controller: StageController | null): void {
@@ -600,6 +844,7 @@ function renderAll(doc: Document, controller: StageController | null): void {
   syncUploadControls(doc, controller, readiness);
   renderVaultPanel(doc, controller);
   renderSafeSimulator(doc);
+  const vitals = renderRpgHud(doc, controller, readiness);
 
   const holdSummary = doc.querySelector<HTMLElement>('[data-hold-summary]');
   if (holdSummary) {
@@ -646,11 +891,13 @@ function renderAll(doc: Document, controller: StageController | null): void {
     const trackStates: Record<string, TrackVisualState> = {};
     const trackPcts: Record<string, number> = {};
     const trackBadges: Record<string, string> = {};
+    const bossHpByTrack: Record<string, number> = {};
     for (const track of PROCESS_TRACKS) {
       const tr = readiness.byTrack[track.id];
       trackStates[track.id] = tr.state;
       trackPcts[track.id] = tr.pct;
       trackBadges[track.id] = tr.badgeText;
+      bossHpByTrack[track.id] = buildBossEncounter(track.id, readiness, snapshot).hp;
     }
     controller.setWorldState({
       activeTrackId: selectedTrack,
@@ -661,6 +908,9 @@ function renderAll(doc: Document, controller: StageController | null): void {
       emberStatus: snapshot.entity?.emberStatus ?? 'unscheduled',
       holdActive: snapshot.holdActive,
       missionTracks: missionState.mission.tracks,
+      defeatedTracks: vitals.defeatedTracks,
+      bossHpByTrack,
+      lockedTrackId: selectedTrack,
     });
   }
 }
@@ -777,7 +1027,7 @@ async function saveRoomArtifact(
       return;
     }
     const saved = (await res.json()) as { path: string; controlSeq: number | null; alreadySaved: boolean };
-    controller?.celebrate?.(trackId);
+    markRealWriteStrike(trackId);
     await refreshAll(doc, controller);
     if (statusEl) {
       statusEl.textContent = saved.alreadySaved
@@ -856,10 +1106,67 @@ export async function mountFormationHud(doc: Document = document, controller: St
     });
   }
 
+  const chestToggle = doc.querySelector<HTMLButtonElement>('[data-chest-toggle]');
+  const chestPanel = doc.querySelector<HTMLElement>('[data-chest-panel]');
+  chestToggle?.addEventListener('click', () => {
+    if (!chestPanel) return;
+    chestPanel.hidden = !chestPanel.hidden;
+    chestToggle.setAttribute('aria-expanded', String(!chestPanel.hidden));
+  });
+
+  doc.querySelector<HTMLButtonElement>('[data-chest-fix]')?.addEventListener('click', (event) => {
+    const btn = event.currentTarget as HTMLButtonElement;
+    const weakest = btn.dataset.weakestTrack as ProcessTrackId | undefined;
+    if (weakest && PROCESS_TRACKS.some((t) => t.id === weakest)) {
+      if (chestPanel) chestPanel.hidden = true;
+      chestToggle?.setAttribute('aria-expanded', 'false');
+      selectTrack(doc, controller, weakest);
+    }
+  });
+
+  for (const noteBtn of doc.querySelectorAll<HTMLButtonElement>('[data-horn-note]')) {
+    noteBtn.addEventListener('click', () => {
+      const noteId = noteBtn.dataset.hornNote as WarHornNoteId | undefined;
+      const spec = WAR_HORN_NOTES.find((n) => n.id === noteId);
+      if (!spec) return;
+      playHornFrequency(doc, spec.freqHz);
+      hornSeq = [...hornSeq, spec.id].slice(-3);
+      activateHornChord(doc, controller, hornSeq);
+    });
+  }
+
+  for (const chordBtn of doc.querySelectorAll<HTMLButtonElement>('[data-horn-chord]')) {
+    chordBtn.addEventListener('click', () => {
+      const notes = (chordBtn.dataset.hornChord || '')
+        .split(',')
+        .filter((n): n is WarHornNoteId => WAR_HORN_NOTES.some((spec) => spec.id === n));
+      if (notes.length !== 3) return;
+      const firstSpec = WAR_HORN_NOTES.find((spec) => spec.id === notes[0]);
+      if (firstSpec) playHornFrequency(doc, firstSpec.freqHz);
+      hornSeq = [...notes];
+      activateHornChord(doc, controller, hornSeq);
+    });
+  }
+
   const uploadInput = doc.querySelector<HTMLInputElement>('[data-upload-input]');
   const checklistUploadInput = doc.querySelector<HTMLInputElement>('[data-checklist-upload-input]');
   const folderSelect = doc.querySelector<HTMLSelectElement>('[data-upload-folder]');
   const activeUploadFolder = () => folderSelect?.value || TRACK_DEFAULT_FOLDER[selectedTrack];
+
+  folderSelect?.addEventListener('change', () => {
+    manualFolderOverride = true;
+  });
+
+  const uploadViaHookshot = (file: File) => {
+    const suggestion = classifyHookshotFile(file.name, snapshot.checklistItems, selectedTrack);
+    const targetFolder = manualFolderOverride && folderSelect?.value ? folderSelect.value : suggestion.folder;
+    if (!manualFolderOverride && folderSelect) {
+      folderSelect.value = suggestion.folder;
+      selectedTrack = suggestion.trackId;
+    }
+    pendingHookshotItemId = suggestion.suggestedItemId;
+    void uploadRoomFile(doc, controller, file, targetFolder);
+  };
 
   doc.querySelector<HTMLButtonElement>('[data-upload-browse]')?.addEventListener('click', () => {
     if (!uploadInput) return;
@@ -869,7 +1176,7 @@ export async function mountFormationHud(doc: Document = document, controller: St
 
   uploadInput?.addEventListener('change', () => {
     const file = uploadInput.files?.[0];
-    if (file) void uploadRoomFile(doc, controller, file, activeUploadFolder());
+    if (file) uploadViaHookshot(file);
   });
 
   checklistUploadInput?.addEventListener('change', () => {
@@ -886,12 +1193,10 @@ export async function mountFormationHud(doc: Document = document, controller: St
     (over) => {
       if (stageDropOverlay) stageDropOverlay.hidden = !over;
       if (over && stageDropLabel) {
-        stageDropLabel.textContent = `Drop file to upload into ${activeUploadFolder()}`;
+        stageDropLabel.textContent = `Drop file to auto-route into room (${activeUploadFolder()})`;
       }
     },
-    (file) => {
-      void uploadRoomFile(doc, controller, file, activeUploadFolder());
-    },
+    uploadViaHookshot,
   );
 
   const consoleDropzone = doc.querySelector<HTMLElement>('[data-station-dropzone]');
@@ -900,9 +1205,7 @@ export async function mountFormationHud(doc: Document = document, controller: St
     (over) => {
       if (consoleDropzone) consoleDropzone.dataset.dragActive = over ? 'true' : 'false';
     },
-    (file) => {
-      void uploadRoomFile(doc, controller, file, activeUploadFolder());
-    },
+    uploadViaHookshot,
   );
 
   doc.querySelector<HTMLButtonElement>('[data-upload-match-btn]')?.addEventListener('click', () => {
@@ -997,7 +1300,7 @@ export async function mountFormationHud(doc: Document = document, controller: St
             body: JSON.stringify({ entityType: mappedType, ...(rawDate ? { formationDate: rawDate } : {}) }),
           }).catch(() => undefined);
         }
-        controller?.celebrate?.('entity-forge');
+        markRealWriteStrike('entity-forge');
         await refreshAll(doc, controller);
         if (forgeStatus) forgeStatus.textContent = 'Saved Entity Forge, 83(b) Ember Clock, and Company Checklist.';
       } catch {
@@ -1027,7 +1330,7 @@ export async function mountFormationHud(doc: Document = document, controller: St
           return;
         }
         const json = (await res.json()) as { created: string[] };
-        controller?.celebrate?.('dataroom-vault');
+        markRealWriteStrike('dataroom-vault');
         await refreshAll(doc, controller);
         if (starterStatus) {
           starterStatus.textContent = json.created.length > 0 ? `Created ${json.created.length} starter folders in the data room.` : 'All 6 starter folders already exist.';

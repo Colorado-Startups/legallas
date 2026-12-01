@@ -19,6 +19,9 @@ export interface StageWorldState {
   emberStatus: EmberStatus;
   holdActive: boolean | null;
   missionTracks?: readonly string[];
+  defeatedTracks?: readonly string[];
+  bossHpByTrack?: Readonly<Record<string, number>>;
+  lockedTrackId?: string | null;
 }
 
 export interface StageController {
@@ -29,6 +32,8 @@ export interface StageController {
   setTrackStates?(states: Readonly<Record<string, TrackVisualState>>): void;
   setWorldState?(world: StageWorldState): void;
   celebrate?(trackId?: string): void;
+  fireStrike?(trackId: string, shattered?: boolean): void;
+  setZTarget?(trackId: string | null): void;
   dispose(): void;
 }
 
