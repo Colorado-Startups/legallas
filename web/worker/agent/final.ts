@@ -10,13 +10,15 @@
 // The answer goes out as AI SDK UI message chunks: text deltas, then `data-citations` and `data-verdict`
 // (protocol.ts). Logs carry counts and names only.
 import type { UIMessageChunk } from 'ai';
-import { runModel } from '../ask-model.ts';
+import type { Fetcher } from '../ask-chat.ts';
+import type { HostGate } from '../ask-host.ts';
+import { answerWith, type GroqGate } from '../ask-provider.ts';
 import { DegenerateAnswer, retryDegenerate, type StopReason } from '../ask-stream.ts';
 import { askTurn, type Turn, type TurnInput } from '../ask-turn.ts';
 import { inputChars } from '../budget.ts';
 import { validateLawCitations } from '../law.ts';
 import { DONT_KNOW } from '../prompt.ts';
-import { finalBinding, FINAL_INPUT_CHARS, QuestionCeiling } from './ceiling.ts';
+import { finalBinding, FINAL_INPUT_CHARS, FINAL_MAX_TOKENS, QuestionCeiling } from './ceiling.ts';
 import type { ResearchDataParts } from './protocol.ts';
 import type { Evidence } from './tools/evidence.ts';
 
@@ -48,6 +50,14 @@ export interface FinalInput {
   company?: boolean;
   /** The turn's abort signal: the member left, so the answer stops and the model stream is cancelled. */
   signal?: AbortSignal;
+  /** Optional room-configured OpenAI-compatible host gate. */
+  host?: HostGate;
+  /** Optional Groq fallback gate when Workers AI neurons run short. */
+  groq?: GroqGate;
+  /** True when the turn started with Workers AI neurons already exhausted. */
+  neuronsShort?: boolean;
+  /** Fetcher override for external hosts in tests. */
+  fetcher?: Fetcher;
 }
 
 /** The final answer: its text and whether it says the documents do not answer. */
@@ -64,7 +74,7 @@ export interface FinalAnswer {
  * The ask-turn for this evidence, within FINAL_INPUT_CHARS: when it is too long, the passages found last are dropped
  * first (the steps search before they read further), then the case picture. Pure apart from askTurn's random boundary.
  */
-export function fitTurn(input: TurnInput): Turn {
+export function fitTurnInput(input: TurnInput): { turnInput: TurnInput; turn: Turn } {
   let chunks = input.chunks;
   let brief = input.brief;
   let turn = askTurn({ ...input, chunks, brief });
@@ -74,7 +84,11 @@ export function fitTurn(input: TurnInput): Turn {
     else break;
     turn = askTurn({ ...input, chunks, brief });
   }
-  return turn;
+  return { turnInput: { ...input, chunks, brief }, turn };
+}
+
+export function fitTurn(input: TurnInput): Turn {
+  return fitTurnInput(input).turn;
 }
 
 /** Writes a whole text part. */
@@ -97,7 +111,7 @@ export async function runFinal(writer: ChunkWriter, input: FinalInput): Promise<
     writer.write({ type: 'data-verdict', id: 'verdict', data: { dontKnow: true } });
     return { answer: NOTHING_FOUND, dontKnow: true, truncated: false, passages: 0, withheld: 0 };
   }
-  const turn = fitTurn({
+  const { turnInput } = fitTurnInput({
     question: input.question,
     chunks: evidence.chunks,
     citable: evidence.citable,
@@ -108,13 +122,19 @@ export async function runFinal(writer: ChunkWriter, input: FinalInput): Promise<
     company: input.company === true,
   });
   const ai = finalBinding(input.ai, input.ceiling);
-  // The first call happens here, so a refusal is still thrown before any text (and the turn refunds).
-  let first: ReadableStream<Uint8Array> | null = (await runModel(ai, input.model, turn.messages)).stream;
-  const start = async () => {
-    const stream = first ?? (await runModel(ai, input.model, turn.messages)).stream;
-    first = null;
-    return stream;
-  };
+  // First call happens before any delta so BudgetExhausted / ModelUnavailable / CeilingReached refund cleanly.
+  const selected = await answerWith({
+    ai,
+    model: input.model,
+    input: turnInput,
+    gate: input.groq ?? { open: false, reason: 'off' },
+    host: input.host,
+    fetcher: input.fetcher ?? fetch,
+    neuronsShort: input.neuronsShort,
+    signal: input.signal,
+    maxTokens: FINAL_MAX_TOKENS,
+  });
+  const { turn, start } = selected;
   const { answer, stop } = await streamAnswer(writer, turn.shape(retryDegenerate(start)), input.signal);
   const { citations, dontKnow } = turn.finish(answer);
   const law = evidence.law.length > 0 ? { law: validateLawCitations(answer, evidence.lawCitable) } : {};

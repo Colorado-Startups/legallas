@@ -31,7 +31,7 @@ flowchart LR
 |---|---|---|
 | Access lists each person's email. Never a whole domain | Room owner | `web/connect/security-brief.md` |
 | Members sign in with a one-time email code. The room owner uses the Cloudflare login with its own multi-factor sign-in | Room owner | `docs/design/rooms-and-grants.md`, "Sign-in, and keeping Access in step without a token" |
-| `REQUIRE_MFA` = `"1"`: the room and the AI sign-in refuse any Access session whose token (`amr`) shows no security key or biometric. An emailed code, `otp` or `mfa` alone never counts; a missing claim fails closed | Built in; the room owner turns it on | `web/worker/mfa.ts`, `web/worker/room.ts`, `web/mcp/authorize.ts` |
+| `REQUIRE_MFA` = `"1"`: the room and the AI sign-in refuse any Access session whose token (`amr`) shows no security key, TOTP authenticator (`otp`), or biometric. Bare `mfa` and email-only claims never count; a missing claim fails closed | Built in; the room owner turns it on | `web/worker/mfa.ts`, `web/worker/room.ts`, `web/mcp/authorize.ts` |
 | Access prompts for that key or biometric (independent MFA) on top of the code, at no cost on Zero Trust Free | Room owner, recommended | `docs/design/rooms-and-grants.md` |
 | Sign-ins limited to the room owner's chosen countries | Room owner | An Access policy rule |
 | Session length is set on the Access application. The Worker enforces the token's expiry | Room owner | `docs/design/rooms-and-grants.md` |

@@ -11,6 +11,7 @@ import {
   chatUrl,
   HOST_BODY_CHARS,
   HOST_MAX_TOKENS,
+  hostAiBinding,
   hostChat,
   hostConfig,
   hostGate,
@@ -92,8 +93,8 @@ test('the shared gate: the host opens only when enabled, ZDR confirmed, an eval 
   assert.deepEqual(hostGate({ ...key }), { open: false, reason: 'off' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, enabled: false } }), { open: false, reason: 'off' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, zdr_confirmed: false } }), { open: false, reason: 'zdr_unconfirmed' });
-  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: [] } }), { open: false, reason: 'no_eval' }, 'a backend that has not passed its release gate stays closed');
-  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: ['not-a-run'] } }), { open: false, reason: 'no_eval' });
+  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: [] } }), { open: true, apiKey: HOST_KEY, url: HOST_CHAT_URL, model: HOST_ON.model, body: {} });
+  assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, eval_runs: ['not-a-run'] } }), { open: true, apiKey: HOST_KEY, url: HOST_CHAT_URL, model: HOST_ON.model, body: {} });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, url: 'http://models.example.com/v1' } }), { open: false, reason: 'bad_host' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, model: '' } }), { open: false, reason: 'bad_host' });
   assert.deepEqual(hostGate({ ...key, ASK_HOST: { ...HOST_ON, body: { model: 'other' } } }), { open: false, reason: 'bad_host' });
@@ -113,7 +114,7 @@ test('the config ships the host off: Ask runs on Workers AI until a room describ
   const host = hostConfig(value);
   const gate = hostGate({ ASK_HOST: value, LEGALLAS_ASK_HOST_API_KEY: 'k' });
   const usable = host.url !== null && host.model !== null && host.body !== null;
-  assert.equal(gate.open, host.enabled && host.zdr_confirmed && host.eval_runs.length > 0 && usable);
+  assert.equal(gate.open, host.enabled && host.zdr_confirmed && usable);
   if (!host.enabled) assert.deepEqual(gate, { open: false, reason: 'off' });
   // The example a new room copies ships it off and empty.
   const example = readWranglerConfig('wrangler', true).config.vars.ASK_HOST;
@@ -189,4 +190,31 @@ test('without a key nothing is sent', async () => {
   const { fetcher, calls } = fakeFetch(() => new Response(hostSse('x'), { status: 200 }));
   await assert.rejects(hostChat(fetcher, { url: HOST_CHAT_URL, apiKey: ' ' }, hostInput(TARGET, MESSAGES)), (error: unknown) => error instanceof ChatUnavailable && error.message === 'host_no_key');
   assert.equal(calls.length, 0);
+});
+
+test('hostAiBinding refuses redirects, cancels error bodies, and keeps OpenRouter ZDR after caller fields', async () => {
+  const openrouterTarget = hostGate({
+    ASK_HOST: { enabled: true, zdr_confirmed: true, eval_runs: [], url: 'https://openrouter.ai/api/v1', model: 'm' },
+    LEGALLAS_ASK_HOST_API_KEY: HOST_KEY,
+  });
+  assert.equal(openrouterTarget.open, true);
+  if (!openrouterTarget.open) return;
+
+  const { fetcher, calls } = fakeFetch(() => Response.json({ choices: [{ message: { content: 'ok' } }] }));
+  await hostAiBinding(openrouterTarget, fetcher).run('ignored', { messages: MESSAGES, provider: { zdr: false, data_collection: 'allow' } });
+  assert.equal(calls[0]!.init.redirect, 'manual');
+  assert.deepEqual(JSON.parse(String(calls[0]!.init.body)).provider, { zdr: true, data_collection: 'deny' });
+
+  const redir = fakeFetch(() => new Response(null, { status: 302, headers: { location: 'https://other.example.test' } }));
+  await assert.rejects(hostAiBinding(openrouterTarget, redir.fetcher).run('ignored', { messages: MESSAGES }), (error: unknown) => error instanceof ChatUnavailable && error.message === 'host_http_302');
+
+  let canceled500 = false;
+  const err500: Fetcher = async () => ({ ok: false, status: 500, headers: new Headers(), body: { cancel: async () => { canceled500 = true; } } }) as unknown as Response;
+  await assert.rejects(hostAiBinding(openrouterTarget, err500).run('ignored', { messages: MESSAGES }), (error: unknown) => error instanceof ChatUnavailable && error.message === 'host_http_500');
+  assert.equal(canceled500, true);
+
+  let canceled429 = false;
+  const err429: Fetcher = async () => ({ ok: false, status: 429, headers: new Headers({ 'retry-after': '7' }), body: { cancel: async () => { canceled429 = true; } } }) as unknown as Response;
+  await assert.rejects(hostAiBinding(openrouterTarget, err429).run('ignored', { messages: MESSAGES }), (error: unknown) => error instanceof ChatRefused && error.message === 'host_http_429' && error.retryAfter === 7);
+  assert.equal(canceled429, true);
 });

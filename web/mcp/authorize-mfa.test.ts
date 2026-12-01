@@ -22,14 +22,14 @@ test('REQUIRE_MFA "1": an email-only sign-in is refused on GET and POST with how
   const warn = t.mock.method(console, 'warn', () => {});
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth, { REQUIRE_MFA: '1' });
-  // No claim, a password, and what the emailed code could carry (worker/mfa.ts): otp, mfa, Entra's emailotp.
-  const cases = [[undefined, 'GET'], [['pwd'], 'GET'], [['pwd'], 'POST'], [['otp'], 'GET'], [['otp'], 'POST'], [['mfa', 'otp'], 'GET'], [['emailotp', 'mfa'], 'GET']] as const;
+  // No claim, password-only, and email-only amr values (worker/mfa.ts): bare mfa and Entra's emailotp.
+  const cases = [[undefined, 'GET'], [['pwd'], 'GET'], [['pwd'], 'POST'], [['emailotp', 'mfa'], 'GET'], [['email'], 'GET']] as const;
   for (const [amr, method] of cases) {
     const response = await handleAuthorize(await signIn(COUNSEL, amr, method), env, deps);
     assert.equal(response.status, 403, `${JSON.stringify(amr)} ${method}`);
     const html = await response.text();
     assert.match(html, /Add a second sign-in step/);
-    assert.match(html, /A code from an authenticator app is not enough here\./);
+    assert.match(html, /Add a second sign-in step, sign out/);
     assert.ok(html.includes(`href="${TEAM}/AddMfaDevice"`), 'links to Cloudflare\'s enrollment page');
     assert.ok(html.includes('href="/cdn-cgi/access/logout"'), 'and to sign out of the session that lacks it');
   }
@@ -37,8 +37,8 @@ test('REQUIRE_MFA "1": an email-only sign-in is refused on GET and POST with how
   assert.deepEqual(warn.mock.calls.map((call) => call.arguments), Array(cases.length).fill(['mcp_access_refused', 'second_factor']));
 });
 
-test('REQUIRE_MFA "1": a sign-in with a key or a biometric reaches the consent page as before', async () => {
-  for (const amr of [['otp', 'hwk'], ['fpt']]) {
+test('REQUIRE_MFA "1": a sign-in with a key, TOTP otp, or biometric reaches the consent page', async () => {
+  for (const amr of [['otp'], ['otp', 'hwk'], ['fpt']]) {
     const oauth = fakeOAuth();
     const response = await handleAuthorize(await signIn(COUNSEL, amr), fakeEnv(oauth, { REQUIRE_MFA: '1' }), deps);
     assert.equal(response.status, 200, JSON.stringify(amr));

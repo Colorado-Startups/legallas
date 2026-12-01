@@ -17,7 +17,7 @@
 //
 // Pure apart from the fetch it is handed, with no Workers types, so worker/ and scripts/ both import it.
 import { backendConfig, backendGate, configRecord, type BackendConfig, type GateClosed, type GateOptions } from './ask-gate.ts';
-import { chatStream, wireMessages, type ChatMessage, type Fetcher } from './ask-chat.ts';
+import { ChatRefused, ChatUnavailable, chatStream, retryAfterSeconds, wireMessages, type ChatMessage, type Fetcher } from './ask-chat.ts';
 
 /** The word the host's errors and logs start with (`host_http_503`): never its URL or name. */
 export const HOST_LABEL = 'host';
@@ -143,4 +143,58 @@ export function hostChat(
   options: { signal?: AbortSignal } = {},
 ): Promise<ReadableStream<Uint8Array>> {
   return chatStream(fetcher, { url: target.url, apiKey: target.apiKey, label: HOST_LABEL, timeoutMs: HOST_TIMEOUT_MS }, input, options);
+}
+
+/** Structural Workers AI-compatible interface with no ambient Workers types so `scripts/` can import this module. */
+export interface HostAiRun {
+  run(model: string, input: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<unknown>;
+}
+
+/**
+ * Wraps an open ASK_HOST target as a Workers AI-compatible `run` binding for Research tool steps: streaming calls
+ * delegate to `hostChat`; non-streaming calls POST to the host's chat completions URL with ZDR rules intact and
+ * return parsed OpenAI choices JSON.
+ */
+export function hostAiBinding(host: Extract<HostGate, { open: true }>, fetcher: Fetcher = fetch): HostAiRun {
+  return {
+    async run(_model: string, input: Record<string, unknown>, options?: { signal?: AbortSignal }) {
+      if (input.stream) {
+        const maxTokens = typeof input.max_tokens === 'number' ? input.max_tokens : undefined;
+        const messages = (Array.isArray(input.messages) ? input.messages : []) as readonly ChatMessage[];
+        return hostChat(fetcher, host, hostInput(host, messages, { maxTokens }), { signal: options?.signal });
+      }
+      const { model: _ignored, stream: _stream, ...rest } = input;
+      const body = {
+        ...host.body,
+        ...rest,
+        ...(isOpenRouter(host.url) ? { provider: openrouterZdr(host.body.provider) } : {}),
+        model: host.model,
+        stream: false,
+      };
+      const timeout = AbortSignal.timeout(HOST_TIMEOUT_MS);
+      const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+      let response: Response;
+      try {
+        response = await fetcher(host.url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${host.apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          // Never follow a redirect: the ZDR gate and the key are bound to this URL only.
+          redirect: 'manual',
+          signal,
+        });
+      } catch {
+        throw new ChatUnavailable(`${HOST_LABEL}_fetch_failed`);
+      }
+      if (response.status === 429) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ChatRefused(HOST_LABEL, retryAfterSeconds(response.headers.get('retry-after')));
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ChatUnavailable(`${HOST_LABEL}_http_${response.status}`);
+      }
+      return await response.json();
+    },
+  };
 }

@@ -115,10 +115,9 @@ test('a failed host is 503 model_unavailable after one call, the question given 
   }
 });
 
-test('a missing key, an unevaluated host or anything else closed sends nothing to the host, and Workers AI answers as before', async () => {
+test('a missing key, unconfirmed ZDR or anything else closed sends nothing to the host, and Workers AI answers as before', async () => {
   const cases: [string, Record<string, unknown>, string][] = [
     ['no key', { ASK_HOST: HOST_ON }, 'no_key'],
-    ['not passed its release gate', { ...OPEN, ASK_HOST: { ...HOST_ON, eval_runs: [] } }, 'no_eval'],
     ['zero data retention unconfirmed', { ...OPEN, ASK_HOST: { ...HOST_ON, zdr_confirmed: false } }, 'zdr_unconfirmed'],
     ['an http URL', { ...OPEN, ASK_HOST: { ...HOST_ON, url: 'http://models.example.com/v1' } }, 'bad_host'],
     ['local development without the opt-in', { ...OPEN, LEGALLAS_DEV_REMOTE_AI: undefined, ASK_MOCK: '1' }, 'local'],

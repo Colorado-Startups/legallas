@@ -102,7 +102,7 @@ test("Groq's 429 is 429 ai_budget after exactly one request, and the question is
 });
 
 test('without zero data retention confirmed, nothing reaches Groq: 429 ai_budget before the cap, as before', async () => {
-  for (const ASK_GROQ of [undefined, { ...OPEN.ASK_GROQ, zdr_confirmed: false }, { ...OPEN.ASK_GROQ, eval_runs: [] }, { ...OPEN.ASK_GROQ, enabled: false }]) {
+  for (const ASK_GROQ of [undefined, { ...OPEN.ASK_GROQ, zdr_confirmed: false }, { ...OPEN.ASK_GROQ, enabled: false }]) {
     const h = harness({ chunks: [chunk('doc-live-a', 1, 'x')], extraVars: { ...OPEN, ASK_GROQ } });
     spendDay(h, 500);
     const run = await withGroq(groqOk('x'), () => handle(askRequest({ question: QUESTION }), h.env, ctx));

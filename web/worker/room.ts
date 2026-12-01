@@ -98,8 +98,8 @@ function secondStepNeeded(env: Pick<Env, 'INSTANCE_NAME' | 'TEAM_DOMAIN'>): Resp
   return doorPage(
     env,
     '<h1 class="door-title door-title-small">Add a second sign-in step.</h1>' +
-      '<p class="door-lede">This room asks for a security key, Touch ID, Face ID or Windows Hello as well as the emailed code. ' +
-      'A code from an authenticator app is not enough here. Add one, then sign out and sign in again.</p>' +
+      '<p class="door-lede">This room asks for a security key, authenticator app code, Touch ID, Face ID or Windows Hello as well as the emailed code. ' +
+      'Add a second sign-in step, then sign out and sign in again.</p>' +
       `<hr class="door-rule">${add}${SIGN_OUT}`,
   );
 }

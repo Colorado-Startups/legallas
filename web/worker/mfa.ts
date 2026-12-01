@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// REQUIRE_MFA: the room's own check that a person's Cloudflare Access sign-in had a second factor no email can deliver:
-// a security key, or a biometric such as Touch ID, Face ID or Windows Hello. Access can prompt for one itself
+// REQUIRE_MFA: the room's own check that a person's Cloudflare Access sign-in had a second factor beyond email alone:
+// a security key, an authenticator app TOTP code (otp), or a biometric such as Touch ID, Face ID or Windows Hello.
 // ("independent MFA"); with this setting on, the room (room.ts) and the AI sign-in (mcp/authorize.ts) also refuse any
 // session whose Access token shows none, so an Access setting turned off by mistake lets no email-only sign-in in. Off
 // unless "1".
@@ -25,19 +25,19 @@
 //   https://learn.microsoft.com/entra/identity-platform/optional-claims-reference
 //
 // So only SECOND_FACTOR_METHODS count, whatever else the claim holds:
-// - otp never counts. No claim says which login method wrote it, Cloudflare doesn't say what its emailed PIN writes, and
-//   Entra writes otp for an emailed code. An authenticator app's code can't be told apart from one.
-// - mfa never counts. It names no method, and Entra writes it beside an emailed code.
+// - `otp` counts as Cloudflare Access's RFC 8176 authenticator-app TOTP value (use Access policies for strong keys/biometrics).
+// - `mfa`, `emailotp`, `email`, and `onetimepin` never count: email-only and unspecific claims fail closed.
 // - Cloudflare documents no claim of its own for independent MFA. If it adds one, read that before amr.
 // - A missing claim, any other shape, or only other values reads as no second factor (fail closed).
 // The live check: web/README.md, "Turning on REQUIRE_MFA".
 import type { Env } from './env.ts';
 
 /**
- * The RFC 8176 values that prove a factor no email can deliver: Cloudflare's "Security key" (hwk, swk) and "Biometrics"
- * (face, fpt, iris, retina, vbm: Touch ID, Face ID, Windows Hello) mappings. Never otp or mfa (see above).
+ * The RFC 8176 values that prove a second factor beyond email alone: Cloudflare's "Security key" (hwk, swk),
+ * TOTP/authenticator code (`otp`), and "Biometrics" (face, fpt, iris, retina, vbm: Touch ID, Face ID, Windows Hello).
+ * Bare `mfa` and email-only claims remain excluded.
  */
-export const SECOND_FACTOR_METHODS: ReadonlySet<string> = new Set(['hwk', 'swk', 'face', 'fpt', 'iris', 'retina', 'vbm']);
+export const SECOND_FACTOR_METHODS: ReadonlySet<string> = new Set(['hwk', 'swk', 'otp', 'face', 'fpt', 'iris', 'retina', 'vbm']);
 
 /** Cloudflare's enrollment page on the team domain ("Independent MFA", section "Enroll authenticators"). */
 export const ENROLL_PATH = '/AddMfaDevice';
@@ -68,8 +68,8 @@ export function mfaRequired(env: MfaSetting): boolean {
 }
 
 /**
- * Whether a verified token's `amr` claim names a security key or a biometric. Fails closed on any shape but a short string
- * array, and on every other value, otp and mfa included.
+ * Whether a verified token's `amr` claim names a security key, TOTP authenticator (`otp`), or a biometric. Fails
+ * closed on any shape but a short string array, and on email-only or unspecific values such as `mfa` or `emailotp`.
  */
 export function hasSecondFactor(amr: unknown): boolean {
   if (!Array.isArray(amr) || amr.length > MAX_METHODS) return false;

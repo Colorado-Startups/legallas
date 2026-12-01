@@ -73,7 +73,7 @@ function secondStepNeeded(env: McpEnv): Response {
   return messagePage(
     403,
     'Add a second sign-in step',
-    'The counsel room asks for a security key, Touch ID, Face ID or Windows Hello as well as the emailed code. A code from an authenticator app is not enough here. Add one, sign out, then go back to your AI app and choose Connect again.',
+    'The counsel room asks for a security key, authenticator app code, Touch ID, Face ID or Windows Hello as well as the emailed code. Add a second sign-in step, sign out, then go back to your AI app and choose Connect again.',
     links,
   );
 }

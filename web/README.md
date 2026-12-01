@@ -183,7 +183,7 @@ Whole picture: `../SECURITY.md`.
 
 | Control | What it does |
 |---|---|
-| `REQUIRE_MFA` "1", on both Workers | A sign-in whose Access token names no second factor (RFC 8176 `amr`: a security key, or a biometric such as Touch ID, Face ID or Windows Hello; never `otp` or `mfa`, which an emailed code can carry) is refused, with a link to `https://<team>.cloudflareaccess.com/AddMfaDevice`. Room and AI sign-in alike. Off by default. Never the localhost dev identity (`worker/mfa.ts`) |
+| `REQUIRE_MFA` "1", on both Workers | A sign-in whose Access token names no second factor (RFC 8176 `amr`: a security key, TOTP authenticator `otp`, or a biometric such as Touch ID, Face ID or Windows Hello; never bare `mfa` or `emailotp`) is refused, with a link to `https://<team>.cloudflareaccess.com/AddMfaDevice`. Room and AI sign-in alike. Off by default. Never the localhost dev identity (`worker/mfa.ts`) |
 | Member changes | One append-only `access_events` row per add, role change and removal: who ran it (wrangler's login), the email, the role. `npm run member -- history [email]` lists them |
 | Offboarding | `npm run member -- remove <email>` with `LEGALLAS_ACCESS_API_TOKEN` set: removes the email from the room's Access policies, reads each back, ends their Access sessions, records each step. Unset: prints the two steps (`scripts/access-offboard.ts`) |
 
@@ -191,7 +191,7 @@ Turning on `REQUIRE_MFA`, in this order. Steps 2 and 4 are the owner's check: th
 
 1. Set `"REQUIRE_MFA": "1"` in `wrangler.jsonc` and `wrangler.mcp.jsonc`. Only `"0"` or `"1"`: anything else leaves it off and logs `mfa_setting_invalid`. Deploy both.
 2. Check: sign in with the emailed code only. The room must show "Add a second sign-in step". If it lets you in, the code alone counts as a second factor: set `"0"`, deploy, and open an issue.
-3. Zero Trust > Access controls > Access settings: allow security keys and biometrics. An authenticator app's code is not counted. Require MFA on both room applications.
+3. Zero Trust > Access controls > Access settings: allow security keys, authenticator app TOTP, and biometrics. Require MFA on both room applications.
 4. Check: add one at `/AddMfaDevice`, sign out, sign in. You are in. If not: set `"0"`, deploy, and open an issue.
 
 `LEGALLAS_ACCESS_API_TOKEN`: the owner's own Cloudflare API token, for the room's account only, with `Access: Apps and Policies Write` and `Access: Organizations, Identity Providers, and Groups Write` (shown as Edit in the dashboard). Set it only for the `member remove` command. Never in a Wrangler config or `.dev.vars`.
