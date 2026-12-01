@@ -101,23 +101,202 @@
   gap: var(--space-4);
 }
 
-.adv-hud__placeholder {
+.hud-banner,
+.hud-card {
+  display: grid;
+  gap: var(--space-3);
   padding: var(--space-4);
   background: var(--surface);
   border: var(--hairline) solid var(--rule);
   border-radius: var(--radius);
 }
 
-.adv-hud__placeholder p {
+.hud-banner__meta,
+.hud-card__head,
+.hud-quest__head,
+.hud-rune__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hud-banner__meta .t-h2,
+.hud-card__head .t-h3 {
+  margin: 0;
+}
+
+.hud-level {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.hud-progress {
+  width: 100%;
+  height: var(--space-2);
+  overflow: hidden;
+  appearance: none;
+  background: var(--rule);
+  border: 0;
+  border-radius: var(--radius-chip);
+}
+
+.hud-progress::-webkit-progress-bar {
+  background: var(--rule);
+}
+
+.hud-progress::-webkit-progress-value {
+  background: var(--forest);
+}
+
+.hud-progress::-moz-progress-bar {
+  background: var(--forest);
+}
+
+.hud-regions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.hud-region-btn {
+  height: auto;
+  min-height: 2.25rem;
+  padding-block: var(--space-1);
+}
+
+.hud-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.hud-col {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.hud-muted {
   margin: 0;
   color: var(--ink-2);
 }
 
-.adv-hud__links {
+.hud-status {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.hud-notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border-left: 2px solid var(--brass-rule);
+}
+
+[data-ember-card][data-ember-status='urgent'],
+[data-ember-card][data-ember-status='overdue'] {
+  border-color: var(--oxblood);
+}
+
+[data-ember-card][data-ember-status='urgent'] .hud-ember-badge,
+[data-ember-card][data-ember-status='overdue'] .hud-ember-badge {
+  background: var(--oxblood-tint);
+  color: var(--oxblood);
+  border-color: var(--oxblood);
+}
+
+[data-ember-card][data-ember-status='filed'] .hud-ember-badge {
+  background: var(--forest-tint);
+  color: var(--forest);
+  border-color: var(--forest);
+}
+
+.hud-forge-form,
+.hud-forge-options {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hud-radio {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2);
+  background: var(--panel);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.hud-radio span {
+  display: grid;
+  gap: 2px;
+}
+
+.hud-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.hud-check {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  cursor: pointer;
+}
+
+.hud-forge-actions,
+.hud-quest__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  align-items: center;
+}
+
+.hud-quest-list,
+.hud-rune-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-quest,
+.hud-rune {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--panel);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.hud-quest[data-quest-status='complete'] {
+  background: var(--forest-tint);
+  border-color: var(--forest);
+}
+
+.hud-rune[data-active='true'] {
+  border-color: var(--brass-rule);
+}
+
+.hud-rune-tag {
+  color: var(--brass-text);
+  border-color: var(--brass-rule);
+}
+
+@media (max-width: 56rem) {
+  .hud-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 48rem) {

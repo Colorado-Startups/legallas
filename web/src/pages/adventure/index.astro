@@ -3,6 +3,7 @@
 // (/api/adventure/assets/avatar and table), procedural 3D fallback, static SVG fallback, Night Citadel toggle, and
 // Pause motion control.
 import Room from '../../layouts/Room.astro';
+import FormationHud from '../../components/adventure/FormationHud.astro';
 import '../../styles/adventure.css';
 ---
 
@@ -41,19 +42,7 @@ import '../../styles/adventure.css';
       </div>
     </div>
 
-    <div class="adv-hud" data-quest-hud>
-      <section class="adv-hud__placeholder" aria-labelledby="adv-hud-title">
-        <h2 id="adv-hud-title" class="t-h2">Act I Formation Workspace</h2>
-        <p class="t-small">
-          Entity selection, 30-day Section 83(b) tracking, and checklist workflows connect directly to your room records.
-        </p>
-        <div class="adv-hud__links">
-          <a class="c-button c-button--primary" href="/entity/">Compare entities</a>
-          <a class="c-button" href="/checklist/">Company checklist</a>
-          <a class="c-button c-button--quiet" href="/documents/">Documents</a>
-        </div>
-      </section>
-    </div>
+    <FormationHud />
   </section>
 </Room>
 
