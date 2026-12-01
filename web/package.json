@@ -89,7 +89,7 @@
     "@types/d3-time": "^3.0.4",
     "@types/d3-time-format": "^4.0.3",
     "@types/markdown-it": "^14.2.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.7",
     "@types/three": "^0.187.0",
     "esbuild": "0.28.2",
     "subset-font": "2.9.0",
