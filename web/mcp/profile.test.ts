@@ -300,7 +300,9 @@ describe('Gemini grants (#107) get standard profile, uncached lookup, and embedd
     assert.deepEqual(out.content.map((c) => c.type), ['text', 'image']);
     assert.equal(body(out).embedded, true);
     assert.equal(files.gets.length, 1);
-    assert.deepEqual(audits, [{ action: 'download', documentId: 'img', via: 'Gemini' }]);
+    assert.deepEqual(audits, [], 'no ai_read is recorded beside a download row');
+    const rows = sqlite.prepare('SELECT action, document_id AS documentId, via FROM audit_log ORDER BY rowid').all().map((row) => ({ ...row }));
+    assert.deepEqual(rows, [{ action: 'download', documentId: 'img', via: 'Gemini' }]);
   });
 });
 
