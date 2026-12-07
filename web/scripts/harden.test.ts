@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cloudflareApi } from './backup.ts';
-import { appFactors, checkAll, exitCode, findZone, forRoom, harden, MANAGED_RULESETS, parseArgs, readEdgeRules, type Context, type Row } from './harden.ts';
+import { appFactors, checkAll, exitCode, findZone, forRoom, harden, MANAGED_RULESETS, namesAnyHost, namesRoomHost, parseArgs, readEdgeRules, type Context, type Row } from './harden.ts';
 
 const ACCOUNT = 'a'.repeat(32);
 const ZONE = 'b'.repeat(32);
@@ -23,14 +23,17 @@ type World = Record<string, unknown>;
 const Z = `/zones/${ZONE}`;
 const A = `/accounts/${ACCOUNT}`;
 const FLOW = `${A}/workflows/legallas-backup/instances`;
+/** Rule 1 as harden expects it on Pro or above. */
+const SCOPED_RATE = `http.host eq "${MCP}" and ${rules.rateLimit.expression}`;
 
 /** A zone where every row passes. Keys are "METHOD path"; a number is an HTTP status. */
 function passing(): World {
   return {
     [`GET ${A}/r2/buckets/${BUCKET}/lock`]: { rules: [{ id: 'keep-objects-30-days', prefix: 'objects/', enabled: true, condition: { type: 'Age', maxAgeSeconds: 30 * 86_400 } }] },
     [`GET ${Z}/security-center/securitytxt`]: { enabled: true, contact: ['mailto:security@example.com'], expires: '2027-11-01T00:00:00Z' },
-    [`GET ${Z}/rulesets/phases/http_request_firewall_custom/entrypoint`]: { id: 'c'.repeat(32), rules: rules.custom.map((r) => ({ ref: r.ref, enabled: true })) },
-    [`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`]: { id: 'd'.repeat(32), rules: [{ ref: rules.rateLimit.ref, enabled: true }] },
+    [`GET ${Z}`]: { id: ZONE, plan: { legacy_id: 'pro' } },
+    [`GET ${Z}/rulesets/phases/http_request_firewall_custom/entrypoint`]: { id: 'c'.repeat(32), rules: rules.custom.map((r) => ({ ref: r.ref, enabled: true, expression: forRoom(r.expression, hosts) })) },
+    [`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`]: { id: 'd'.repeat(32), rules: [{ ref: rules.rateLimit.ref, enabled: true, expression: SCOPED_RATE }] },
     [`GET ${Z}/rulesets/phases/http_request_firewall_managed/entrypoint`]: { id: 'e'.repeat(32), rules: Object.values(MANAGED_RULESETS).map((id) => ({ action: 'execute', action_parameters: { id } })) },
     [`GET ${A}`]: { settings: { enforce_twofactor: true } },
     [`GET ${A}/access/apps?page=1&per_page=50`]: [{ id: 'app-1', aud: 'aud-1', domain: ROOM, mfa_config: { allowed_authenticators: ['security_key', 'biometrics'] }, policies: [] }, { id: 'app-other', aud: 'aud-x', domain: 'other.example.com' }],
@@ -99,7 +102,7 @@ test('each row drifts on its own setting: exit 1', async () => {
     lock: (w) => (w[`GET ${A}/r2/buckets/${BUCKET}/lock`] = { rules: [{ id: 'short', prefix: 'objects/', enabled: true, condition: { type: 'Age', maxAgeSeconds: 86_400 } }] }),
     security_txt: (w) => (w[`GET ${Z}/security-center/securitytxt`] = { enabled: true, contact: ['mailto:security@example.com'], expires: '2026-11-01T00:00:00Z' }),
     custom_rules: (w) => (w[`GET ${Z}/rulesets/phases/http_request_firewall_custom/entrypoint`] = { id: 'c'.repeat(32), rules: [{ ref: rules.custom[0]!.ref }] }),
-    rate_limit: (w) => (w[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = { id: 'd'.repeat(32), rules: [{ ref: rules.rateLimit.ref, enabled: false }] }),
+    rate_limit: (w) => (w[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = { id: 'd'.repeat(32), rules: [{ ref: rules.rateLimit.ref, enabled: false, expression: SCOPED_RATE }] }),
     managed: (w) => (w[`GET ${Z}/rulesets/phases/http_request_firewall_managed/entrypoint`] = 404),
     account_2fa: (w) => (w[`GET ${A}`] = { settings: { enforce_twofactor: false } }),
     access_mfa: (w) => (w[`GET ${A}/access/apps?page=1&per_page=50`] = [{ id: 'app-1', aud: 'aud-1', mfa_config: { allowed_authenticators: ['totp'] } }]),
@@ -163,7 +166,9 @@ test('--apply fixes only the Apply rows, one rule at a time, and never PUTs an e
   assert.match(bodies, /room\.doe-harbor\.test/);
   assert.match(bodies, /mcp\.room\.doe-harbor\.test/);
   assert.doesNotMatch(bodies, /room\.example\.com/);
-  assert.equal(writes.filter((c) => (c.body as { phase?: string })?.phase === 'http_ratelimit').length, 1);
+  const rate = writes.filter((c) => (c.body as { phase?: string })?.phase === 'http_ratelimit');
+  assert.equal(rate.length, 1);
+  assert.equal((rate[0]!.body as { rules: { expression: string }[] }).rules[0]!.expression, SCOPED_RATE, 'Pro: rule 1 names the MCP host');
   assert.ok(lines.some((l) => l.startsWith('APPLY')));
   assert.equal(code, 1, 'the fake still answers 404 afterwards, so rows still drift');
 });
@@ -175,6 +180,91 @@ test('--apply leaves a filled rate-limit slot and an existing security.txt alone
   const calls: Call[] = [];
   await harden({ mode: 'apply' }, context(world, calls, { contact: 'mailto:security@example.com' }), () => undefined);
   assert.deepEqual(calls.filter((c) => c.method !== 'GET'), []);
+});
+
+/** One phase's entrypoint for a world, with rule ids. */
+const entry = (id: string, list: Record<string, unknown>[]) => ({ id, rules: list });
+
+test('rule 1 on the Free plan: path only passes, and --apply adds it path only', async () => {
+  const world = passing();
+  world[`GET ${Z}`] = { id: ZONE, plan: { legacy_id: 'free' } };
+  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [{ id: 'r1', ref: rules.rateLimit.ref, enabled: true, expression: rules.rateLimit.expression }]);
+  const row = byKey(await checkAll(context(world))).rate_limit!;
+  assert.equal(row.status, 'pass');
+  assert.match(row.detail, /path only/, 'the plan was read');
+  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = 404;
+  const calls: Call[] = [];
+  await harden({ mode: 'apply' }, context(world, calls), () => undefined);
+  const writes = calls.filter((c) => c.method !== 'GET');
+  assert.equal(writes.length, 1);
+  assert.equal((writes[0]!.body as { rules: { expression: string }[] }).rules[0]!.expression, rules.rateLimit.expression);
+});
+
+test('Pro: ours naming no room host drift, and --apply narrows each with one PATCH', async () => {
+  const world = passing();
+  const probes = rules.custom.find((r) => r.ref === 'legallas_scanner_probes')!;
+  const bare = probes.expression.slice(probes.expression.indexOf(' and (') + ' and '.length);
+  world[`GET ${Z}/rulesets/phases/http_request_firewall_custom/entrypoint`] = entry(
+    'c'.repeat(32),
+    rules.custom.map((r) => (r === probes ? { id: 'r4', ref: r.ref, enabled: true, expression: bare } : { id: `id-${r.ref}`, ref: r.ref, enabled: true, expression: forRoom(r.expression, hosts) })),
+  );
+  // The owner tuned rule 1: a higher limit and a challenge. Narrowing keeps both.
+  const tuned = { requests_per_period: 40, period: 60, characteristics: ['cf.colo.id', 'ip.src'], mitigation_timeout: 60 };
+  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [
+    { id: 'r1', version: '3', last_updated: '2026-11-01T00:00:00Z', ref: rules.rateLimit.ref, description: 'tuned', action: 'managed_challenge', ratelimit: tuned, enabled: false, expression: rules.rateLimit.expression },
+  ]);
+  const rows = byKey(await checkAll(context(world)));
+  assert.equal(rows.custom_rules!.status, 'drift');
+  assert.equal(rows.rate_limit!.status, 'drift');
+  const calls: Call[] = [];
+  await harden({ mode: 'apply' }, context(world, calls), () => undefined);
+  const writes = calls.filter((c) => c.method !== 'GET');
+  assert.deepEqual(writes.map((c) => `${c.method} ${c.path}`), [`PATCH ${Z}/rulesets/${'c'.repeat(32)}/rules/r4`, `PATCH ${Z}/rulesets/${'d'.repeat(32)}/rules/r1`]);
+  const [custom, rate] = writes.map((c) => c.body as Record<string, unknown>);
+  assert.deepEqual([custom!.ref, custom!.expression, custom!.enabled], [probes.ref, forRoom(probes.expression, hosts), true]);
+  assert.deepEqual(rate, { ref: rules.rateLimit.ref, description: 'tuned', action: 'managed_challenge', ratelimit: tuned, expression: SCOPED_RATE, enabled: false }, 'only the expression changes; it stays off');
+});
+
+test('Pro: ours naming another host drift, and --apply leaves them for the step', async () => {
+  const world = passing();
+  const other = 'http.host eq "other.example.test"';
+  const probes = rules.custom.find((r) => r.ref === 'legallas_scanner_probes')!;
+  const bare = probes.expression.slice(probes.expression.indexOf(' and (') + ' and '.length);
+  world[`GET ${Z}/rulesets/phases/http_request_firewall_custom/entrypoint`] = entry(
+    'c'.repeat(32),
+    rules.custom.map((r) => (r === probes ? { id: 'r4', ref: r.ref, enabled: true, expression: `${other} and ${bare}` } : { id: `id-${r.ref}`, ref: r.ref, enabled: true, expression: forRoom(r.expression, hosts) })),
+  );
+  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [{ id: 'r1', ref: rules.rateLimit.ref, enabled: true, expression: `${other} and ${rules.rateLimit.expression}` }]);
+  const rows = byKey(await checkAll(context(world)));
+  assert.equal(rows.custom_rules!.status, 'drift');
+  assert.equal(rows.custom_rules!.apply, undefined);
+  assert.equal(rows.rate_limit!.status, 'drift');
+  assert.equal(rows.rate_limit!.apply, undefined);
+  const calls: Call[] = [];
+  await harden({ mode: 'apply' }, context(world, calls), () => undefined);
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET'), []);
+  assert.ok(namesAnyHost(other) && !namesAnyHost(rules.rateLimit.expression));
+});
+
+test('Pro: a hand-added "/token" rule naming no host drifts, and --apply leaves it', async () => {
+  const world = passing();
+  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [{ id: 'h1', enabled: true, expression: rules.rateLimit.expression }]);
+  const row = byKey(await checkAll(context(world))).rate_limit!;
+  assert.equal(row.status, 'drift');
+  assert.equal(row.apply, undefined);
+  const calls: Call[] = [];
+  await harden({ mode: 'apply' }, context(world, calls), () => undefined);
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET'), []);
+});
+
+test('Pro with no MCP host in the configs: rule 1 drifts and --apply writes nothing for it', async () => {
+  for (const slot of [404, entry('d'.repeat(32), [{ id: 'r1', ref: rules.rateLimit.ref, enabled: true, expression: rules.rateLimit.expression }])]) {
+    const world = passing();
+    world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = slot;
+    const row = byKey(await checkAll(context(world, [], { hosts: { room: ROOM } }))).rate_limit!;
+    assert.equal(row.status, 'drift');
+    assert.equal(row.apply, undefined);
+  }
 });
 
 test('the zone is the longest suffix match and must be this account\'s', async () => {
@@ -218,6 +308,21 @@ test('arguments and host swaps', () => {
   for (const bad of [[], ['--check', '--apply'], ['--report'], ['--force']]) assert.throws(() => parseArgs(bad), /usage/);
   assert.equal(forRoom('http.host eq "mcp.room.example.com" or http.host eq "room.example.com"', hosts), `http.host eq "${MCP}" or http.host eq "${ROOM}"`);
   assert.equal(forRoom('http.host eq "mcp.room.example.com"', { room: ROOM }), null);
+});
+
+test('every custom rule names a room host, so a shared zone keeps its other sites', () => {
+  for (const rule of rules.custom) {
+    const expression = forRoom(rule.expression, hosts)!;
+    assert.match(expression, /http\.host (eq|in) [{"]/, rule.ref);
+    assert.ok(expression.includes(`"${ROOM}"`) || expression.includes(`"${MCP}"`), rule.ref);
+    assert.ok(!expression.includes('example.com'), rule.ref);
+  }
+  const probes = rules.custom.find((r) => r.ref === 'legallas_scanner_probes')!;
+  assert.ok(forRoom(probes.expression, hosts)!.startsWith(`http.host in {"${ROOM}" "${MCP}"} and (`));
+  assert.equal(forRoom(probes.expression, { room: ROOM }), null, 'no MCP host: not addable');
+  assert.equal(forRoom(probes.expression, {}), null);
+  assert.ok(!namesRoomHost(`http.host eq "x.${ROOM}"`, hosts), 'a whole quoted host only');
+  assert.ok(!namesRoomHost('http.host eq ""', { room: '' }));
 });
 
 test('edge-rules.json is the README "Edge rules" table', () => {

@@ -295,8 +295,14 @@ Members look a person or company up in public records before a deal (`worker/pub
 | 1 | Rate limiting, Block, 20 per 10 s | `http.request.uri.path in {"/token" "/register"}` | Sign-in limit before the Worker; holds if its limiter is down |
 | 2 | Custom, Block | `(http.host eq "room.example.com" or (http.host eq "mcp.room.example.com" and not starts_with(http.request.uri.path, "/mcp") and not starts_with(http.request.uri.path, "/.well-known/") and not http.request.uri.path in {"/token" "/register"})) and not ip.src.country in {"US"}` | Members' countries only. AI servers' paths stay open |
 | 3 | Custom, Block | `http.host eq "room.example.com" and cf.client.bot` | No crawlers in a private room |
-| 4 | Custom, Block | `ends_with(http.request.uri.path, ".php") or http.request.uri.path contains "/wp-" or http.request.uri.path contains "/.env" or http.request.uri.path contains "/.git"` | Scanner probes; saves MCP Worker requests |
+| 4 | Custom, Block | `http.host in {"room.example.com" "mcp.room.example.com"} and (ends_with(http.request.uri.path, ".php") or http.request.uri.path contains "/wp-" or http.request.uri.path contains "/.env" or http.request.uri.path contains "/.git")` | Scanner probes; saves MCP Worker requests |
 | 5 | Custom, Managed Challenge | `http.host eq "room.example.com" and (http.user_agent eq "" or http.user_agent contains "sqlmap" or http.user_agent contains "nikto" or http.user_agent contains "nuclei" or http.user_agent contains "zgrab")` | Attack tools; browsers always send a user agent |
+
+| Shared zone | |
+|---|---|
+| Rules 2 to 5 | Name the room's hosts, so other sites on the zone are untouched. One of ours (`ref`) naming no host drifts; `--apply` narrows it to the expression above, one PATCH that keeps its action and on or off. One naming another host drifts and is left for you |
+| Rule 1, Free plan | Matches the path only (Cloudflare docs, "Rate limiting rules", availability; read 2026-12-07), so it counts `/token` and `/register` on every host in the zone. Harden passes it path only |
+| Rule 1, Pro or above | Host is allowed: harden reads the zone's plan and expects `http.host eq "mcp.room.example.com" and` before the path (`hostScope` in `scripts/edge-rules.json`). Ours naming no host drifts; `--apply` narrows it, one PATCH that keeps your limits and action. Ours naming another host is left for you |
 
 | Command | Does | Exit |
 |---|---|---|
@@ -308,8 +314,8 @@ Members look a person or company up in public records before a deal (`worker/pub
 |---|---|---|
 | Backup bucket lock | A rule keeps `objects/` 30+ days | Adds `keep-objects-30-days`, keeping the bucket's other rules |
 | `security.txt` (Cloudflare managed) | On, a Contact, Expires ahead. Warns 30 days before | Only when none exists, with `LEGALLAS_SECURITY_CONTACT` (`mailto:` or `https:`) |
-| Custom rules 2 to 5 | Each `ref` (or its expression) present and on | Missing ones, one POST each. Never a PUT of the phase |
-| Sign-in rate limit, rule 1 | Present and on | Only when the slot is empty |
+| Custom rules 2 to 5 | Each `ref` (or its expression) present, on and naming the room's hosts | Missing ones, one POST each; ours naming no host, one PATCH each, only the expression changed. Never a PUT of the phase |
+| Sign-in rate limit, rule 1 | Present and on; on Pro or above, naming the MCP host | Adds it only when the slot is empty; on Pro or above, narrows ours naming no host to the MCP host, one PATCH, only the expression changed. Never a hand-added rule |
 | Managed and OWASP rulesets | Both deployed (Pro plan or above) | Step |
 | Account 2FA | `enforce_twofactor` on | Step |
 | Access MFA | Every room app asks for a security key or biometric (`mfa_config`: policy, then app, then organization) | Step, in order: a wrong order locks the owner out |

@@ -12,8 +12,8 @@
 // |-------------------------|------------------------------------------------------------------------|-------|
 // | Backup bucket lock      | GET /accounts/{a}/r2/buckets/{backup}/lock                             | yes   |
 // | security.txt            | GET /zones/{z}/security-center/securitytxt                             | only when none exists |
-// | Custom firewall rules   | GET /zones/{z}/rulesets/phases/http_request_firewall_custom/entrypoint | missing ones, one POST each |
-// | Sign-in rate limit      | GET /zones/{z}/rulesets/phases/http_ratelimit/entrypoint               | only when the slot is empty |
+// | Custom firewall rules   | GET /zones/{z}/rulesets/phases/http_request_firewall_custom/entrypoint | missing ones, one POST each; ours naming no host, one PATCH each |
+// | Sign-in rate limit      | GET /zones/{z}/rulesets/phases/http_ratelimit/entrypoint, /zones/{z}   | empty slot: add; Pro or above: ours naming no host, one PATCH |
 // | Managed and OWASP       | GET /zones/{z}/rulesets/phases/http_request_firewall_managed/entrypoint | step |
 // | Account 2FA             | GET /accounts/{a} settings.enforce_twofactor                           | step |
 // | Access MFA              | GET /accounts/{a}/access/apps, /access/organizations: mfa_config       | step |
@@ -76,6 +76,8 @@ export interface EdgeRule {
   description: string;
   action: string;
   expression: string;
+  /** Rule 1 only: its host prefix, joined with `and`, on Pro or above. Free plan rate limits match the path only. */
+  hostScope?: string;
   ratelimit?: Record<string, unknown>;
 }
 
@@ -105,6 +107,11 @@ export function forRoom(expression: string, hosts: Hosts): string | null {
   };
   const withMcp = swap(expression, PLACEHOLDER_MCP, hosts.mcp);
   return withMcp === null ? null : swap(withMcp, PLACEHOLDER_ROOM, hosts.room);
+}
+
+/** Whether an expression names one of the room's hosts as a whole quoted literal. A rule that names none hits every site on the zone. */
+export function namesRoomHost(expression: string, hosts: Hosts): boolean {
+  return [hosts.room, hosts.mcp].some((host) => host !== undefined && host !== '' && expression.includes(`"${host}"`));
 }
 
 export interface Context {
@@ -265,24 +272,44 @@ async function customRulesRow(ctx: Context): Promise<Row> {
   const found = ctx.rules.custom.map((rule) => ({ rule, have: holds(start.rules, rule, ctx.hosts) }));
   const missing = found.filter((f) => !f.have).map((f) => f.rule);
   const off = found.filter((f) => f.have && f.have.enabled === false).length;
+  // Only ours by ref can name no room host: one matched by expression names the room's own hosts.
+  const unscoped = found.filter((f) => f.have && !namesRoomHost(str(f.have.expression), ctx.hosts));
   const total = ctx.rules.custom.length;
-  if (missing.length === 0 && off === 0) return { key, title, status: 'pass', detail: `${total} of ${total} on` };
+  if (missing.length === 0 && off === 0 && unscoped.length === 0) return { key, title, status: 'pass', detail: `${total} of ${total} on` };
   const addable = missing.filter((rule) => forRoom(rule.expression, ctx.hosts) !== null);
+  // One naming another host (a second site on the zone) is left for a hand edit.
+  const scopable = unscoped.filter((f) => !namesAnyHost(str(f.have!.expression)) && start.id && str(f.have!.id) && forRoom(f.rule.expression, ctx.hosts) !== null);
+  const skipped = missing.length - addable.length + unscoped.length - scopable.length;
   return {
     key,
     title,
     status: 'drift',
-    detail: `${total - missing.length - off} of ${total} on; ${missing.length} missing, ${off} off`,
-    step: 'Security > Security rules: add or turn on the rules in web/README.md, "Edge rules" (rules 2 to 5).',
-    ...(addable.length
+    detail: `${missing.length} missing, ${off} off, ${unscoped.length} naming no room host, of ${total}`,
+    step: 'Security > Security rules: add, turn on or scope to the room\'s hosts the rules in web/README.md, "Edge rules" (rules 2 to 5).',
+    ...(addable.length || scopable.length
       ? {
           apply: async () => {
-            await addRules(ctx, phase, start, addable.map((rule) => ruleBody(rule, forRoom(rule.expression, ctx.hosts)!)));
-            return `added ${addable.length} custom rules${addable.length < missing.length ? `; ${missing.length - addable.length} need a host the Wrangler configs don't give` : ''}`;
+            if (addable.length) await addRules(ctx, phase, start, addable.map((rule) => ruleBody(rule, forRoom(rule.expression, ctx.hosts)!)));
+            for (const f of scopable) await scopeRule(ctx, start.id!, f.have!, forRoom(f.rule.expression, ctx.hosts)!);
+            return `added ${addable.length} custom rules, scoped ${scopable.length} to the room's hosts${skipped ? `; left ${skipped} for the step: another host, or none in the Wrangler configs` : ''}`;
           },
         }
       : {}),
   };
+}
+
+/** Fields of a rule the owner may have tuned; a PATCH keeps them. The rest (id, version, last_updated) are read-only. */
+const KEPT = ['ref', 'description', 'action', 'action_parameters', 'ratelimit', 'logging'] as const;
+
+/** Whether an expression names any host at all, the room's or another site's. */
+export function namesAnyHost(expression: string): boolean {
+  return /\bhttp\.host\b/.test(expression);
+}
+
+/** Narrows one of our rules in place (PATCH, never a PUT of the phase): only the expression changes; action, limits and on or off stay. */
+async function scopeRule(ctx: Context, rulesetId: string, have: Record<string, unknown>, expression: string): Promise<void> {
+  const kept = Object.fromEntries(KEPT.filter((k) => have[k] !== undefined).map((k) => [k, have[k]]));
+  await ctx.api('PATCH', `/zones/${ctx.zone}/rulesets/${rulesetId}/rules/${str(have.id)}`, { ...kept, expression, enabled: have.enabled !== false });
 }
 
 async function rateLimitRow(ctx: Context): Promise<Row> {
@@ -290,17 +317,42 @@ async function rateLimitRow(ctx: Context): Promise<Row> {
   const title = 'Sign-in rate limit';
   const phase = 'http_ratelimit';
   let start: Entrypoint;
+  let plan: string;
   try {
     start = await entrypoint(ctx, phase);
+    plan = str(obj(obj(await ctx.api('GET', `/zones/${ctx.zone}`)).plan).legacy_id);
   } catch (error) {
     return unreadable(key, title, error);
   }
   const rule = ctx.rules.rateLimit;
+  // Free plan rate limits match the path only (web/README.md, "Shared zone"); Pro and above take the host too.
+  const hostAllowed = plan !== '' && plan !== 'free' && rule.hostScope !== undefined;
+  const expected = hostAllowed ? forRoom(`${rule.hostScope} and ${rule.expression}`, ctx.hosts) : rule.expression;
   const have = start.rules.find((r) => r.ref === rule.ref || str(r.expression).includes('"/token"'));
-  if (have && have.enabled !== false) return { key, title, status: 'pass', detail: 'on' };
-  const step = 'Security > Security rules: add rule 1 in web/README.md, "Edge rules". Free plan: one rate limiting rule, so replace or edit the one there.';
-  if (have) return { key, title, status: 'drift', detail: 'off', step };
+  const step = 'Security > Security rules: add rule 1 in web/README.md, "Edge rules"; on Pro or above, with the MCP host ("Shared zone"). Free plan: one rate limiting rule, so replace or edit the one there.';
+  if (have) {
+    const unscoped = hostAllowed && !namesRoomHost(str(have.expression), ctx.hosts);
+    if (!unscoped) {
+      if (have.enabled === false) return { key, title, status: 'drift', detail: 'off', step };
+      return { key, title, status: 'pass', detail: hostAllowed ? 'on, the MCP host only' : 'on, path only (Free plan: every host in the zone)' };
+    }
+    const detail = `names no room host${have.enabled === false ? ', off' : ''}`;
+    // Only ours by ref, naming no host at all, is narrowed: a hand-added "/token" rule, or one naming another host, may serve another site on the zone.
+    if (have.ref !== rule.ref || namesAnyHost(str(have.expression)) || expected === null || !start.id || !str(have.id)) return { key, title, status: 'drift', detail, step };
+    return {
+      key,
+      title,
+      status: 'drift',
+      detail,
+      step,
+      apply: async () => {
+        await scopeRule(ctx, start.id!, have, expected);
+        return 'scoped the sign-in rate limit to the MCP host';
+      },
+    };
+  }
   if (start.rules.length > 0) return { key, title, status: 'drift', detail: `slot holds ${start.rules.length} other rule(s)`, step };
+  if (expected === null) return { key, title, status: 'drift', detail: 'none; the Wrangler configs give no MCP host', step };
   return {
     key,
     title,
@@ -308,7 +360,7 @@ async function rateLimitRow(ctx: Context): Promise<Row> {
     detail: 'none',
     step,
     apply: async () => {
-      await addRules(ctx, phase, start, [ruleBody(rule, rule.expression)]);
+      await addRules(ctx, phase, start, [ruleBody(rule, expected)]);
       return 'added the sign-in rate limit';
     },
   };
