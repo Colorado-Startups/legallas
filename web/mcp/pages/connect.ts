@@ -304,7 +304,7 @@ const GEMINI: Tool = {
   it: (options) => `${list(GEMINI.steps.once!.steps.map((step, i) => (i === 2 ? `${step} ${readOnlyLine(options)}` : step)))}
 <p>Turning it on gives nobody access by itself: each member still signs in.</p>
 <p>If <strong>Verify Auth</strong> opens the room's sign-in and you are not a room member, no code reaches you: close it and tell ${ownerName}. Never let a member type their code into your session.</p>
-<p>Code sender: <a href="#${SIGN_IN_CODE_ID}">If the sign-in code doesn't arrive</a>. Members' messages: <a href="#help">If something goes wrong</a>.</p>`,
+<p>Code sender: <a href="#${SIGN_IN_CODE_ID}">If the sign-in code doesn't arrive</a>. Members' messages: <a href="#help">On the sign-in page</a>.</p>`,
 };
 
 /** Harvey's Bring Your Own MCP form, as the admin fills it in (the Harvey card shows the same values). */
