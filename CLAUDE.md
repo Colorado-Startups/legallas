@@ -42,6 +42,21 @@ git worktree add .claude/worktrees/<name> -b claude/<name> origin/main
 
 Opening or updating a PR: the `pull-request` skill.
 
+## Legal plugins
+
+Output is a draft to check against its source, not legal advice. Feed them the fixture only, never case data.
+
+| Task | Plugin or connector |
+|---|---|
+| New dependency or licence change (`docs/licences/`) | `ip-legal:oss-review` |
+| A name, mark or "works with" claim on a page | `ip-legal:clearance`, `product-legal:marketing-claims-review` |
+| A feature's legal risk before it ships | `product-legal:feature-risk-assessment` |
+| Personal data a feature stores or sends | `privacy-legal:use-case-triage`, then `privacy-legal:pia-generation` |
+| An AI connector or an AI answer | `ai-governance-legal:use-case-triage`, `ai-governance-legal:vendor-ai-review` |
+| Fixture documents: consents, minutes, contracts | `corporate-legal:written-consent`, `corporate-legal:board-minutes`, `commercial-legal:review` |
+| A timeline for the fixture or the Dispute stage | `litigation-legal:chronology` |
+| A citation or quote in the law library (`web/scripts/law/`) | The ip-legal plugin's Descrybe connector: `verify_quote`, `find_case_from_reference` |
+
 ## No case data, ever
 
 | ✗ Never here | In code, comments, tests, fixtures, commit messages, PRs, logs |
