@@ -274,7 +274,7 @@ test('the panel is drawn first on the Overview, in the default order, with no ma
   assert.match(component, /const ai = loadAi\(\);/, '/api/me/ai is asked alongside /api/me, not after it');
 });
 
-test('every Overview card that links to /connect lands on a section the page has, and Google is on neither', () => {
+test('every Overview card that links to /connect lands on a section the page has; /connect has Gemini Enterprise', () => {
   const page = renderConnectPage();
   assert.deepEqual(AI_CARDS.map((card) => card.app), [...AI_APPS]);
   for (const card of AI_CARDS) {
@@ -282,8 +282,10 @@ test('every Overview card that links to /connect lands on a section the page has
     if (url.origin !== CONTRACT_ORIGIN || url.pathname !== CONNECT_PATH) continue;
     assert.match(page, new RegExp(`<section[^>]*\\bid="${url.hash.slice(1)}"`), card.href);
   }
-  // The only closed models the room connects are Claude, Copilot and Harvey (2026-10-31): no Google section or card.
-  assert.doesNotMatch(page, /\bid="google"|Gemini/);
+  // Claude, Microsoft 365 Copilot, Gemini and Harvey (the owner, 2026-12-07): /connect has a Gemini Enterprise
+  // section. The Overview's cards stay Claude, Copilot and Harvey until its panel adds Gemini.
+  assert.match(page, /<section[^>]*\bid="gemini"/);
+  assert.doesNotMatch(page, /\bid="google"/);
   assert.equal(parseOrder('google'), null, 'an old ?ai=google link names no card');
 });
 

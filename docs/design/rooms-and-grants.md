@@ -20,7 +20,7 @@ were checked against official pages on 2026-10-31 and 2026-11-01 (see "Sources")
    that room, signing in with their own email. Installs never talk to each other, and nothing is copied across installs.
 4. **Removal is immediate.** The room and the remote MCP server re-read access on every request and every tool call, so a
    revoke, an expiry or an archived room ends access at the next one, for the person and for their connected AI.
-   **Investors connect their own AI** (Claude, Copilot, Harvey, OpenCode): it reads what their rooms show, nothing more.
+   **Investors connect their own AI** (Claude, Copilot, Gemini Enterprise, Harvey, OpenCode): it reads what their rooms show, nothing more.
 5. **Privileged material never reaches an investor.** The path rule (`privileged` anywhere in a path) hides it, a document
    the matter manifest marks privileged is hidden too, and a manifest that cannot be read shows the investor nothing at all.
    One guest role lifts both: counsel in a matter room (`viewPrivileged`).

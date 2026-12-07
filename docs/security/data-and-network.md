@@ -99,7 +99,7 @@ record.
 | Rate limits: Ask 6 a minute per member; MCP registration 10 and token 120 a minute per IP; daily caps per member. If the limiter errors, `/register` and `/token` refuse (503, fail closed) | Built in | `web/wrangler.example.jsonc`, `web/wrangler.mcp.example.jsonc`, `web/mcp/contract.ts`, `web/mcp/gates.ts` |
 | DDoS protection at Cloudflare's edge, on every plan | Platform | The room owner's zone |
 | WAF on the Free plan: sign-in rate limit on `/token` and `/register`, members' countries only, no crawlers, scanner probes, attack-tool user agents. `npm run harden -- --apply` adds any missing; `--check` reads them with TLS, HSTS, account 2FA and Access MFA | Room owner | `web/scripts/edge-rules.json`, `web/scripts/harden.ts` |
-| Default callback allowlist: Claude, Microsoft and Harvey. The room owner can allow others, including loopback (`localhost`, `127.0.0.1`) for a local tool, on `/admin/clients` or in config | Built in | `web/mcp/contract.ts`, `web/mcp/redirects.ts` |
+| Default callback allowlist: Claude, Microsoft, Gemini Enterprise and Harvey. The room owner can allow others, including loopback (`localhost`, `127.0.0.1`) for a local tool, on `/admin/clients` or in config | Built in | `web/mcp/contract.ts`, `web/mcp/redirects.ts` |
 
 ## Gaps
 

@@ -7,16 +7,16 @@
 //
 // | Reader (?for=, worker/invite.ts) | Panel order |
 // |---|---|
-// | founder | Claude, Copilot, OpenCode |
-// | counsel (and no ?for=) | Claude, Copilot, Harvey, OpenCode |
-// | investor | Claude, Copilot, OpenCode |
+// | founder | Claude, Copilot, Gemini, OpenCode |
+// | counsel (and no ?for=) | Claude, Copilot, Gemini, Harvey, OpenCode |
+// | investor | Claude, Copilot, Gemini, OpenCode |
 //
 // Only the panel follows the reader: every section stays, so counsel always finds Harvey. No scripts (the page CSP has
 // no script-src): links and copy boxes sit in select-all boxes, the IT steps fold into <details>, and the email buttons
-// are mailto: links. The anchors are fixed, because emails and the room link to them: #claude, #copilot, #harvey,
-// #open-weight, each tool's #<id>-it, #kits, #sign-in, #sign-in-code, #help and #disconnect.
+// are mailto: links. The anchors are fixed, because emails and the room link to them: #claude, #copilot, #gemini,
+// #harvey, #open-weight, each tool's #<id>-it, #kits, #sign-in, #sign-in-code, #help and #disconnect.
 import { CLAUDE_PLUGIN_NAME, CLAUDE_PLUGIN_PATH, SKILL_ZIP_PATH } from '../claude-plugin.ts';
-import { CONNECT_PATH, DEFAULT_DAILY_TOOL_CAP, MCP_ORIGIN, MCP_RESOURCE, REFRESH_TOKEN_TTL_SECONDS, SERVER_NAME } from '../contract.ts';
+import { CONNECT_PATH, DEFAULT_DAILY_TOOL_CAP, GEMINI_ENTERPRISE_CALLBACK, MCP_ORIGIN, MCP_RESOURCE, REFRESH_TOKEN_TTL_SECONDS, SCOPES, SERVER_NAME } from '../contract.ts';
 import { KITS } from '../kits.ts';
 import { AGENT_ZIP_PATH, COPILOT_CHECKLIST, SHARED_AGENT_STEPS, cellText, copilotConnectorSection, copilotPackageSection, troubleTable } from './connect-copilot.ts';
 import { HELP_SECTION } from './connect-help.ts';
@@ -69,14 +69,17 @@ export function inReaderWords(text: string, reader: Reader, company = false): st
 /** Who uploads the Copilot agent: a firm's IT team for counsel; a startup's own Microsoft 365 admin, often the reader. */
 const copilotAdmin = (reader: Reader) => (reader === 'counsel' ? 'your IT team' : 'your Microsoft 365 admin');
 
-/** The four ways in, as the page's anchors. */
-export type AiId = 'claude' | 'copilot' | 'harvey' | 'open-weight';
+/** The five ways in, as the page's anchors. */
+export type AiId = 'claude' | 'copilot' | 'gemini' | 'harvey' | 'open-weight';
 
-/** The panel's cards for each reader, Claude first. Harvey is a law firm's tool, so only counsel's panel shows it. */
+/**
+ * The panel's cards for each reader, Claude first. Gemini Enterprise goes wherever Copilot does (the owner,
+ * 2026-12-07). Harvey is a law firm's tool, so only counsel's panel shows it.
+ */
 export const PANEL_ORDER: Readonly<Record<Reader, readonly AiId[]>> = {
-  founder: ['claude', 'copilot', 'open-weight'],
-  counsel: ['claude', 'copilot', 'harvey', 'open-weight'],
-  investor: ['claude', 'copilot', 'open-weight'],
+  founder: ['claude', 'copilot', 'gemini', 'open-weight'],
+  counsel: ['claude', 'copilot', 'gemini', 'harvey', 'open-weight'],
+  investor: ['claude', 'copilot', 'gemini', 'open-weight'],
 };
 
 /**
@@ -253,6 +256,57 @@ const COPILOT: Tool = {
   it: copilotIt,
 };
 
+/**
+ * Gemini Enterprise's custom MCP server (support.google.com/g/answer/17106276, read 2026-12-07, Pre-GA). It has no
+ * dynamic registration: the owner creates a static client with GEMINI_ENTERPRISE_CALLBACK on /admin/clients, and the
+ * Google admin types its ID and secret with the room's OAuth URLs. Google documents no member screens, so the
+ * member's steps name only the room's own pages.
+ */
+const GEMINI_NAME = `${instanceName} counsel room`;
+const GEMINI_AUTHORIZE = `<code class="cx-copy">${MCP_ORIGIN}/authorize</code>`;
+const GEMINI_TOKEN = `<code class="cx-copy">${MCP_ORIGIN}/token</code>`;
+const GEMINI_SCOPES = `<code class="cx-copy">${SCOPES.join(' ')}</code>`;
+
+const GEMINI: Tool = {
+  id: 'gemini',
+  name: 'Gemini Enterprise',
+  who: 'Your Google admin adds it once, then you sign in.',
+  steps: {
+    you: [
+      `In Gemini Enterprise, ask about the room. When Gemini asks you to sign in to <strong>${GEMINI_NAME}</strong>, follow its link.`,
+      SIGN_IN_STEP,
+      'Choose <strong>Connect</strong>.',
+    ],
+    once: {
+      who: 'Your Google admin',
+      steps: [
+        `Email ${ownerName} at <a href="mailto:${CONTACT}">${CONTACT}</a> for a client ID and secret, made with the callback <code class="cx-copy">${GEMINI_ENTERPRISE_CALLBACK}</code>.`,
+        `In Gemini Enterprise as an admin: Settings &amp; help &gt; Manage team &gt; Connected apps &gt; <strong>Add MCP Server</strong>. Server URL ${LINK}, Name <code class="cx-copy">${GEMINI_NAME}</code>. Authentication <strong>OAuth 2.0</strong>: Authorization URL ${GEMINI_AUTHORIZE}, Token URL ${GEMINI_TOKEN}, the client ID and secret, Scopes ${GEMINI_SCOPES}. Then <strong>Verify Auth</strong>, <strong>Continue</strong>, a region and a connector name, and <strong>Add</strong>.`,
+        "It starts off: enable it for the room's members, and allow every tool.",
+      ],
+    },
+  },
+  after: () => `<p>Gemini Enterprise only, a Google preview (Pre-GA). The Gemini app and the Gemini CLI stay off unless ${ownerName} turns them on.</p>`,
+  admin: 'your Google admin',
+  notThere: `No ${instanceName} counsel room in Gemini Enterprise? Your Google admin adds it once.`,
+  mail: {
+    subject: `Please add the ${instanceName} counsel room to Gemini Enterprise`,
+    lines: [
+      'Hello,',
+      '',
+      `Please add the ${instanceName} counsel room to Gemini Enterprise for me. It is a read-only link to a client's case record. A Gemini Enterprise admin does this once; the steps are at ${CONNECT_URL}#gemini-it`,
+      '',
+      `The server link is ${MCP_RESOURCE}. Each member then signs in once with their own room email.`,
+      '',
+      'Thank you.',
+    ],
+  },
+  it: (options) => `${list(GEMINI.steps.once!.steps.map((step, i) => (i === 2 ? `${step} ${readOnlyLine(options)}` : step)))}
+<p>Turning it on gives nobody access by itself: each member still signs in.</p>
+<p>If <strong>Verify Auth</strong> opens the room's sign-in and you are not a room member, no code reaches you: close it and tell ${ownerName}. Never let a member type their code into your session.</p>
+<p>Code sender: <a href="#${SIGN_IN_CODE_ID}">If the sign-in code doesn't arrive</a>. Members' messages: <a href="#help">If something goes wrong</a>.</p>`,
+};
+
 /** Harvey's Bring Your Own MCP form, as the admin fills it in (the Harvey card shows the same values). */
 const HARVEY_NAME = `${instanceName} counsel room`;
 
@@ -296,8 +350,8 @@ const HARVEY: Tool = {
 <p>Code sender: <a href="#${SIGN_IN_CODE_ID}">If the sign-in code doesn't arrive</a>. Members' messages: <a href="#help">In Harvey</a>.</p>`,
 };
 
-/** The tools with a firm admin, in the order the page offers them. The fourth way in, OpenCode, follows them. */
-export const TOOLS: readonly Tool[] = [CLAUDE, COPILOT, HARVEY];
+/** The tools with a firm admin, in the order the page offers them. The fifth way in, OpenCode, follows them. */
+export const TOOLS: readonly Tool[] = [CLAUDE, COPILOT, GEMINI, HARVEY];
 
 /** A mailto: link with no recipient (the member picks one), the subject and the body percent-encoded, CRLF lines. */
 export function mailtoHref(subject: string, lines: readonly string[]): string {
@@ -325,7 +379,7 @@ ${tool.after(options)}
 }
 
 /**
- * The fourth way in: OpenCode with an open-weight model, no firm tool to turn on, so no email or IT steps. The config
+ * The fifth way in: OpenCode with an open-weight model, no firm tool to turn on, so no email or IT steps. The config
  * is web/connect/open-weight.md's, with this room's link: it pins one open-weight model on one zero-retention host
  * before anything reaches the room. The guide holds the why of each line.
  */
@@ -398,7 +452,7 @@ ${list(OPEN_WEIGHT_STEPS.you)}
 </section>`;
 
 /** Every main path, for the panel's counts and the tests: the tools', then OpenCode's. */
-export const STEPS: Readonly<Record<AiId, Steps>> = { claude: CLAUDE.steps, copilot: COPILOT.steps, harvey: HARVEY.steps, 'open-weight': OPEN_WEIGHT_STEPS };
+export const STEPS: Readonly<Record<AiId, Steps>> = { claude: CLAUDE.steps, copilot: COPILOT.steps, gemini: GEMINI.steps, harvey: HARVEY.steps, 'open-weight': OPEN_WEIGHT_STEPS };
 
 /** One line of a card's step count: who, a dot per step, the number. */
 function countLine(who: string, n: number): string {
@@ -419,6 +473,8 @@ function cardAction(id: AiId, options: ConnectPageOptions): string {
       return options.copilotPackage
         ? `<p class="cx-add"><a class="btn btn--primary" href="${AGENT_ZIP_PATH}">Download the agent</a></p><p class="cx-note">${reader === 'counsel' ? 'For your IT team to upload.' : 'Your Microsoft 365 admin uploads this once (often you).'}</p>`
         : `<p class="cx-add"><a class="btn" href="#copilot-it">Steps for ${copilotAdmin(reader)}</a></p>`;
+    case 'gemini':
+      return `<p class="cx-note">Add MCP Server, for your Google admin:</p><p>Authorization URL ${GEMINI_AUTHORIZE}</p><p>Token URL ${GEMINI_TOKEN}</p><p>Scopes ${GEMINI_SCOPES}</p><p class="cx-note">The client ID and secret come from ${ownerName}.</p>`;
     case 'harvey':
       return `<p class="cx-note">Bring Your Own MCP, for your admin:</p><p>Name <code class="cx-copy">${HARVEY_NAME}</code></p><p>URL ${LINK}</p><p>Authentication <strong>OAuth</strong></p>`;
     case 'open-weight':
@@ -426,7 +482,7 @@ function cardAction(id: AiId, options: ConnectPageOptions): string {
   }
 }
 
-const CARD_NAMES: Readonly<Record<AiId, string>> = { claude: 'Claude', copilot: 'Microsoft 365 Copilot', harvey: 'Harvey', 'open-weight': 'OpenCode' };
+const CARD_NAMES: Readonly<Record<AiId, string>> = { claude: 'Claude', copilot: 'Microsoft 365 Copilot', gemini: 'Gemini Enterprise', harvey: 'Harvey', 'open-weight': 'OpenCode' };
 
 /** The panel: one card per AI for this reader, each its name (a link to its section), its counts and its action. */
 function panel(options: ConnectPageOptions): string {

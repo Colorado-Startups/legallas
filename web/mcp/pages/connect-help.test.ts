@@ -149,7 +149,8 @@ test('the Claude guide carries the same messages as the page', () => {
 });
 
 // The public "Connect your AI" page (session S4, reworked for counsel onboarding, then for every invitee): static, no
-// scripts, the panel, the kits, one section per tool (Claude, Microsoft 365 Copilot, Harvey, OpenCode), the sign-in
+// scripts, the panel, the kits, one section per tool (Claude, Microsoft 365 Copilot, Gemini Enterprise, Harvey,
+// OpenCode), the sign-in
 // steps once, mailto: links and the package form.
 
 const connectHtml = html;
@@ -181,16 +182,17 @@ test('connect renders one h1, the panel, the link in a select-all box and a sect
     // toolHtml here and harvey-guide.test.ts slice a tool's section up to its first </section>: no nested sections.
     assert.ok(!toolHtml(tool.id).includes('<section', 1), `${tool.id}: no nested <section>, so its own </section> ends it`);
   }
-  assert.equal(connectHtml.split('<h3>What you do</h3>').length - 1, 4, 'the three tools and OpenCode');
+  assert.equal(connectHtml.split('<h3>What you do</h3>').length - 1, 5, 'the four tools and OpenCode');
   const headings = [...connectHtml.matchAll(/<h([1-3])/g)].map((m) => Number(m[1]));
   headings.forEach((level, i) => assert.ok(i === 0 || level <= headings[i - 1]! + 1, `heading ${i} skips a level`));
 });
 
 test('connect leads with the panel, a card per AI, then the kits, then the sections in the panel\'s order', () => {
-  assert.deepEqual(TOOLS.map((t) => t.id), ['claude', 'copilot', 'harvey']);
+  assert.deepEqual(TOOLS.map((t) => t.id), ['claude', 'copilot', 'gemini', 'harvey']);
   assert.deepEqual(TOOLS.map((t) => [t.name, t.who]), [
     ['Claude', 'You, about two minutes.'],
     ['Microsoft 365 Copilot', 'In Outlook, Teams and Word. Your IT team adds Legallas once, then you sign in.'],
+    ['Gemini Enterprise', 'Your Google admin adds it once, then you sign in.'],
     ['Harvey', 'Your Harvey admin turns it on once, then you sign in.'],
   ]);
   const panel = connectHtml.indexOf('<ul class="cx-cards"');
@@ -201,7 +203,7 @@ test('connect leads with the panel, a card per AI, then the kits, then the secti
   const sections = PANEL_ORDER.counsel.map((id) => connectHtml.indexOf(`<section class="cx-tool prose" id="${id}"`));
   assert.ok(sections.every((at) => at > 0), 'a section per card');
   assert.deepEqual([...sections].sort((a, b) => a - b), sections, 'the sections follow the same order');
-  assert.ok(sections[3]! < connectHtml.indexOf(`id="${SIGN_IN_ID}"`), 'OpenCode before the sign-in steps');
+  assert.ok(sections[sections.length - 1]! < connectHtml.indexOf(`id="${SIGN_IN_ID}"`), 'OpenCode before the sign-in steps');
   const kits = connectHtml.indexOf('<h2 id="kits-title">Ask your AI for a kit</h2>');
   assert.ok(kits > panel && kits < sections[0]!, 'the kits between the panel and the sections');
   for (const kit of KITS) assert.ok(connectHtml.includes(`<li>${kit.title}</li>`), kit.title);
@@ -211,7 +213,7 @@ test('connect leads with the panel, a card per AI, then the kits, then the secti
 });
 
 test('connect keeps the anchors the emails and the room link to, each once', () => {
-  for (const id of ['claude', 'copilot', 'harvey', 'open-weight', 'kits', 'claude-it', 'copilot-it', 'harvey-it', SIGN_IN_ID, 'sign-in-code', 'help', 'disconnect']) {
+  for (const id of ['claude', 'copilot', 'gemini', 'harvey', 'open-weight', 'kits', 'claude-it', 'copilot-it', 'gemini-it', 'harvey-it', SIGN_IN_ID, 'sign-in-code', 'help', 'disconnect']) {
     assert.equal(connectHtml.split(`id="${id}"`).length - 1, 1, id);
   }
   assert.equal(SIGN_IN_ID, 'sign-in');
@@ -220,7 +222,7 @@ test('connect keeps the anchors the emails and the room link to, each once', () 
 test('the sign-in steps appear once, in #sign-in, and every tool links there instead of repeating them', () => {
   assert.equal(connectHtml.split('Choose <strong>Send login code</strong>, then type the code from your inbox.').length - 1, 1);
   const signIn = connectHtml.indexOf(`<section class="cx-tool prose" id="${SIGN_IN_ID}"`);
-  assert.ok(signIn > connectHtml.indexOf('id="harvey"'), 'after the three tools');
+  assert.ok(signIn > connectHtml.indexOf('id="harvey"'), 'after the four tools');
   assert.ok(connectHtml.indexOf('Send login code') > signIn, 'the steps sit in it');
   for (const tool of TOOLS) {
     const section = toolHtml(tool.id);
@@ -287,9 +289,10 @@ test('connect is self-contained: no scripts, no style attributes, no em dashes, 
   assert.ok(!connectHtml.replace('<!doctype html>', '').includes('!'), 'no exclamation marks');
   assert.ok(!connectHtml.includes('prefers-color-scheme') && connectHtml.includes('color-scheme:light'));
   // 42 KB until #110 (2026-12-01): added personal bearer token wizard, desktop client configs, and ZDR host table.
+  // 45 KB until 2026-12-07: added the Gemini Enterprise section and card (the owner's decision of that day).
   for (const [name, page] of [['unset', connectHtml], ['shared registration', sharedHtml], ['pro, shared registration', proHtml]] as const) {
     const bytes = new TextEncoder().encode(page).length;
-    assert.ok(bytes < 45_000, `${name}: ${bytes} bytes`);
+    assert.ok(bytes < 48_000, `${name}: ${bytes} bytes`);
   }
   const labelled = new Set([...connectHtml.matchAll(/<label for="([^"]+)">/g)].map((m) => m[1]));
   for (const m of connectHtml.matchAll(/<input class="input" id="([^"]+)"/g)) assert.ok(labelled.has(m[1]), m[1]);
@@ -387,7 +390,7 @@ test('the README says what the page says: the same ways in, in the panel\'s orde
   const rows = TOOLS.map((t) => ways.indexOf(`| ${t.name} |`));
   for (const [i, tool] of TOOLS.entries()) assert.ok(rows[i]! > 0, `README: ${tool.name}`);
   assert.deepEqual([...rows].sort((a, b) => a - b), rows, 'README: the same order as the page');
-  assert.ok(ways.indexOf('| OpenCode |') > rows[2]!, 'README: the fourth way in, last');
+  assert.ok(ways.indexOf('| OpenCode |') > rows[rows.length - 1]!, 'README: the fifth way in, last');
   assert.ok(ways.includes('[open-weight.md](open-weight.md)'), 'README: its guide');
   assert.ok(!/Microsoft Copilot(?! Studio)/.test(readme.replaceAll('Microsoft 365 Copilot', '')), 'README: the new name everywhere');
   // The page's three steps, as Markdown: <strong> is **, &gt; is >, and the README wraps long lines.

@@ -20,11 +20,11 @@ test('a role that may not connect gets the room link alone; the notice follows e
   assert.deepEqual(investor.split('\n'), [
     "You're invited to the Legallas room.",
     '',
-    `Connect your AI first (Claude, Microsoft 365 Copilot or OpenCode): ${connectLink('investor')}`,
+    `Connect your AI first (Claude, Microsoft 365 Copilot, Gemini Enterprise or OpenCode): ${connectLink('investor')}`,
     'Sign in with sam@example.com when it asks. To browse instead: https://room.example.com/',
     '',
     'Confidential.',
   ]);
   assert.equal(connectLink('investor'), 'https://mcp.room.example.com/connect?for=investor');
-  assert.ok(inviteMessage('counsel', 'jane@example.com').includes('(Claude, Microsoft 365 Copilot, Harvey or OpenCode)'), 'counsel keep Harvey');
+  assert.ok(inviteMessage('counsel', 'jane@example.com').includes('(Claude, Microsoft 365 Copilot, Gemini Enterprise, Harvey or OpenCode)'), 'counsel keep Harvey');
 });

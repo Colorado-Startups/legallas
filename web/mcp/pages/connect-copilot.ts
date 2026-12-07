@@ -103,7 +103,7 @@ export const COPILOT_TROUBLE: readonly TroubleRow[] = [
     fix: 'Allow pop-ups (checklist step 5). If it hangs, check that no proxy or extension rewrites the sign-in pages.',
   },
   {
-    see: '"App not allowed: Only Harvey, Microsoft Copilot and Claude (claude.ai and the Claude apps) can connect to the counsel room." or a registration error naming invalid_redirect_uri',
+    see: '"App not allowed: Only Harvey, Microsoft Copilot, Gemini Enterprise and Claude (claude.ai and the Claude apps) can connect to the counsel room." or a registration error naming invalid_redirect_uri',
     fix: `An unknown callback (a government cloud, say): ${ownerName} is alerted and fixes it the same day; then try again.`,
   },
   {

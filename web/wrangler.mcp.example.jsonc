@@ -1,4 +1,4 @@
-// legallas-mcp: the read-only remote MCP server for counsel's Harvey, Microsoft Copilot and Claude (README.md, "The MCP server").
+// legallas-mcp: the read-only remote MCP server for counsel's Harvey, Microsoft Copilot, Gemini Enterprise and Claude (README.md, "The MCP server").
 // A separate Worker from the room (wrangler.jsonc): its own deploy and blast radius, the same D1, R2 and AI Search.
 // Deploy with `npm run mcp:deploy` only after its Cloudflare resources and Access application exist.
 //

@@ -8,8 +8,8 @@ Status: design, 2026-10-31; "Ask's own model" added 2026-11-01. Docs only; nothi
   `web/mcp/` and `web/connect/`.
 - **Zero data retention (ZDR):** the bar a customer can set for a room. A third party that reads case files or customer documents
   may not keep them, neither for 30 days nor for compliance.
-- **Closed models:** only Claude, Microsoft 365 Copilot and Harvey (the owner, 2026-10-31); any open-weight model is fine.
-  See [Which AI may connect](#which-ai-may-connect).
+- **Closed models:** Claude, Microsoft 365 Copilot, Gemini Enterprise and Harvey (the owner, 2026-10-31; Gemini added
+  2026-12-07); any open-weight model is fine. See [Which AI may connect](#which-ai-may-connect).
 
 ## In one screen
 
@@ -19,6 +19,7 @@ Status: design, 2026-10-31; "Ask's own model" added 2026-11-01. Docs only; nothi
 | 2 | **Microsoft 365 Copilot** | The Windows and Microsoft 365 founders; the agent package builder exists; each customer registers its own sign-in | **No.** Copilot keeps prompts and answers in the user's mailbox until a retention policy deletes them |
 | 3 | **Harvey** | For the founder's law firm; works through Harvey's "Bring Your Own MCP"; cannot be tested without a firm's workspace | **Partly.** Harvey's model providers are ZDR; Harvey itself keeps data for the period the firm sets |
 | 4 | **Open-weight models**, through OpenCode, OpenRouter or another host | Later in 1.x; needs a guided setup for founders | **Yes**, with a local model, Workers AI in the customer's own Cloudflare, or a ZDR host such as Groq. OpenRouter only with its ZDR routing on and the providers pinned ([Ask's own model](#asks-own-model)) |
+| 5 | **Gemini Enterprise** | Added by the owner on 2026-12-07 (Decision 14); a firm's Google admin adds a custom MCP server with a client the owner issues; Pre-GA at Google [GE1] | **Unknown.** This doc's sources do not cover what Gemini Enterprise keeps; a ZDR-only room holds it until the owner confirms the client (Decision 2) |
 
 Before any connector, built-in Ask works out of the box on gpt-oss-120b in the customer's own Workers AI: "a simple
 assister". "the heavy question and driving comes from the users OWN account", through a connector below. A customer can
@@ -37,7 +38,8 @@ Four design points carry every connector:
 ## Which AI may connect
 
 The owner's rule (2026-10-31): "The only closed models we can use are Claude, Copilot, and Harvey." Any open-weight model is
-fine, whoever made it. The rule decides which models; the ZDR bar and the room AI policy (Decision 2) still decide
+fine, whoever made it. On 2026-12-07 the owner added Google Gemini, for work accounts and Gemini Enterprise first
+(Decision 14); ChatGPT, the OpenAI API and Grok stay out. The rule decides which models; the ZDR bar and the room AI policy (Decision 2) still decide
 where each one may read.
 
 | AI | Allowed? | How |
@@ -46,7 +48,9 @@ where each one may read.
 | Microsoft 365 Copilot | Yes, closed | Section 2 |
 | Harvey | Yes, closed | Section 3 |
 | Open-weight models from any maker: OpenAI's gpt-oss, Google's Gemma, xAI's open weights, Meta's Llama and others | Yes | OpenCode (section 4) with a local model, Workers AI in the customer's own Cloudflare, or a ZDR host such as Groq, where every customer can turn ZDR on in its Data Controls [G1]. Built-in Ask on any OpenAI-compatible host, OpenRouter included, once its ZDR is confirmed and its providers pinned ([Ask's own model](#asks-own-model)) |
-| Google Gemini: Gemini Enterprise, the Gemini app, the Gemini API | No | Gemini Enterprise's callback left the allowlist on 2026-10-31 (the closed-models rule) |
+| Gemini Enterprise | Yes, closed (2026-12-07, Decision 14) | A custom MCP server the firm's Google admin adds, with a client the owner issues; Pre-GA at Google [GE1]. [`connect/gemini.md`](../../web/connect/gemini.md) |
+| The Gemini app, AI Studio and the Gemini CLI | Off by default | Their callbacks work only once the owner lists them in `MCP_REDIRECT_ALLOW` |
+| The Gemini API, in OpenCode or built-in Ask | No | Closed models connect through their own apps; OpenCode and Ask take open-weight models |
 | ChatGPT and the OpenAI API | No | |
 | xAI Grok: the app and the Grok API | No | |
 
@@ -56,7 +60,8 @@ too (OpenAI's among them), so a generated config names an allowed model, never a
 
 ## What already exists (`web/mcp/`)
 
-The room's remote MCP connector already accepts Claude, Microsoft 365 Copilot and Harvey (the callback allowlist below).
+The room's remote MCP connector already accepts Claude, Microsoft 365 Copilot, Gemini Enterprise and Harvey (the callback
+allowlist below).
 So each connector below is mostly packaging, setup pages and docs on one server.
 
 | Part | Today | Legallas changes |
@@ -65,9 +70,9 @@ So each connector below is mostly packaging, setup pages and docs on one server.
 | OAuth server | `@cloudflare/workers-oauth-provider`: OAuth 2.1 with PKCE, RFC 8414 and RFC 9728 metadata, dynamic client registration (DCR, RFC 7591), Client ID Metadata Documents (CIMD), static clients made on an admin page | Unchanged |
 | Sign-in | Cloudflare Access one-time PIN to the invited email, then a `members` row check | Unchanged; the row also carries room grants ([rooms and grants](rooms-and-grants.md)) |
 | Grants | One read scope; access tokens last 1 hour; refresh tokens rotate and end 30 days after sign-in | A second scope for proposing ([Propose and approve](#propose-and-approve)); otherwise unchanged |
-| Callback allowlist | Claude, Microsoft and Harvey callbacks only; Gemini Enterprise's left on 2026-10-31 (the closed-models rule). Loopback is off by default (a security review, 2026-10-02). A refused callback is held for the owner to allow with one click | A desktop apps switch per instance (Decision 4) |
-| Client kinds and result profiles | The callback host picks a profile: `standard` for Claude and Harvey; `compact` (25 items, about 9,000 characters) for Microsoft and unknown | Also picks what a ZDR-only room accepts (Decision 2) |
-| Tools | Nine read-only tools (`readOnlyHint: true`): search, overview, list and get documents, read pages, visuals, comments, original file (small images to Claude only), law library | Rooms-aware; propose tools added ([Propose and approve](#propose-and-approve)) |
+| Callback allowlist | Claude, Microsoft, Gemini Enterprise and Harvey callbacks only. Gemini Enterprise's left on 2026-10-31 and came back on 2026-12-07 as one exact URL (Decision 14). Loopback is off by default (a security review, 2026-10-02). A refused callback is held for the owner to allow with one click | A desktop apps switch per instance (Decision 4) |
+| Client kinds and result profiles | The callback host picks a profile: `standard` for Claude, Gemini and Harvey; `compact` (25 items, about 9,000 characters) for Microsoft and unknown | Also picks what a ZDR-only room accepts (Decision 2) |
+| Tools | Nine read-only tools (`readOnlyHint: true`): search, overview, list and get documents, read pages, visuals, comments, original file (small images to Claude and Gemini only), law library | Rooms-aware; propose tools added ([Propose and approve](#propose-and-approve)) |
 | Tool names | A default prefix, renamed per room by `MCP_TOOL_PREFIX` | Each instance takes its prefix from its assistant's name |
 | Guards on every call | Re-reads the member row, a burst limit (60 a minute), a daily cap, the privilege filter, an audit row with the app's name | Unchanged; grants limit results to the member's rooms |
 | `/connect` pages | Public setup pages for each AI, a security brief, an IT email | Generated per instance with the instance's own URLs |
@@ -110,15 +115,15 @@ flowchart LR
 | A result carries only what that member sees; privileged folders only for owner and counsel | The privilege guard holds for AI reads too |
 | Every tool call is audited with the app's name | The owner sees which documents went to which AI |
 | `/mcp`, `/token`, `/register` and the metadata paths stay public (no Access in front); `/authorize` and admin pages sit behind Access | Provider clouds call `/mcp` server to server and cannot pass an interactive Access login |
-| The instance's hostname answers HTTPS from the internet (`workers.dev` or a customer domain; plan's open question) | Claude, Copilot and Harvey call from their own clouds |
-| Optional hardening, later: a WAF rule that lets `/mcp` through only from published provider ranges (Anthropic [A9], Microsoft [M6]) when desktop apps and Harvey are off | Harvey publishes no ranges, and desktop apps call from anywhere |
+| The instance's hostname answers HTTPS from the internet (`workers.dev` or a customer domain; plan's open question) | Claude, Copilot, Gemini Enterprise and Harvey call from their own clouds |
+| Optional hardening, later: a WAF rule that lets `/mcp` through only from published provider ranges (Anthropic [A9], Microsoft [M6]) when desktop apps, Harvey and Gemini Enterprise are off | Harvey publishes no ranges, Google's for Gemini Enterprise are not in this doc's sources, and desktop apps call from anywhere |
 
 ### What leaves the instance
 
 | Leaves | To whom | Never leaves |
 |---|---|---|
-| Tool results: passages, page text, document facts, comment threads, cites and room links | The member's AI provider, or only the member's computer (OpenCode with a local model) | Original files to any app but Claude; download links; storage keys, hashes, other members' data |
-| Small embedded images (PNG, JPEG, WebP up to about 75 KB) | Claude only | Images to Copilot, Harvey or OpenCode |
+| Tool results: passages, page text, document facts, comment threads, cites and room links | The member's AI provider, or only the member's computer (OpenCode with a local model) | Original files to any app but Claude and Gemini; download links; storage keys, hashes, other members' data |
+| Small embedded images (PNG, JPEG, WebP up to about 75 KB) | Claude and Gemini only | Images to Copilot, Harvey or OpenCode |
 | OAuth tokens for this one member | The AI's connector store | The member's email code (typed only into Cloudflare Access) |
 | Nothing about the member's questions except tool arguments (search terms, document IDs) | The questions stay with the AI provider | |
 
@@ -613,13 +618,14 @@ The work proceeds on each recommendation; the owner can change any of them.
 | 12 | Write path | Product, decided by the owner (2026-11-01) | Propose and approve, as above | None: the owner's rule |
 | 8 | OpenCode hosted models | Product and security | Through a model route on the instance (Workers AI, Cloudflare-hosted models, spend guard, audit); LM Studio as the default local runner | Members use their own provider keys |
 | 9 | Retention card | Product | Shown when an AI connects and on `/connect`, built from this doc's tables, rechecked each release | Docs only |
-| 10 | Closed models | Product, decided by the owner (2026-10-31) | Only Claude, Microsoft 365 Copilot and Harvey; any open-weight model is fine. Gemini Enterprise's code path goes (its callback left the allowlist on 2026-10-31); ChatGPT, the OpenAI API and the xAI Grok API are out ([Which AI may connect](#which-ai-may-connect)) | None: the owner's rule |
+| 10 | Closed models | Product, decided by the owner (2026-10-31); amended by 14 (2026-12-07) | Only Claude, Microsoft 365 Copilot and Harvey; any open-weight model is fine. Gemini Enterprise's code path goes (its callback left the allowlist on 2026-10-31); ChatGPT, the OpenAI API and the xAI Grok API are out ([Which AI may connect](#which-ai-may-connect)) | None: the owner's rule |
+| 14 | Gemini Enterprise back | Product, decided by the owner (2026-12-07) | The room connects Microsoft 365 Copilot, Google Gemini and Claude, plus Harvey: Decision 10 changes for Gemini only. Work accounts, Gemini Enterprise first: its custom MCP server callback (`https://vertexaisearch.cloud.google.com/oauth-redirect`, Pre-GA [GE1]) is a default again, exact, with one client the owner issues per firm ([`connect/gemini.md`](../../web/connect/gemini.md)). The Gemini app, AI Studio and the Gemini CLI stay off unless `MCP_REDIRECT_ALLOW` lists them. ChatGPT, the OpenAI API and Grok stay out; open weights stay allowed | None: the owner's rule |
 | 13 | Replica eval lane for a room's own host | Major security | Add `host` to `replica-eval.yml`'s providers, with a `REPLICA_EVAL_HOST_API_KEY` secret on the `replica-eval` environment, passed only to the replica step on host runs (as Groq's key is). Until then no host can pass the release gate | Rooms run the host replica outside CI (against "evals run in CI") |
 | 11 | Test accounts for connector evals | Billing | Colorado Startups buys one Claude Pro account ($20 a month) and one Microsoft 365 test tenant with one Copilot Business licence ($25.20 a month on an annual commitment [M18] [M19], plus a base plan), each within the $50-a-month cap per plan; Harvey is tested with the first firm | No paid test accounts; connectors tested only with customers |
 
 ## Sources
 
-All read on 2026-10-31, except OR1 to OR5. OR1 to OR4 were read on 2026-11-01 through a web search of OpenRouter's own pages,
+All read on 2026-10-31, except OR1 to OR5 and GE1 (read 2026-12-07). OR1 to OR4 were read on 2026-11-01 through a web search of OpenRouter's own pages,
 which did not load from the build machine, so they need a live read before a customer relies on them. OR1 and OR5 were
 read again on 2026-11-06 through OpenRouter's documentation search; no lawyer has weighed them. "Page date" is
 the date the page itself shows; a dash means it shows none.
@@ -704,6 +710,7 @@ the date the page itself shows; a dash means it shows none.
 | C8 | [Cloudflare: Kimi K2.6 on Workers AI](https://developers.cloudflare.com/workers-ai/models/kimi-k2.6/) | - |
 | C9 | [Cloudflare: GLM 4.7 Flash on Workers AI](https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/) | - |
 | G1 | [Groq: Your Data in GroqCloud](https://console.groq.com/docs/your-data) | - |
+| GE1 | [Google: Gemini Enterprise, add a custom MCP server](https://support.google.com/g/answer/17106276), read 2026-12-07 | - (Pre-GA) |
 | OR1 | [OpenRouter: Zero Data Retention](https://openrouter.ai/docs/features/zdr) | - |
 | OR2 | [OpenRouter: Privacy and logging](https://openrouter.ai/docs/features/privacy-and-logging) | - |
 | OR3 | [OpenRouter: Provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) | - |
@@ -788,6 +795,7 @@ the date the page itself shows; a dash means it shows none.
 [C8]: https://developers.cloudflare.com/workers-ai/models/kimi-k2.6/
 [C9]: https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/
 [G1]: https://console.groq.com/docs/your-data
+[GE1]: https://support.google.com/g/answer/17106276
 [OR1]: https://openrouter.ai/docs/features/zdr
 [OR2]: https://openrouter.ai/docs/features/privacy-and-logging
 [OR3]: https://openrouter.ai/docs/guides/routing/provider-selection

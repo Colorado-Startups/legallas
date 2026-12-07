@@ -17,12 +17,12 @@ export const READERS = ['founder', 'counsel', 'investor'] as const;
 export type Reader = (typeof READERS)[number];
 /** The AIs each reader's panel offers, in its order (mcp/pages/connect.ts PANEL_ORDER; connect-panel.test.ts checks). */
 export const READER_AIS: Readonly<Record<Reader, readonly string[]>> = {
-  founder: ['Claude', 'Microsoft 365 Copilot', 'OpenCode'],
-  counsel: ['Claude', 'Microsoft 365 Copilot', 'Harvey', 'OpenCode'],
-  investor: ['Claude', 'Microsoft 365 Copilot', 'OpenCode'],
+  founder: ['Claude', 'Microsoft 365 Copilot', 'Gemini Enterprise', 'OpenCode'],
+  counsel: ['Claude', 'Microsoft 365 Copilot', 'Gemini Enterprise', 'Harvey', 'OpenCode'],
+  investor: ['Claude', 'Microsoft 365 Copilot', 'Gemini Enterprise', 'OpenCode'],
 };
 
-/** The reader's AIs as a sentence: "Claude, Microsoft 365 Copilot or OpenCode". */
+/** The reader's AIs as a sentence: "Claude, Microsoft 365 Copilot, Gemini Enterprise or OpenCode". */
 export function aiList(reader: Reader): string {
   const names = READER_AIS[reader];
   return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;

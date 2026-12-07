@@ -1,7 +1,7 @@
 # Use your AI tool with the room
 
-The room has a secure link for AI tools. Add it once, and Claude, Microsoft 365 Copilot or Harvey can search the
-documents, read pages and cite them back to the room. So can OpenCode with an open-weight model. You keep working in
+The room has a secure link for AI tools. Add it once, and Claude, Microsoft 365 Copilot, Gemini Enterprise or Harvey
+can search the documents, read pages and cite them back to the room. So can OpenCode with an open-weight model. You keep working in
 the tool you already use. Your AI reads the room live, read-only, signed in as you.
 
 **The setup page:** `https://mcp.room.example.com/connect` (the same steps as these guides, on one public
@@ -11,13 +11,15 @@ page your IT team can open too)
 
 ## Connect your AI
 
-Every invitation links straight to the setup page, set for the reader: founders and investors see Claude, Copilot and
-OpenCode; counsel see Harvey too. Each card has one button or copy-paste, the room's link already in it.
+Every invitation links straight to the setup page, set for the reader: founders and investors see Claude, Copilot,
+Gemini Enterprise and OpenCode; counsel see Harvey too. Each card has one button or copy-paste, the room's link
+already in it.
 
 | AI | The card gives | You | Once, by | Guide |
 |---|---|---|---|---|
 | Claude | **Add to Claude**, and the Claude plugin with the kits | 4 steps | | [claude-ai.md](claude-ai.md) |
 | Microsoft 365 Copilot | The agent, for your IT team to upload | 4 steps | Your IT team, 3 steps | [copilot.md](copilot.md) |
+| Gemini Enterprise | The Add MCP Server values, for your Google admin | 3 steps | Your Google admin, 3 steps | [gemini.md](gemini.md) |
 | Harvey | The Bring Your Own MCP values, for your Harvey admin | 3 steps | Your Harvey admin, 2 steps | [harvey.md](harvey.md) |
 | OpenCode | The config, and the skill folder with the kits | 3 steps | The owner, 1 step | [open-weight.md](open-weight.md) |
 | None of these, or your firm says no | Ask the owner for the **counsel pack**: a copy of the documents in a folder your firm chooses | | | |

@@ -89,7 +89,7 @@ test('consent shows the member, app, verified domain, redirect host and both dec
   const html = renderConsent(consent);
   assert.match(html, /<h1>Connect Claude to the counsel room<\/h1>/);
   assert.ok(html.includes('You are signed in as <strong>counsel@example.com</strong>.'));
-  assert.ok(html.includes('Only connect if you started this just now from your own Harvey, Copilot or Claude account. If someone sent you this link, choose Cancel.'));
+  assert.ok(html.includes('Only connect if you started this just now from your own Harvey, Copilot, Gemini or Claude account. If someone sent you this link, choose Cancel.'));
   assert.ok(html.includes(`<a href="${HELP_URL}">How this works</a>`));
   assert.equal(HELP_URL, '/connect');
   for (const text of ['Verified domain', 'Access goes to', '30 days', 'read-only', 'AI provider', 'room owner sees']) {

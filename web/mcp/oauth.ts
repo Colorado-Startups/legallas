@@ -88,7 +88,7 @@ export function checkRegistration(
   }
   return {
     code: 'invalid_redirect_uri',
-    description: `This redirect URI is not on the server's list. Only Harvey, Microsoft Copilot and Claude may register; the owner can allow a new one (${CONTACT}).`,
+    description: `This redirect URI is not on the server's list. Only Harvey, Microsoft Copilot, Gemini Enterprise and Claude may register; the owner can allow a new one (${CONTACT}).`,
     status: 400,
   };
 }
