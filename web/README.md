@@ -287,8 +287,14 @@ Members look a person or company up in public records before a deal (`worker/pub
 | 1 | Rate limiting, Block, 20 per 10 s | `http.request.uri.path in {"/token" "/register"}` | Sign-in limit before the Worker; holds if its limiter is down |
 | 2 | Custom, Block | `(http.host eq "room.example.com" or (http.host eq "mcp.room.example.com" and not starts_with(http.request.uri.path, "/mcp") and not starts_with(http.request.uri.path, "/.well-known/") and not http.request.uri.path in {"/token" "/register"})) and not ip.src.country in {"US"}` | Members' countries only. AI servers' paths stay open |
 | 3 | Custom, Block | `http.host eq "room.example.com" and cf.client.bot` | No crawlers in a private room |
-| 4 | Custom, Block | `ends_with(http.request.uri.path, ".php") or http.request.uri.path contains "/wp-" or http.request.uri.path contains "/.env" or http.request.uri.path contains "/.git"` | Scanner probes; saves MCP Worker requests |
+| 4 | Custom, Block | `http.host in {"room.example.com" "mcp.room.example.com"} and (ends_with(http.request.uri.path, ".php") or http.request.uri.path contains "/wp-" or http.request.uri.path contains "/.env" or http.request.uri.path contains "/.git")` | Scanner probes; saves MCP Worker requests |
 | 5 | Custom, Managed Challenge | `http.host eq "room.example.com" and (http.user_agent eq "" or http.user_agent contains "sqlmap" or http.user_agent contains "nikto" or http.user_agent contains "nuclei" or http.user_agent contains "zgrab")` | Attack tools; browsers always send a user agent |
+
+| Shared zone | |
+|---|---|
+| Rules 2 to 5 | Name the room's hosts, so other sites on the zone are untouched. A rule 4 added before it named hosts still passes by `ref`: edit it to the expression above |
+| Rule 1, Free plan | Matches the path only (Cloudflare docs, "Rate limiting rules", availability; read 2026-12-07), so it counts `/token` and `/register` on every host in the zone |
+| Rule 1, Pro or above | Host is allowed: prefix it with `http.host eq "mcp.room.example.com" and` |
 
 | Command | Does | Exit |
 |---|---|---|

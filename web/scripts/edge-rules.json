@@ -24,7 +24,7 @@
       "ref": "legallas_scanner_probes",
       "description": "Legallas 4: scanner probes",
       "action": "block",
-      "expression": "ends_with(http.request.uri.path, \".php\") or http.request.uri.path contains \"/wp-\" or http.request.uri.path contains \"/.env\" or http.request.uri.path contains \"/.git\""
+      "expression": "http.host in {\"room.example.com\" \"mcp.room.example.com\"} and (ends_with(http.request.uri.path, \".php\") or http.request.uri.path contains \"/wp-\" or http.request.uri.path contains \"/.env\" or http.request.uri.path contains \"/.git\")"
     },
     {
       "ref": "legallas_attack_tools",

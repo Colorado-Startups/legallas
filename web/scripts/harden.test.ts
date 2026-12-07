@@ -220,6 +220,17 @@ test('arguments and host swaps', () => {
   assert.equal(forRoom('http.host eq "mcp.room.example.com"', { room: ROOM }), null);
 });
 
+test('every custom rule names a room host, so a shared zone keeps its other sites', () => {
+  for (const rule of rules.custom) {
+    const expression = forRoom(rule.expression, hosts)!;
+    assert.match(expression, /http\.host (eq|in) [{"]/, rule.ref);
+    assert.ok(expression.includes(`"${ROOM}"`) || expression.includes(`"${MCP}"`), rule.ref);
+    assert.ok(!expression.includes('example.com'), rule.ref);
+  }
+  const probes = rules.custom.find((r) => r.ref === 'legallas_scanner_probes')!;
+  assert.ok(forRoom(probes.expression, hosts)!.startsWith(`http.host in {"${ROOM}" "${MCP}"} and (`));
+});
+
 test('edge-rules.json is the README "Edge rules" table', () => {
   const readme = readFileSync(path.join(import.meta.dirname, '..', 'README.md'), 'utf8');
   const section = readme.slice(readme.indexOf('## Edge rules'));
