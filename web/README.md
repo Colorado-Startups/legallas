@@ -167,6 +167,13 @@ Each is off in the examples.
 
 Every Workers AI or AI Search call goes through the metered bindings (`worker/spend.ts`) or a script's spend lease (`scripts/spend-guard.ts`). Limits change only in `worker/budget.ts`, by review: Cloudflare has no hard cap, so they are the stop.
 
+| Room config | Workers AI day |
+|---|---|
+| `dailyNeurons` unset | 9,000 neurons |
+| `"0"` to `"9000"` | That many. Lowers the day, never raises it |
+| Anything else | 0: Ask stops and says so |
+| Two rooms in one Cloudflare account | Split the free 10,000 a day, which is per account ([Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)): such as `"1000"` and `"9000"` |
+
 ## Security model
 
 Whole picture: `../SECURITY.md`.

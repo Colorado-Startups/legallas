@@ -4,18 +4,34 @@
 // (budget.test.ts). Workers AI past the free daily neurons may bill up to a paid month (PAID_MONTHLY_USD below), $0 unless the room sets one. Workers Paid has no spend cap of its own (budget alerts only
 // send email), so these limits are the stop. The Workers count against them in D1 (worker/spend.ts, table spend_counters); the eval, law and index scripts
 // also read the account's analytics and count in the same table (scripts/spend-guard.ts), so each side sees the
-// other's spend. Raising a limit is a reviewed change to this file (README "Spend budget").
+// other's spend. Raising a limit is a reviewed change to this file (README "Spend budget"); a room's `dailyNeurons`
+// may only lower the Workers AI day.
 //
 // Pure, with no Workers types, so worker/, mcp/ and scripts/ all import it.
-import { paidMonthlyUsd } from './room-settings.ts';
+import { dailyNeuronsText, paidMonthlyUsd } from './room-settings.ts';
 
 /**
  * Workers AI's free allocation: 10,000 neurons a day, account-wide, reset at 00:00 UTC; past it Workers Paid bills
  * $0.011 per 1,000 neurons. https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-10-19).
  */
 export const WORKERS_AI_FREE_NEURONS = 10_000;
-/** What Legallas lets itself spend in a UTC day: a 1,000-neuron margin under the free allocation. */
-export const NEURON_DAILY_BUDGET = 9_000;
+/** The most a room lets itself spend in a UTC day: a 1,000-neuron margin under the free allocation. */
+export const NEURON_DAY_CEILING = 9_000;
+
+/**
+ * A room's own Workers AI day, from the config's `dailyNeurons`. The free allocation is per account, so rooms in one
+ * account split it, such as "1000" and "9000". Unset or empty: the ceiling. A whole number from 0 to the ceiling: that.
+ * Anything else: 0, so Ask stops and says so rather than spend past a split the owner meant to set.
+ */
+export function dailyNeuronsOf(raw: unknown): number {
+  if (typeof raw !== 'string' || raw.trim() === '') return NEURON_DAY_CEILING;
+  if (!/^\d{1,5}$/.test(raw.trim())) return 0;
+  const neurons = Number(raw.trim());
+  return neurons <= NEURON_DAY_CEILING ? neurons : 0;
+}
+
+/** What this room lets itself spend in a UTC day: the ceiling, unless its `dailyNeurons` lowers it. */
+export const NEURON_DAILY_BUDGET = dailyNeuronsOf(dailyNeuronsText);
 
 /**
  * Workers AI past the free daily neurons on Workers Paid: $0.011 per 1,000 neurons, that is $11 per million.
@@ -93,7 +109,8 @@ export function paidBefore(today: string, counted: Readonly<Record<string, numbe
 }
 
 /**
- * What the neuron meter may reach on `today`: the free day's limit (the Workers' 9,000 or the scripts' 7,000), raised
+ * What the neuron meter may reach on `today`: the free day's limit (the Workers' day, 9,000 unless `dailyNeurons` lowers
+ * it, or that less the scripts' headroom), raised
  * by what is left of the side's paid stop this month when `paid` (paidBefore) is known. A day that reaches it uses at
  * most that much past the free 10,000, so the month never passes the stop.
  */
@@ -162,7 +179,7 @@ export function periodOf(meter: Meter, now: Date): string {
 export function limitOf(meter: Meter, period: string, side: 'worker' | 'script' = 'worker'): number {
   const rule = BUDGET[meter];
   if (rule.billedFrom && period.slice(0, 7) < rule.billedFrom) return UNBILLED_LIMIT;
-  return side === 'script' ? rule.limit - rule.scriptHeadroom : rule.limit;
+  return side === 'script' ? Math.max(0, rule.limit - rule.scriptHeadroom) : rule.limit;
 }
 
 /**
