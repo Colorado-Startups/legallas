@@ -23,7 +23,9 @@ it, Ask answers on gpt-oss-120b as its fallback (`worker/ask-model.ts`).
   with no AI Gateway, so no gateway log holds prompts.
 - What it costs: nothing by default. Ask uses Workers AI's free daily allowance and stops there, saying so. To let it
   run past the free allowance, set `paidMonthlyUsd` in the room config (and as `ROOM_PAID_MONTHLY_USD` in the Workers'
-  `define`) to a monthly amount, such as `"10"`. The spend guard stops at 90% of it (`worker/budget.ts`).
+  `define`) to a monthly amount, such as `"10"`. The spend guard stops at 90% of it (`worker/budget.ts`). Two rooms in
+  one Cloudflare account share its free allowance: set `dailyNeurons` in each, such as `"1000"` and `"9000"`
+  (README "Spend budget").
 - Setting it up: nothing. `wrangler.example.jsonc` already names the model, and `ASK_GROQ` and `ASK_HOST` ship off.
 
 ## Your own choice: an open-weight model on another host

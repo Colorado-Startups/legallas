@@ -33,6 +33,7 @@ declare const ROOM_OWNER_WEBSITE: string | undefined;
 declare const ROOM_ENTITY_TYPE: string | undefined;
 declare const ROOM_FORMATION_DATE: string | undefined;
 declare const ROOM_PAID_MONTHLY_USD: string | undefined;
+declare const ROOM_DAILY_NEURONS: unknown;
 
 /** One of the page guide's prepared questions. */
 export interface GuideOrder {
@@ -67,6 +68,7 @@ export const ROOM_SETTINGS = {
   entityType: 'string',
   formationDate: 'string',
   paidMonthlyUsd: 'string',
+  dailyNeurons: 'string',
 } as const;
 
 /** The room's own name in the text of the connect pages. room-names.ts has the same name for what reads a Worker's vars. */
@@ -144,3 +146,9 @@ export function paidMonthlyOf(raw: unknown): number {
 
 /** This room's paid Workers AI month, in dollars: 0 unless its config sets `paidMonthlyUsd`. */
 export const paidMonthlyUsd = paidMonthlyOf(typeof ROOM_PAID_MONTHLY_USD === 'string' ? ROOM_PAID_MONTHLY_USD : undefined);
+
+/**
+ * The config's `dailyNeurons`, exactly as set, any type: worker/budget.ts dailyNeuronsOf reads it, so a number, null or
+ * true (scripts/room-preload.ts passes the JSON through) blocks Ask rather than reading as unset.
+ */
+export const dailyNeuronsSetting: unknown = typeof ROOM_DAILY_NEURONS === 'undefined' ? undefined : ROOM_DAILY_NEURONS;
