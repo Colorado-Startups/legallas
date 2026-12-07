@@ -1,10 +1,11 @@
 {
-  "_": "The edge rules `npm run harden` checks and adds (scripts/harden.ts), as web/README.md \"Edge rules\" lists them; scripts/harden.test.ts keeps the two equal. Hosts are the README's placeholders: harden swaps in the room's own from wrangler.jsonc and wrangler.mcp.jsonc.",
+  "_": "The edge rules `npm run harden` checks and adds (scripts/harden.ts), as web/README.md \"Edge rules\" lists them; scripts/harden.test.ts keeps the two equal. Hosts are the README's placeholders: harden swaps in the room's own from wrangler.jsonc and wrangler.mcp.jsonc. `hostScope`: rule 1's host prefix, only on Pro or above (Free allows the path only).",
   "rateLimit": {
     "ref": "legallas_signin_rate",
     "description": "Legallas 1: sign-in rate limit",
     "action": "block",
     "expression": "http.request.uri.path in {\"/token\" \"/register\"}",
+    "hostScope": "http.host eq \"mcp.room.example.com\"",
     "ratelimit": { "characteristics": ["cf.colo.id", "ip.src"], "period": 10, "requests_per_period": 20, "mitigation_timeout": 10 }
   },
   "custom": [
