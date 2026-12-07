@@ -12,8 +12,8 @@
 // |-------------------------|------------------------------------------------------------------------|-------|
 // | Backup bucket lock      | GET /accounts/{a}/r2/buckets/{backup}/lock                             | yes   |
 // | security.txt            | GET /zones/{z}/security-center/securitytxt                             | only when none exists |
-// | Custom firewall rules   | GET /zones/{z}/rulesets/phases/http_request_firewall_custom/entrypoint | missing ones, one POST each |
-// | Sign-in rate limit      | GET /zones/{z}/rulesets/phases/http_ratelimit/entrypoint               | only when the slot is empty |
+// | Custom firewall rules   | GET /zones/{z}/rulesets/phases/http_request_firewall_custom/entrypoint | missing ones, one POST each; ours naming no host, one PATCH each |
+// | Sign-in rate limit      | GET /zones/{z}/rulesets/phases/http_ratelimit/entrypoint, /zones/{z}   | empty slot: add; Pro or above: ours naming no host, one PATCH |
 // | Managed and OWASP       | GET /zones/{z}/rulesets/phases/http_request_firewall_managed/entrypoint | step |
 // | Account 2FA             | GET /accounts/{a} settings.enforce_twofactor                           | step |
 // | Access MFA              | GET /accounts/{a}/access/apps, /access/organizations: mfa_config       | step |
@@ -277,7 +277,8 @@ async function customRulesRow(ctx: Context): Promise<Row> {
   const total = ctx.rules.custom.length;
   if (missing.length === 0 && off === 0 && unscoped.length === 0) return { key, title, status: 'pass', detail: `${total} of ${total} on` };
   const addable = missing.filter((rule) => forRoom(rule.expression, ctx.hosts) !== null);
-  const scopable = unscoped.filter((f) => start.id && str(f.have!.id) && forRoom(f.rule.expression, ctx.hosts) !== null);
+  // One naming another host (a second site on the zone) is left for a hand edit.
+  const scopable = unscoped.filter((f) => !namesAnyHost(str(f.have!.expression)) && start.id && str(f.have!.id) && forRoom(f.rule.expression, ctx.hosts) !== null);
   const skipped = missing.length - addable.length + unscoped.length - scopable.length;
   return {
     key,
@@ -289,17 +290,26 @@ async function customRulesRow(ctx: Context): Promise<Row> {
       ? {
           apply: async () => {
             if (addable.length) await addRules(ctx, phase, start, addable.map((rule) => ruleBody(rule, forRoom(rule.expression, ctx.hosts)!)));
-            for (const f of scopable) await scopeRule(ctx, start.id!, f.have!, f.rule, forRoom(f.rule.expression, ctx.hosts)!);
-            return `added ${addable.length} custom rules, scoped ${scopable.length} to the room's hosts${skipped ? `; ${skipped} need a host the Wrangler configs don't give` : ''}`;
+            for (const f of scopable) await scopeRule(ctx, start.id!, f.have!, forRoom(f.rule.expression, ctx.hosts)!);
+            return `added ${addable.length} custom rules, scoped ${scopable.length} to the room's hosts${skipped ? `; left ${skipped} for the step: another host, or none in the Wrangler configs` : ''}`;
           },
         }
       : {}),
   };
 }
 
-/** Narrows one of our rules in place (PATCH, never a PUT of the phase): our ref, our expression for this room, on or off as it was. */
-async function scopeRule(ctx: Context, rulesetId: string, have: Record<string, unknown>, rule: EdgeRule, expression: string): Promise<void> {
-  await ctx.api('PATCH', `/zones/${ctx.zone}/rulesets/${rulesetId}/rules/${str(have.id)}`, { ...ruleBody(rule, expression), enabled: have.enabled !== false });
+/** Fields of a rule the owner may have tuned; a PATCH keeps them. The rest (id, version, last_updated) are read-only. */
+const KEPT = ['ref', 'description', 'action', 'action_parameters', 'ratelimit', 'logging'] as const;
+
+/** Whether an expression names any host at all, the room's or another site's. */
+export function namesAnyHost(expression: string): boolean {
+  return /\bhttp\.host\b/.test(expression);
+}
+
+/** Narrows one of our rules in place (PATCH, never a PUT of the phase): only the expression changes; action, limits and on or off stay. */
+async function scopeRule(ctx: Context, rulesetId: string, have: Record<string, unknown>, expression: string): Promise<void> {
+  const kept = Object.fromEntries(KEPT.filter((k) => have[k] !== undefined).map((k) => [k, have[k]]));
+  await ctx.api('PATCH', `/zones/${ctx.zone}/rulesets/${rulesetId}/rules/${str(have.id)}`, { ...kept, expression, enabled: have.enabled !== false });
 }
 
 async function rateLimitRow(ctx: Context): Promise<Row> {
@@ -327,8 +337,8 @@ async function rateLimitRow(ctx: Context): Promise<Row> {
       return { key, title, status: 'pass', detail: hostAllowed ? 'on, the MCP host only' : 'on, path only (Free plan: every host in the zone)' };
     }
     const detail = `names no room host${have.enabled === false ? ', off' : ''}`;
-    // Only ours by ref is narrowed; a hand-added "/token" rule may serve another site on the zone.
-    if (have.ref !== rule.ref || expected === null || !start.id || !str(have.id)) return { key, title, status: 'drift', detail, step };
+    // Only ours by ref, naming no host at all, is narrowed: a hand-added "/token" rule, or one naming another host, may serve another site on the zone.
+    if (have.ref !== rule.ref || namesAnyHost(str(have.expression)) || expected === null || !start.id || !str(have.id)) return { key, title, status: 'drift', detail, step };
     return {
       key,
       title,
@@ -336,7 +346,7 @@ async function rateLimitRow(ctx: Context): Promise<Row> {
       detail,
       step,
       apply: async () => {
-        await scopeRule(ctx, start.id!, have, rule, expected);
+        await scopeRule(ctx, start.id!, have, expected);
         return 'scoped the sign-in rate limit to the MCP host';
       },
     };

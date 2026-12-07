@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cloudflareApi } from './backup.ts';
-import { appFactors, checkAll, exitCode, findZone, forRoom, harden, MANAGED_RULESETS, namesRoomHost, parseArgs, readEdgeRules, type Context, type Row } from './harden.ts';
+import { appFactors, checkAll, exitCode, findZone, forRoom, harden, MANAGED_RULESETS, namesAnyHost, namesRoomHost, parseArgs, readEdgeRules, type Context, type Row } from './harden.ts';
 
 const ACCOUNT = 'a'.repeat(32);
 const ZONE = 'b'.repeat(32);
@@ -189,7 +189,9 @@ test('rule 1 on the Free plan: path only passes, and --apply adds it path only',
   const world = passing();
   world[`GET ${Z}`] = { id: ZONE, plan: { legacy_id: 'free' } };
   world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [{ id: 'r1', ref: rules.rateLimit.ref, enabled: true, expression: rules.rateLimit.expression }]);
-  assert.equal(byKey(await checkAll(context(world))).rate_limit!.status, 'pass');
+  const row = byKey(await checkAll(context(world))).rate_limit!;
+  assert.equal(row.status, 'pass');
+  assert.match(row.detail, /path only/, 'the plan was read');
   world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = 404;
   const calls: Call[] = [];
   await harden({ mode: 'apply' }, context(world, calls), () => undefined);
@@ -206,7 +208,11 @@ test('Pro: ours naming no room host drift, and --apply narrows each with one PAT
     'c'.repeat(32),
     rules.custom.map((r) => (r === probes ? { id: 'r4', ref: r.ref, enabled: true, expression: bare } : { id: `id-${r.ref}`, ref: r.ref, enabled: true, expression: forRoom(r.expression, hosts) })),
   );
-  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [{ id: 'r1', ref: rules.rateLimit.ref, enabled: false, expression: rules.rateLimit.expression }]);
+  // The owner tuned rule 1: a higher limit and a challenge. Narrowing keeps both.
+  const tuned = { requests_per_period: 40, period: 60, characteristics: ['cf.colo.id', 'ip.src'], mitigation_timeout: 60 };
+  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [
+    { id: 'r1', version: '3', last_updated: '2026-11-01T00:00:00Z', ref: rules.rateLimit.ref, description: 'tuned', action: 'managed_challenge', ratelimit: tuned, enabled: false, expression: rules.rateLimit.expression },
+  ]);
   const rows = byKey(await checkAll(context(world)));
   assert.equal(rows.custom_rules!.status, 'drift');
   assert.equal(rows.rate_limit!.status, 'drift');
@@ -214,9 +220,30 @@ test('Pro: ours naming no room host drift, and --apply narrows each with one PAT
   await harden({ mode: 'apply' }, context(world, calls), () => undefined);
   const writes = calls.filter((c) => c.method !== 'GET');
   assert.deepEqual(writes.map((c) => `${c.method} ${c.path}`), [`PATCH ${Z}/rulesets/${'c'.repeat(32)}/rules/r4`, `PATCH ${Z}/rulesets/${'d'.repeat(32)}/rules/r1`]);
-  const [custom, rate] = writes.map((c) => c.body as { ref: string; expression: string; enabled: boolean });
+  const [custom, rate] = writes.map((c) => c.body as Record<string, unknown>);
   assert.deepEqual([custom!.ref, custom!.expression, custom!.enabled], [probes.ref, forRoom(probes.expression, hosts), true]);
-  assert.deepEqual([rate!.ref, rate!.expression, rate!.enabled], [rules.rateLimit.ref, SCOPED_RATE, false], 'stays off');
+  assert.deepEqual(rate, { ref: rules.rateLimit.ref, description: 'tuned', action: 'managed_challenge', ratelimit: tuned, expression: SCOPED_RATE, enabled: false }, 'only the expression changes; it stays off');
+});
+
+test('Pro: ours naming another host drift, and --apply leaves them for the step', async () => {
+  const world = passing();
+  const other = 'http.host eq "other.example.test"';
+  const probes = rules.custom.find((r) => r.ref === 'legallas_scanner_probes')!;
+  const bare = probes.expression.slice(probes.expression.indexOf(' and (') + ' and '.length);
+  world[`GET ${Z}/rulesets/phases/http_request_firewall_custom/entrypoint`] = entry(
+    'c'.repeat(32),
+    rules.custom.map((r) => (r === probes ? { id: 'r4', ref: r.ref, enabled: true, expression: `${other} and ${bare}` } : { id: `id-${r.ref}`, ref: r.ref, enabled: true, expression: forRoom(r.expression, hosts) })),
+  );
+  world[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = entry('d'.repeat(32), [{ id: 'r1', ref: rules.rateLimit.ref, enabled: true, expression: `${other} and ${rules.rateLimit.expression}` }]);
+  const rows = byKey(await checkAll(context(world)));
+  assert.equal(rows.custom_rules!.status, 'drift');
+  assert.equal(rows.custom_rules!.apply, undefined);
+  assert.equal(rows.rate_limit!.status, 'drift');
+  assert.equal(rows.rate_limit!.apply, undefined);
+  const calls: Call[] = [];
+  await harden({ mode: 'apply' }, context(world, calls), () => undefined);
+  assert.deepEqual(calls.filter((c) => c.method !== 'GET'), []);
+  assert.ok(namesAnyHost(other) && !namesAnyHost(rules.rateLimit.expression));
 });
 
 test('Pro: a hand-added "/token" rule naming no host drifts, and --apply leaves it', async () => {
