@@ -171,7 +171,8 @@ Every Workers AI or AI Search call goes through the metered bindings (`worker/sp
 |---|---|
 | `dailyNeurons` unset | 9,000 neurons |
 | `"0"` to `"9000"` | That many. Lowers the day, never raises it |
-| Anything else | 0: Ask stops and says so |
+| Anything else, a JSON number or `true` included | 0: Ask stops and says so |
+| `paidMonthlyUsd` above `"0"` | Raises the day past `dailyNeurons` by what is left of the paid stop. `"0"` keeps the day at `dailyNeurons` |
 | Two rooms in one Cloudflare account | Split the free 10,000 a day, which is per account ([Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)): such as `"1000"` and `"9000"` |
 
 ## Security model

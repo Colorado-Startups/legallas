@@ -257,7 +257,7 @@ test('glm-4.7-flash has its pricing-page rate (2026-10-20), cheaper than the fla
   assert.ok(neuronsFor('@cf/zai-org/glm-4.7-flash', 10_000, 1_000) < neuronsFor(GLM, 10_000, 1_000));
 });
 
-test("a room's dailyNeurons only lowers its Workers AI day: unset is the ceiling, anything malformed is 0", () => {
+test("a room's dailyNeurons only lowers its Workers AI day: unset or null is the ceiling, anything malformed or not a string is 0", () => {
   assert.equal(dailyNeuronsOf(undefined), NEURON_DAY_CEILING);
   assert.equal(dailyNeuronsOf(''), NEURON_DAY_CEILING);
   assert.equal(dailyNeuronsOf('1000'), 1_000);
@@ -265,5 +265,7 @@ test("a room's dailyNeurons only lowers its Workers AI day: unset is the ceiling
   assert.equal(dailyNeuronsOf('0'), 0);
   assert.equal(dailyNeuronsOf('9000'), NEURON_DAY_CEILING);
   for (const bad of ['9001', '10000', '1,000', '1e3', '-5', '1000.5', 'all']) assert.equal(dailyNeuronsOf(bad), 0, bad);
+  assert.equal(dailyNeuronsOf(null), NEURON_DAY_CEILING, 'null reads as unset');
+  for (const bad of [0, 1000, true, false, ['1000'], { neurons: 1000 }]) assert.equal(dailyNeuronsOf(bad), 0, `JSON ${JSON.stringify(bad)} blocks`);
   assert.ok(dailyNeuronsOf('1000') + dailyNeuronsOf('9000') <= WORKERS_AI_FREE_NEURONS, 'two rooms in one account fit the free day');
 });
