@@ -4,22 +4,23 @@
 //
 // | AI | Goal: steps, start to connected |
 // |---|---|
-// | Microsoft 365 Copilot | 10 or fewer |
+// | Microsoft 365 Copilot, Gemini Enterprise | 10 or fewer |
 // | Claude, Harvey, OpenCode | 5 or fewer |
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONNECT_PATH, MCP_RESOURCE } from '../contract.ts';
+import { CONNECT_PATH, MCP_ORIGIN, MCP_RESOURCE } from '../contract.ts';
 import { OPENCODE_CONFIG, PANEL_ORDER, ROOM_NOUN, STEPS, renderConnectPage, type AiId } from './connect.ts';
 import { DEFAULT_READER, READERS, READER_AIS, aiList, connectLink, inviteMessage, readerOf, readerOfRole } from '../../worker/invite.ts';
 
-const GOAL: Readonly<Record<AiId, number>> = { claude: 5, copilot: 10, harvey: 5, 'open-weight': 5 };
+const GOAL: Readonly<Record<AiId, number>> = { claude: 5, copilot: 10, gemini: 10, harvey: 5, 'open-weight': 5 };
 const guide = (name: string) => readFileSync(join(import.meta.dirname, '..', '..', 'connect', name), 'utf8');
 /** Each AI's guide and the sections of its main path (quality-speed/pages/ai-connectors/guides.ts PATHS). */
 const GUIDES: Readonly<Record<AiId, { file: string; you: string; once?: string }>> = {
   claude: { file: 'claude-ai.md', you: 'What you do' },
   copilot: { file: 'copilot.md', you: 'What you do', once: 'The Legallas agent for Microsoft 365' },
+  gemini: { file: 'gemini.md', you: 'What you do', once: 'What your Google admin does once' },
   harvey: { file: 'harvey.md', you: 'What you do', once: 'What your Harvey admin does once' },
   'open-weight': { file: 'open-weight.md', you: 'What you do', once: "What the room's owner does once" },
 };
@@ -36,16 +37,16 @@ function guideSteps(markdown: string, heading: string): number {
 const total = (id: AiId) => STEPS[id].you.length + (STEPS[id].once?.steps.length ?? 0);
 const cards = (html: string) => [...html.matchAll(/<li class="cx-card[^"]*" data-ai="([^"]+)">/g)].map((m) => m[1]);
 
-test('each AI\'s main path meets its goal: Copilot 10 steps or fewer, every other AI 5 or fewer', () => {
+test('each AI\'s main path meets its goal: Copilot and Gemini 10 steps or fewer, every other AI 5 or fewer', () => {
   for (const id of Object.keys(GOAL) as AiId[]) assert.ok(total(id) <= GOAL[id], `${id}: ${total(id)} steps, goal ${GOAL[id]}`);
-  assert.deepEqual(Object.fromEntries((Object.keys(GOAL) as AiId[]).map((id) => [id, total(id)])), { claude: 4, copilot: 7, harvey: 5, 'open-weight': 4 });
+  assert.deepEqual(Object.fromEntries((Object.keys(GOAL) as AiId[]).map((id) => [id, total(id)])), { claude: 4, copilot: 7, gemini: 6, harvey: 5, 'open-weight': 4 });
 });
 
-test('each reader\'s panel: Claude first, Harvey for counsel only, and every section still on the page', () => {
+test('each reader\'s panel: Claude first, Gemini wherever Copilot is, Harvey for counsel only, and every section still on the page', () => {
   assert.deepEqual(PANEL_ORDER, {
-    founder: ['claude', 'copilot', 'open-weight'],
-    counsel: ['claude', 'copilot', 'harvey', 'open-weight'],
-    investor: ['claude', 'copilot', 'open-weight'],
+    founder: ['claude', 'copilot', 'gemini', 'open-weight'],
+    counsel: ['claude', 'copilot', 'gemini', 'harvey', 'open-weight'],
+    investor: ['claude', 'copilot', 'gemini', 'open-weight'],
   });
   for (const reader of READERS) {
     const html = renderConnectPage({ reader });
@@ -66,6 +67,7 @@ test('each card shows its step counts, a dot per step, and its one action with t
   const card = (id: AiId) => html.slice(html.indexOf(`data-ai="${id}"`), html.indexOf('</li>', html.indexOf(`data-ai="${id}"`)));
   assert.ok(card('claude').includes(encodeURIComponent(MCP_RESOURCE)), 'Claude: the prefilled add link');
   assert.ok(card('copilot').includes('>Download the agent</a>'), 'Copilot: the package');
+  assert.ok(card('gemini').includes(`Authorization URL <code class="cx-copy">${MCP_ORIGIN}/authorize</code>`) && card('gemini').includes(`Token URL <code class="cx-copy">${MCP_ORIGIN}/token</code>`) && card('gemini').includes('Scopes <code class="cx-copy">case.read</code>'), 'Gemini: the OAuth values');
   assert.ok(card('harvey').includes(`URL <code class="cx-copy">${MCP_RESOURCE}</code>`) && card('harvey').includes('Authentication <strong>OAuth</strong>'), 'Harvey: the values');
   assert.ok(card('open-weight').includes(`"url": "${MCP_RESOURCE}"`), 'OpenCode: the config');
 });
@@ -78,7 +80,7 @@ test('the setup guides count the same steps as the page', () => {
   }
   // The README's table: "4 steps" for the person, "Your IT team, 3 steps" for whoever turns it on.
   const readme = guide('README.md');
-  const names: Readonly<Record<AiId, string>> = { claude: 'Claude', copilot: 'Microsoft 365 Copilot', harvey: 'Harvey', 'open-weight': 'OpenCode' };
+  const names: Readonly<Record<AiId, string>> = { claude: 'Claude', copilot: 'Microsoft 365 Copilot', gemini: 'Gemini Enterprise', harvey: 'Harvey', 'open-weight': 'OpenCode' };
   for (const id of PANEL_ORDER.counsel) {
     const row = readme.split('\n').find((line) => line.startsWith(`| ${names[id]} |`));
     assert.ok(row, `README: ${names[id]}`);
@@ -114,10 +116,10 @@ test('an invitation\'s one link opens its reader\'s panel', () => {
 });
 
 test('each reader is told of the AIs their panel offers, and reads their own room and Copilot admin', () => {
-  const names: Readonly<Record<AiId, string>> = { claude: 'Claude', copilot: 'Microsoft 365 Copilot', harvey: 'Harvey', 'open-weight': 'OpenCode' };
+  const names: Readonly<Record<AiId, string>> = { claude: 'Claude', copilot: 'Microsoft 365 Copilot', gemini: 'Gemini Enterprise', harvey: 'Harvey', 'open-weight': 'OpenCode' };
   for (const reader of READERS) assert.deepEqual(READER_AIS[reader], PANEL_ORDER[reader].map((id) => names[id]), `${reader}: invite.ts names the panel's AIs`);
-  assert.equal(aiList('investor'), 'Claude, Microsoft 365 Copilot or OpenCode');
-  assert.equal(aiList('counsel'), 'Claude, Microsoft 365 Copilot, Harvey or OpenCode');
+  assert.equal(aiList('investor'), 'Claude, Microsoft 365 Copilot, Gemini Enterprise or OpenCode');
+  assert.equal(aiList('counsel'), 'Claude, Microsoft 365 Copilot, Gemini Enterprise, Harvey or OpenCode');
   const mails = (html: string) => [...html.matchAll(/href="(mailto:[^"]+)"/g)].map((m) => decodeURIComponent(m[1]!.replaceAll('&#39;', "'").replaceAll('&amp;', '&'))).join('\n');
   for (const reader of READERS) {
     const html = renderConnectPage({ copilotPackage: true, reader });

@@ -105,8 +105,9 @@ to a shared data room and a structure it can easily use to review documentation.
 | The member's own AI account: Claude, Microsoft 365 Copilot, Harvey, or an open-weight model on a host they choose | "the heavy question and driving comes from the users OWN account." Connects through the room's remote MCP server |
 | gpt-oss-120b on Workers AI in the customer's own Cloudflare (GLM-5.3 Flash until 2026-11-05) | "a simple assister": built-in Ask works out of the box, with cites mapped to documents and checked against the prompt |
 
-Closed models are limited to Claude, Microsoft 365 Copilot and Harvey; any open-weight model is fine. The default model list never
-uses a hosted provider run by a Chinese company or hosted in China.
+Closed models are limited to Claude, Microsoft 365 Copilot, Gemini Enterprise and Harvey (Gemini added 2026-12-07); any
+open-weight model is fine. The default model list never uses a hosted provider run by a Chinese company or hosted in
+China.
 
 ## Where documents live
 

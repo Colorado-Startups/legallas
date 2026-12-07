@@ -184,7 +184,7 @@ function refusedRedirect(uri: string, capture?: (uri: string) => void): Response
   return messagePage(
     400,
     'App not allowed',
-    `Only Harvey, Microsoft Copilot and Claude (claude.ai and the Claude apps) can connect to the counsel room. For Claude Code or another app, ask ${ownerFullName} (${CONTACT}). If this is one of those three, its sign-in callback is new to the room and nothing was sent to it: ask ${ownerName} to allow it, then connect again.`,
+    `Only Harvey, Microsoft Copilot, Gemini Enterprise and Claude (claude.ai and the Claude apps) can connect to the counsel room. For Claude Code or another app, ask ${ownerFullName} (${CONTACT}). If this is one of those four, its sign-in callback is new to the room and nothing was sent to it: ask ${ownerName} to allow it, then connect again.`,
   );
 }
 

@@ -67,10 +67,11 @@ ${domain}
 }
 
 /**
- * Shown next to the Connect button: the Claude and Microsoft callbacks are shared by every user of those products, so a
- * stranger could add this server to their own account and send a member the consent link (OAuth review).
+ * Shown next to the Connect button: the Claude, Microsoft and Gemini Enterprise callbacks are shared by every user of
+ * those products, so a stranger could add this server to their own account and send a member the consent link (OAuth
+ * review).
  */
-const CAUTION = `<div class="warn" role="note">${icon(ICON.caution)}<p>Only connect if you started this just now from your own Harvey, Copilot or Claude account. If someone sent you this link, choose Cancel.</p></div>`;
+const CAUTION = `<div class="warn" role="note">${icon(ICON.caution)}<p>Only connect if you started this just now from your own Harvey, Copilot, Gemini or Claude account. If someone sent you this link, choose Cancel.</p></div>`;
 
 /**
  * The choice to let the app propose drafts or public-records checks too (docs/design/propose-and-approve.md,

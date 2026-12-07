@@ -60,19 +60,25 @@ export const MAX_QUERY_CHARS = 2000;
  */
 export const CONTROL_PREFIX_FALLBACK = 'DOC';
 
+/** Gemini Enterprise's custom MCP server callback (support.google.com/g/answer/17106276, read 2026-12-07, Pre-GA). */
+export const GEMINI_ENTERPRISE_CALLBACK = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
+
 /**
- * Redirect URIs a client may use (the owner, D5: Harvey, Microsoft and Claude). The only closed models the room connects
- * are Claude, Copilot and Harvey (the owner, 2026-10-31), so Gemini Enterprise's callback, allowed from 2026-10-20, is
- * gone. An entry ending in `/` is a prefix, any other entry is exact. MCP_REDIRECT_ALLOW (comma-separated, same
- * rules) adds entries, for example Harvey's once known. Loopback (`http://localhost`, `http://127.0.0.1`, any port
- * and path) is NOT a default: any program on a lawyer's computer could use it, not just Claude Code (security
- * review, 2026-10-02). Add it to MCP_REDIRECT_ALLOW only if the owner wants those connections.
+ * Redirect URIs a client may use. The closed models the room connects are Claude, Microsoft 365 Copilot, Gemini and
+ * Harvey (the owner, 2026-12-07; D5 and 2026-10-31 named only Harvey, Microsoft and Claude). Gemini Enterprise's
+ * callback for a custom MCP server is an exact default; the consumer Gemini callbacks (gemini.google.com,
+ * business.gemini.google, the Gemini CLI loopback) stay off unless MCP_REDIRECT_ALLOW lists them. An entry ending in
+ * `/` is a prefix, any other entry is exact. MCP_REDIRECT_ALLOW (comma-separated, same rules) adds entries. Loopback
+ * (`http://localhost`, `http://127.0.0.1`, any port and path) is NOT a default: any program on a lawyer's computer
+ * could use it, not just Claude Code (security review, 2026-10-02). Add it to MCP_REDIRECT_ALLOW only if the owner
+ * wants those connections.
  */
 export const DEFAULT_REDIRECT_ALLOW: readonly string[] = [
   'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect',
   'https://global.consent.azure-apim.net/redirect/',
   'https://claude.ai/api/mcp/auth_callback',
   'https://claude.com/api/mcp/auth_callback',
+  GEMINI_ENTERPRISE_CALLBACK,
   'https://harvey.ai/',
   'https://*.harvey.ai/',
 ];

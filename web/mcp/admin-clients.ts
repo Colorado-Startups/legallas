@@ -199,7 +199,7 @@ async function create(request: Request, env: McpEnv, form: FormData): Promise<Re
   }
   const redirectUris = parseRedirectUris(form.get(FIELDS.redirectUris), env);
   if (!redirectUris) {
-    return messagePage(400, 'Redirect not allowed', 'Each redirect URI must be one that Harvey, Microsoft or Claude uses.');
+    return messagePage(400, 'Redirect not allowed', 'Each redirect URI must be one that Harvey, Microsoft, Gemini Enterprise or Claude uses.');
   }
   let client: ClientInfo;
   try {
@@ -246,7 +246,7 @@ async function addRedirect(request: Request, env: McpEnv, form: FormData): Promi
     return messagePage(404, 'Not a static client', 'Redirect URIs can be added only to clients created on this page.');
   }
   const added = parseRedirectUris(form.get(FIELDS.redirectUris), env);
-  if (!added) return messagePage(400, 'Redirect not allowed', 'Each redirect URI must be one that Harvey, Microsoft or Claude uses.');
+  if (!added) return messagePage(400, 'Redirect not allowed', 'Each redirect URI must be one that Harvey, Microsoft, Gemini Enterprise or Claude uses.');
   const client = await env.OAUTH_PROVIDER.lookupClient(clientId);
   if (!client) return messagePage(404, 'Client not found', 'The client no longer exists. Reload the page.');
   const redirectUris = [...new Set([...client.redirectUris, ...added])];

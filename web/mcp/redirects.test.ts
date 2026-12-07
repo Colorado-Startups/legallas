@@ -181,22 +181,21 @@ test("Microsoft's documented callbacks: per-connector consent URIs and the Teams
   }
 });
 
-describe('Google: no Gemini Enterprise callback (allowed from 2026-10-20; removed 2026-10-31)', () => {
-  // The only closed models the room connects are Claude, Copilot and Harvey (the owner, 2026-10-31). Gemini Enterprise's
-  // documented callback for a custom MCP server (docs.cloud.google.com gemini/enterprise/docs/connectors/
-  // custom-mcp-server/set-up-custom-mcp-server, updated 2026-10-19) is refused like any other unlisted URI.
+describe('Google: the Gemini Enterprise callback is a default (the owner, 2026-12-07)', () => {
+  // The closed models the room connects are Claude, Microsoft 365 Copilot, Gemini and Harvey (the owner, 2026-12-07).
+  // Gemini Enterprise's callback for a custom MCP server (support.google.com/g/answer/17106276, read 2026-12-07,
+  // Pre-GA) is one exact default entry. Every other Google callback stays off unless MCP_REDIRECT_ALLOW lists it.
   const GEMINI_ENTERPRISE = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
 
-  test('the callback is no default entry and is refused', () => {
-    assert.ok(!DEFAULT_REDIRECT_ALLOW.some((uri) => uri === GEMINI_ENTERPRISE));
-    assert.equal(isAllowedRedirect(GEMINI_ENTERPRISE, none), false);
-    assert.equal(redirectHost(GEMINI_ENTERPRISE), 'vertexaisearch.cloud.google.com', 'a refused registration still names its host for the owner');
+  test('the callback is a default entry and is allowed', () => {
+    assert.ok(DEFAULT_REDIRECT_ALLOW.some((uri) => uri === GEMINI_ENTERPRISE));
+    assert.equal(isAllowedRedirect(GEMINI_ENTERPRISE, none), true);
+    assert.equal(redirectHost(GEMINI_ENTERPRISE), 'vertexaisearch.cloud.google.com');
   });
 
-  test('no default entry names a Google host, prefix or suffix', () => {
-    for (const entry of DEFAULT_REDIRECT_ALLOW) {
-      assert.ok(!entry.includes('google'), entry);
-    }
+  test('the only default entry naming a Google host is that exact callback: no prefix or suffix', () => {
+    const google = DEFAULT_REDIRECT_ALLOW.filter((entry) => entry.includes('google'));
+    assert.deepEqual(google, [GEMINI_ENTERPRISE]);
   });
 
   test('look-alikes of the callback are refused', () => {

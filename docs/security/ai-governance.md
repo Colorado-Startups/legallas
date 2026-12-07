@@ -28,7 +28,7 @@ Case content means documents, page text, retrieved passages, the case picture, e
 | On OpenRouter every request also demands zero-data-retention endpoints and refuses data collection | Built in | `web/worker/ask-host.ts` |
 | If an outside backend fails, Ask says so. It never switches to another model silently | Built in | `web/worker/ask-provider.ts` |
 | Spend on Workers AI and AI Search has daily and monthly ceilings that concurrent requests can't overrun | Built in | `web/worker/spend.ts`, `web/worker/budget.ts` |
-| Default callback allowlist: Claude, Microsoft and Harvey. The room owner can allow others, including loopback (`localhost`, `127.0.0.1`) for a local tool, on `/admin/clients` or in config | Built in | `web/mcp/contract.ts` (`DEFAULT_REDIRECT_ALLOW`), `web/mcp/redirects.ts` |
+| Default callback allowlist: Claude, Microsoft, Gemini Enterprise and Harvey. The room owner can allow others, including loopback (`localhost`, `127.0.0.1`) for a local tool, on `/admin/clients` or in config | Built in | `web/mcp/contract.ts` (`DEFAULT_REDIRECT_ALLOW`), `web/mcp/redirects.ts` |
 | A room can allow only zero-data-retention AI apps (`AI_POLICY=zdr`) | Room owner | `web/mcp/retention.ts`. Default: any listed app |
 
 ## What a member's AI can do

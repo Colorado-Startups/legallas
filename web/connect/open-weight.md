@@ -13,8 +13,9 @@ pages and cite them back. Read-only.
 | On your computer (Ollama / LM Studio) | Only your client's MCP calls to the room | The most private; needs local GPU or unified memory |
 | On OpenRouter (ZDR) | Your questions and what the room returns, to OpenRouter and a pinned US host. Zero retention exception below | Any computer |
 
-Only open-weight models, such as NVIDIA's Nemotron, OpenAI's gpt-oss, Google's Gemma or Meta's Llama. The only closed models
-allowed are Claude, Copilot and Harvey, so never GPT, Gemini or Grok. The room can't check this for you: once desktop apps are
+Only open-weight models, such as NVIDIA's Nemotron, OpenAI's gpt-oss, Google's Gemma or Meta's Llama. The closed models
+the room connects (Claude, Copilot, Gemini and Harvey) use their own apps, so never a closed model here, such as GPT,
+Gemini or Grok. The room can't check this for you: once desktop apps are
 on, it can't see which model a desktop app runs, and an app's name proves nothing. You choose the model, as below.
 
 ## Before you start
