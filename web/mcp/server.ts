@@ -293,8 +293,8 @@ export async function runTool(tool: ToolDefinition, args: unknown, env: McpEnv, 
       };
       return tool.handler(args as never, ctx);
     };
-    // A guest's call reads with a role of its own, so every document query in it is cut to its rooms, less the
-    // manifest's privileged marks (worker/privilege.ts).
+    // A guest's call reads with a role of its own. Deal rooms exclude privilege marks; matter rooms
+    // include privileged documents only inside their own folders (worker/privilege.ts).
     const result = caller.guest ? await withGuestScope(await guestScopeFor(env, caller.guest, now), work) : await work(member.role);
     // A compact caller gets the result once, as minified text (format.ts forProfile).
     return forProfile(profile, result);

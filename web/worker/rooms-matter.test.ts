@@ -38,19 +38,17 @@ function client(db: D1Database, options: RoomsEnvOptions = {}) {
   return { as, assets };
 }
 
-test('the matter room matrix: counsel may view, privileged documents included, download and comment there, and nothing else; a role in the other kind of room is nothing', () => {
+test('the matter room matrix: counsel may view, privileged documents included, download, comment and connect there, and nothing else; a role in the other kind of room is nothing', () => {
   const every = ['view', 'viewPrivileged', 'download', 'readComments', 'comment', 'resolve', 'upload', 'ask', 'flag', 'connect', 'viewActivity', 'propose', 'approve', 'setCompany'];
-  const allowed = ['view', 'viewPrivileged', 'download', 'readComments', 'comment'];
+  const allowed = ['view', 'viewPrivileged', 'download', 'readComments', 'comment', 'connect'];
   for (const action of every) assert.equal(canGuest('matter', 'counsel', action), allowed.includes(action), action);
   for (const [kind, role] of [['deal', 'counsel'], ['matter', 'investor'], ['matter', 'viewer'], ['company', 'counsel'], ['__proto__', 'counsel'], ['matter', 'constructor']]) {
     for (const action of every) assert.equal(canGuest(kind!, role!, action), false, `${kind} ${role} ${action}`);
   }
   assert.equal(canGuest('deal', 'investor', 'download'), false, 'investors still never download');
   assert.equal(canGuest('deal', 'investor', 'viewPrivileged'), false, 'investors never see a privileged document');
-  // A guest's AI reads without privileged documents in every room (rooms.ts guestScopeFor): no role may do both.
-  for (const [kind, role] of [['deal', 'investor'], ['matter', 'counsel']]) {
-    assert.ok(!(actionsOf(kind!, role!).includes('connect') && actionsOf(kind!, role!).includes('viewPrivileged')), `${kind} ${role}`);
-  }
+  assert.equal(actionsOf('deal', 'investor').includes('viewPrivileged'), false);
+  assert.equal(actionsOf('matter', 'counsel').includes('connect'), true);
 });
 
 /** Room A's documents plus both privileged ones, by path: what counsel in the matter room over room A's folder sees. */
@@ -63,7 +61,7 @@ test('R3, R4, R6: counsel in a matter room see its live documents, privileged in
   const { as, assets } = client(db);
   const me = (await (await as(CY, '/api/rooms')).json()) as { rooms: { id: string; role: string; can: Record<string, boolean> }[] };
   assert.deepEqual(me.rooms.map((r) => [r.id, r.role]), [[MATTER, 'counsel']]);
-  assert.deepEqual(me.rooms[0]!.can, { view: true, viewPrivileged: true, download: true, readComments: true, comment: true });
+  assert.deepEqual(me.rooms[0]!.can, { view: true, viewPrivileged: true, download: true, readComments: true, comment: true, connect: true });
 
   assert.deepEqual(await pathsOf(await as(CY, `/api/rooms/${MATTER}/documents`)), MATTER_PATHS);
   for (const doc of [DOC.record, DOC.upload, DOC.removed, DOC.dataFile, DOC.sibling, DOC.adjacent]) {

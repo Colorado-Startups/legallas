@@ -8,8 +8,8 @@
 // routes (routes/rooms.ts). A guest never reaches a member route or the room's static pages (their build carries the
 // room's settings: banner, control prefix, regulator name). Guest roles are their own type and matrix, never auth.ts
 // Role or PERMISSIONS, so no member route can be handed a guest by mistake. A role with `connect` (a deal room's
-// investor) may also connect their own AI app to the remote MCP server (on with ROOMS_ENABLED on that Worker too): it
-// reads the same rule over every room the guest may connect in, through privilege.ts's guest scope (findAiGuest,
+// investor, or matter counsel) may also connect their own AI app to the remote MCP server (on with ROOMS_ENABLED): it
+// reads only their permitted folders for each room kind through privilege.ts's guest scope (findAiGuest,
 // guestScopeFor).
 //
 // What a guest sees, in one rule (VISIBLE_SQL, privilege.ts guestVisibleSql): a live mirrored document, not a room data
@@ -51,11 +51,11 @@ export type RoomAction = 'view' | 'viewPrivileged' | 'download' | 'readComments'
  * room, or an investor to a matter room, gets nothing. Investor: read what the room shows inline, read and write their
  * own comment threads, and connect their own AI app to read the same (on by default, the owner 2026-11-06); never a
  * privileged document. Counsel in a matter room: view, privileged documents included (the owner, 2026-11-05: founder and
- * counsel see everything), comment and download, no AI app yet.
+ * counsel see everything), comment, download and a read-only AI scoped to that matter.
  */
 const GUEST_ACTIONS: Readonly<Record<RoomKind, Readonly<Record<string, readonly RoomAction[]>>>> = {
   deal: { investor: ['view', 'readComments', 'comment', 'connect'] },
-  matter: { counsel: ['view', 'viewPrivileged', 'download', 'readComments', 'comment'] },
+  matter: { counsel: ['view', 'viewPrivileged', 'download', 'readComments', 'comment', 'connect'] },
 };
 
 /** What `role` may do in a room of `kind`, in matrix order; empty for a kind or role the code does not serve. Own keys only. */
@@ -178,13 +178,17 @@ export async function aiGuestEmails(db: D1Database, now: Date): Promise<Set<stri
 /**
  * What a guest's AI may read for one tool call (privilege.ts withGuestScope): its rooms, their live folders and the
  * manifest's privileged marks. Throws PrivilegeMarksUnavailable when the manifest exists but cannot be read. It reads
- * the rule without privileged documents in every room: no role that may connect may viewPrivileged (rooms-matter.test.ts).
+ * a separate privileged branch for matter rooms; matter-only access needs no manifest.
  */
 export async function guestScopeFor(env: Pick<Env, 'DB' | 'FILES'>, guest: RoomGuest, now: Date): Promise<GuestScope> {
-  const rooms = guest.rooms.map((room) => room.id);
-  const marks = await privilegedMarks(env, now);
-  const folders = (await Promise.all(rooms.map((id) => listRoomFolders(env.DB, id)))).flat();
-  return { rooms, folders, marks };
+  const dealRooms = guest.rooms.filter((room) => !canGuest(room.kind, room.role, 'viewPrivileged')).map((room) => room.id);
+  const matterRooms = guest.rooms.filter((room) => canGuest(room.kind, room.role, 'viewPrivileged')).map((room) => room.id);
+  const marks = dealRooms.length ? await privilegedMarks(env, now) : new Set<string>();
+  const [dealFolders, matterFolders] = await Promise.all([
+    Promise.all(dealRooms.map((id) => listRoomFolders(env.DB, id))).then((folders) => folders.flat()),
+    Promise.all(matterRooms.map((id) => listRoomFolders(env.DB, id))).then((folders) => folders.flat()),
+  ]);
+  return { dealRooms, dealFolders, matterRooms, matterFolders, marks };
 }
 
 /**

@@ -13,7 +13,9 @@ import type { FolderNode } from './files-catalog.ts';
 import { handle } from './room.ts';
 import { addLeftoverFamily, pastTheGate as dispatch } from './gate-fixtures.ts';
 import { MATTER_KEY } from './matter-types.ts';
-import { canSeeDocument, isPrivilegedPath, privilegeFilter } from './privilege.ts';
+import { canSeeDocument, isPrivilegedPath, privilegeFilter, withGuestScope } from './privilege.ts';
+import { addRoom, BEA, DOC, fakeFiles, invite, IVY, ROOM_B, roomsDb } from './rooms-fixtures.ts';
+import { findAiGuest, guestScopeFor } from './rooms.ts';
 import { testDb } from './sqlite-d1.ts';
 
 const HOST = 'http://localhost:8789';
@@ -191,4 +193,62 @@ test('past the gate, each document route refuses the retired role itself; a priv
     }
   }
   assert.deepEqual(r.audited(), []);
+});
+
+
+test('matter counsel AI and investor AI use disjoint room SQL even for the same folder and a dual invitation', async () => {
+  const { db, sqlite } = roomsDb();
+  const E = 'eeeeeeee-0000-4000-8000-00000000000e';
+  const lawyer = 'outside@firm.example';
+  const dual = 'dual@firm.example';
+  addRoom(sqlite, E, 'Harbor Labs dispute', ['Deals/Harbor Seed'], 'matter');
+  invite(sqlite, { room: E, email: lawyer, role: 'counsel' });
+  invite(sqlite, { room: E, email: dual, role: 'counsel' });
+  invite(sqlite, { room: ROOM_B, email: dual });
+  const outsideB = 'doe-priv-b';
+  sqlite.prepare("INSERT INTO documents (id, path, folder, name, kind, content_type, size, pages, r2_key, source, updated_at) VALUES (?1, 'Deals/Doe_Labs/PRIVILEGED-note.pdf', 'Deals/Doe_Labs', 'PRIVILEGED-note.pdf', 'pdf', 'application/pdf', 10, 1, 'r2-priv-b', 'mirror', '2026-02-01T00:00:00.000Z')").run(outsideB);
+  const manifest = JSON.stringify({ version: 1, meta: { builtAt: '2026-01-01T00:00:00Z' }, docs: { [DOC.privilegedMark.id]: { privileged: true }, [DOC.wildcard.id]: { privileged: true } } });
+  const now = new Date('2026-11-06T12:00:00.000Z');
+  const env = { DB: db, FILES: fakeFiles(manifest), ROOMS_ENABLED: '1' } as Env;
+  const ids = (role: Role, column: 'path' | 'd.path') => (sqlite.prepare(`SELECT d.id FROM documents d WHERE 1${privilegeFilter(role, column)} ORDER BY d.id`).all() as { id: string }[]).map((r) => r.id);
+  const guest = async (email: string) => guestScopeFor(env, (await findAiGuest(env, email, now))!, now);
+  await withGuestScope(await guest(lawyer), async (role) => {
+    for (const column of ['path', 'd.path'] as const) {
+      const visible = ids(role, column);
+      assert.ok(visible.includes(DOC.privilegedPath.id));
+      assert.ok(visible.includes(DOC.privilegedMark.id));
+      assert.ok(!visible.includes(DOC.wildcard.id));
+      assert.ok(!visible.includes(DOC.record.id));
+    }
+    assert.equal(canSeeDocument(role, DOC.privilegedPath.path), true);
+    assert.equal(canSeeDocument(role, DOC.record.path), false);
+  });
+  await withGuestScope(await guest(IVY), async (role) => {
+    assert.ok(!ids(role, 'd.path').includes(DOC.privilegedPath.id));
+    assert.ok(!ids(role, 'd.path').includes(DOC.privilegedMark.id));
+    assert.equal(canSeeDocument(role, DOC.privilegedPath.path), false);
+  });
+  await withGuestScope(await guest(dual), async (role) => {
+    const visible = ids(role, 'd.path');
+    assert.ok(visible.includes(DOC.privilegedPath.id));
+    assert.ok(visible.includes(DOC.privilegedMark.id));
+    assert.ok(!visible.includes(DOC.wildcard.id), 'marked deal B document stays out');
+    assert.ok(!visible.includes(outsideB), 'privileged deal B path stays out');
+    assert.ok(!visible.includes(DOC.record.id));
+    assert.equal(canSeeDocument(role, DOC.privilegedPath.path), true);
+  });
+  await withGuestScope(await guest(BEA), async (role) => {
+    assert.ok(!ids(role, 'd.path').includes(DOC.wildcard.id));
+    assert.ok(!ids(role, 'd.path').includes(outsideB));
+  });
+  resetDocFactsCache();
+  const unreadable = { ...env, FILES: fakeFiles('{') };
+  assert.equal((await guestScopeFor(unreadable, (await findAiGuest(env, lawyer, now))!, now)).marks.size, 0);
+  await assert.rejects(guestScopeFor(unreadable, (await findAiGuest(env, IVY, now))!, now));
+  await withGuestScope({ dealRooms: ["x' OR 1=1"], dealFolders: ['Deals/Harbor Seed'], matterRooms: [], matterFolders: [], marks: new Set() }, async (role) => {
+    assert.equal(privilegeFilter(role), ' AND 0');
+  });
+  await withGuestScope({ dealRooms: [], matterRooms: ['bad-room-id'], marks: new Set() }, async (role) => {
+    assert.equal(privilegeFilter(role), ' AND 0');
+  });
 });

@@ -7,7 +7,7 @@
 // | owner (npm run member -- add) | founder | /connect?for=founder |
 // | counsel (npm run member -- add) | counsel | /connect?for=counsel |
 // | investor (npm run room -- invite) | investor | /connect?for=investor |
-// | a matter room's counsel (room matter invite) | none yet | the room only: that role may not connect an AI |
+// | a matter room's counsel (room matter invite) | counsel | /connect?for=counsel, scoped to that matter |
 //
 // scripts/member.ts and scripts/room.ts print inviteMessage; the guest page (routes/rooms.ts) links connectLink.
 import { instanceName, mcpHost, roomHost } from './room-settings.ts';
@@ -53,11 +53,11 @@ export function connectLink(reader: Reader, host: string = mcpHost): string {
  * Whether a guest role may connect an AI, as worker/rooms.ts GUEST_ACTIONS says (invite.test.ts checks): the scripts
  * cannot import rooms.ts, which needs the Worker's types.
  */
-export const GUEST_CONNECTS: Readonly<Record<'investor' | 'counsel', boolean>> = { investor: true, counsel: false };
+export const GUEST_CONNECTS: Readonly<Record<'investor' | 'counsel', boolean>> = { investor: true, counsel: true };
 
 /**
  * The message the owner sends with an invitation: the connect link first, the room second, then any notice. Someone
- * whose role may not connect an AI (a matter room's counsel, for now) gets the room link alone.
+ * whose invitation disallows AI connect gets the room link alone.
  */
 export function inviteMessage(reader: Reader, email: string, options: { notice?: string; connect?: boolean } = {}): string {
   const room = `https://${roomHost}/`;
