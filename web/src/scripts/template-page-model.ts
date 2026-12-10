@@ -1,13 +1,65 @@
 // SPDX-License-Identifier: Apache-2.0
 // The pure half of the template page (src/pages/template.astro, src/scripts/template-page.ts): which file a link may open,
-// and a template file's front matter split from its text. No DOM, so node --test covers it.
+// entity slug bridging (Issue #188: delaware-c-corporation <-> delaware-corporation), and a template file's front matter
+// split from its text. No DOM and no Node imports, so both browser bundles and node --test load it directly.
 
-/** A founder template the room serves under /templates/ (integrations/template-assets.mjs): nothing else opens. */
-const TEMPLATE_PATH = /^founders\/[a-z0-9][a-z0-9-]{0,80}\.md$/;
+/** Founders (38) and raise (17) templates directly under their tier directory. */
+const FOUNDER_OR_RAISE = /^(?:founders|raise)\/[a-z0-9][a-z0-9-]{0,80}\.md$/;
+/** Investor templates (21) directly under one of the four allowed subcategories. */
+const INVESTOR_TIER = /^investors\/(?:angels|fights|funds|groups)\/[a-z0-9][a-z0-9-]{0,80}\.md$/;
 
-/** The template a page link names, or null for anything else. */
+export type TemplateTier = 'founders' | 'raise' | 'investors';
+
+/** Maps template front-matter entity slugs to canonical startup-profile / checklist slugs (Issue #188). */
+export const ENTITY_SLUG_ALIASES: Readonly<Record<string, string>> = {
+  'delaware-corporation': 'delaware-c-corporation',
+};
+
+/** Normalizes a template front-matter entity slug to the canonical startup-profile / baseline.toml slug. */
+export function canonicalEntityType(slug: string): string {
+  const clean = slug.trim();
+  return ENTITY_SLUG_ALIASES[clean] ?? clean;
+}
+
+/** Maps a canonical startup-profile entity slug to the slug used in template front matter (`templates.generated.ts`). */
+export function templateEntitySlug(slug: string): string {
+  const clean = slug.trim();
+  return clean === 'delaware-c-corporation' ? 'delaware-corporation' : clean;
+}
+
+/** True when a template's `entity` list applies to the given startup entity type (bridging Delaware C-corp slugs). */
+export function templateMatchesEntity(
+  templateEntities: readonly string[],
+  entityType: string | null | undefined,
+): boolean {
+  if (!entityType || entityType === 'undecided') return true;
+  const target = canonicalEntityType(entityType);
+  return templateEntities.some((entry) => canonicalEntityType(entry) === target);
+}
+
+/** Filters template catalog entries for a startup entity type, bridging `delaware-c-corporation` <-> `delaware-corporation`. */
+export function templatesForEntity<T extends { entity: readonly string[] }>(
+  entries: readonly T[],
+  entityType: string | null | undefined,
+): T[] {
+  return entries.filter((entry) => templateMatchesEntity(entry.entity, entityType));
+}
+
+/** Returns the template tier for an allowed path, or null otherwise. */
+export function templateTier(path: string): TemplateTier | null {
+  if (templatePath(path) === null) return null;
+  if (path.startsWith('founders/')) return 'founders';
+  if (path.startsWith('raise/')) return 'raise';
+  if (path.startsWith('investors/')) return 'investors';
+  return null;
+}
+
+/** The template a page link names, or null for anything else (READMEs, held-back, nested dirs, symlinks, traversal). */
 export function templatePath(value: string | null): string | null {
-  return value !== null && TEMPLATE_PATH.test(value) ? value : null;
+  if (value === null) return null;
+  if (value.includes('..') || value.includes('\\') || value.startsWith('/')) return null;
+  if (value.endsWith('README.md')) return null;
+  return FOUNDER_OR_RAISE.test(value) || INVESTOR_TIER.test(value) ? value : null;
 }
 
 /** The file itself, as served: for download, and to edit. */

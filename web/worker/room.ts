@@ -29,6 +29,7 @@ import { routes as meRoutes } from './routes/me.ts';
 import { routes as proposalRoutes } from './routes/proposals.ts';
 import { routes as profileRoutes } from './routes/profile.ts';
 import { routes as questRoutes } from './routes/quests.ts';
+import { routes as setupRoutes } from './routes/setup.ts';
 import { routes as adventureAssetRoutes } from './routes/adventure-assets.ts';
 import { routes as versionRoutes } from './routes/versions.ts';
 import { routes as litigationRoutes } from './routes/litigation.ts';
@@ -46,7 +47,7 @@ import { trackSignIn } from './signins.ts';
 import { isSyncPath, syncEnabled } from './sync.ts';
 
 /** The core's routes. */
-export const CORE_ROUTES: readonly Route[] = [...meRoutes, ...fileRoutes, ...commentRoutes, ...checkRoutes, ...OWNER_ROOM_ROUTES, ...holdRoutes, ...versionRoutes, ...litigationRoutes, ...entityMatrixRoutes, ...questRoutes, ...profileRoutes, ...adventureAssetRoutes, ...dataroomRoutes];
+export const CORE_ROUTES: readonly Route[] = [...meRoutes, ...fileRoutes, ...commentRoutes, ...checkRoutes, ...OWNER_ROOM_ROUTES, ...holdRoutes, ...versionRoutes, ...litigationRoutes, ...entityMatrixRoutes, ...questRoutes, ...profileRoutes, ...setupRoutes, ...adventureAssetRoutes, ...dataroomRoutes];
 
 /**
  * Every route the room serves: the core's, then the ones packages added (extensions.ts), read per request, then the

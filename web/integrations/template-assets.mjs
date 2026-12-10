@@ -1,23 +1,54 @@
 // SPDX-License-Identifier: Apache-2.0
-// The founder templates, served under /templates/founders/ so the company checklist can link to them (worker/checklist.ts).
-// Behind the room's gate like every static file.
-import { cpSync, lstatSync } from 'node:fs';
+// All 76 non-README templates across founders/, raise/, and investors/(angels|fights|funds|groups)/, served under
+// /templates/ behind the room's gate. Symlinks, READMEs, held-back/, nested subdirectories, and traversal are rejected.
+import { copyFileSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { templatePath } from '../src/scripts/template-page-model.ts';
+
+/** True only for the 76 non-README templates in the three allowed directory tiers. */
+export function isAllowedTemplatePath(relativePath) {
+  return typeof relativePath === 'string' && templatePath(relativePath) !== null;
+}
+
+function scanAndCopy(sourceRoot, destRoot, relPrefix) {
+  let copied = 0;
+  const currentDir = relPrefix ? join(sourceRoot, relPrefix) : sourceRoot;
+  for (const name of readdirSync(currentDir)) {
+    const rel = relPrefix ? `${relPrefix}/${name}` : name;
+    const sourcePath = join(sourceRoot, rel);
+    const stat = lstatSync(sourcePath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`templates: ${sourcePath} is a link`);
+    }
+    if (stat.isDirectory()) {
+      copied += scanAndCopy(sourceRoot, destRoot, rel);
+      continue;
+    }
+    if (stat.isFile() && isAllowedTemplatePath(rel)) {
+      const destPath = join(destRoot, rel);
+      mkdirSync(dirname(destPath), { recursive: true });
+      copyFileSync(sourcePath, destPath);
+      copied += 1;
+    }
+  }
+  return copied;
+}
+
+/** Copies only allowed non-README templates from `sourceDir` to `destDir`, rejecting symlinks anywhere in `sourceDir`. */
+export function copyTemplateAssets(sourceDir, destDir) {
+  return scanAndCopy(sourceDir, destDir, '');
+}
 
 export default function templateAssets() {
   return {
     name: 'template-assets',
     hooks: {
       'astro:build:done': ({ dir }) => {
-        cpSync(fileURLToPath(new URL('../../templates/founders/', import.meta.url)), fileURLToPath(new URL('templates/founders/', dir)), {
-          recursive: true,
-          // A link would serve whatever it points at, so one stops the build. Only the templates themselves are served.
-          filter: (source) => {
-            const file = lstatSync(source);
-            if (file.isSymbolicLink()) throw new Error(`templates: ${source} is a link`);
-            return file.isDirectory() || source.endsWith('.md');
-          },
-        });
+        copyTemplateAssets(
+          fileURLToPath(new URL('../../templates/', import.meta.url)),
+          fileURLToPath(new URL('templates/', dir)),
+        );
       },
     },
   };

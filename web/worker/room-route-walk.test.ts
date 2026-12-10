@@ -37,6 +37,7 @@ const OWNER_ONLY = new Set([
   'PUT /api/quests/entity',
   'PUT /api/profile',
   'PUT /api/profile/clauses/:id',
+  'POST /api/setup/packet',
   'POST /api/dataroom/starter',
   'POST /api/dataroom/artifact',
   'PUT /api/dataroom/upload',
