@@ -32,6 +32,8 @@ const OWNER_ONLY = new Set([
   'GET /files/:id/versions/:n',
   'GET /api/rooms/:room/as-of',
   'GET /api/litigation/as-of',
+  'POST /api/litigation/directors',
+  'POST /api/litigation/convert',
   'PUT /api/quests/entity',
   'PUT /api/profile',
   'PUT /api/profile/clauses/:id',
@@ -39,6 +41,9 @@ const OWNER_ONLY = new Set([
   'POST /api/dataroom/artifact',
   'PUT /api/dataroom/upload',
 ]);
+
+/** What only counsel may reach: recording a director decision before litigation conversion (migration 0018). */
+const COUNSEL_ONLY = new Set(['POST /api/litigation/directors/decide']);
 
 const pathOf = (route: Route) => route.path.replace(/:(\w+)/g, (_m, name: string) => (name === 'id' ? DOC.term.id : 'x'));
 
@@ -75,7 +80,12 @@ test('counsel is refused exactly what the role matrix refuses', async () => {
 
 test('the owner is refused nothing', async () => {
   const { db } = roomsDb();
-  for (const route of roomRoutes()) assert.notEqual(await status(db, OWNER, route), 403, `${route.method} ${route.path}`);
+  for (const route of roomRoutes()) {
+    const name = `${route.method} ${route.path}`;
+    const got = await status(db, OWNER, route);
+    if (COUNSEL_ONLY.has(name)) assert.equal(got, 403, name);
+    else assert.notEqual(got, 403, name);
+  }
 });
 
 /** The routes a room adds with a setting: the proposals and the checklist. The walks above see only the core table. */

@@ -1,0 +1,79 @@
+---
+// Litigation Room activation. The server decides every role and transition.
+import Room from '../../layouts/Room.astro';
+import { CONFIRM_PHRASE } from '../../../worker/litigation-convert.ts';
+import '../../styles/litigation.css';
+---
+
+<Room title="Litigation Room activation">
+  <section class="litigation" aria-labelledby="litigation-title">
+    <header class="litigation-hero">
+      <p class="litigation-eyebrow">Room transition · 4 steps</p>
+      <h1 id="litigation-title" class="t-h1">Litigation Room activation</h1>
+      <p>Review the hold, record director decisions, then seal the manifest. Documents stay in place.</p>
+    </header>
+
+    <div class="litigation-stats" aria-label="Activation status">
+      <div class="c-stat"><span class="c-stat__label">Room State</span><strong class="c-stat__value" data-litigation="state">Standby</strong><span class="c-stat__note" data-litigation="state-note">Checking status</span></div>
+      <div class="c-stat"><span class="c-stat__label">Legal Hold</span><strong class="c-stat__value" data-litigation="hold">Not Started</strong><span class="c-stat__note" data-litigation="hold-note">0 custodians</span></div>
+      <div class="c-stat"><span class="c-stat__label">Manifest Docs</span><strong class="c-stat__value" data-litigation="documents">0</strong><span class="c-stat__note" data-litigation="hash">SHA-256 recorded on conversion</span></div>
+      <div class="c-stat"><span class="c-stat__label">Investor Invites to End</span><strong class="c-stat__value" data-litigation="invites">0</strong><span class="c-stat__note">Kept directors excluded</span></div>
+    </div>
+
+    <p class="litigation-feedback" data-litigation="feedback" role="status" aria-live="polite">Loading room state.</p>
+    <ol class="litigation-pipeline">
+      <li class="litigation-step">
+        <span class="litigation-number" aria-hidden="true">01</span>
+        <div><h2 class="t-h3">Legal Hold &amp; Custodians</h2>
+          <p data-litigation="hold-detail">Check the current hold and acknowledgments.</p>
+          <a class="c-button" href="/hold/">Open legal hold</a>
+        </div>
+      </li>
+      <li class="litigation-step">
+        <span class="litigation-number" aria-hidden="true">02</span>
+        <div><h2 class="t-h3">Director Triage</h2>
+          <p>The owner names board directors. Only a counsel member can record Keep or Remove. The database enforces one decision per director.</p>
+          <ul class="litigation-directors" data-litigation="directors" aria-label="Named directors"></ul>
+          <form class="litigation-form" data-litigation-form="directors" hidden>
+            <label for="litigation-email">Director account email</label>
+            <input id="litigation-email" name="email" type="email" autocomplete="off" required />
+            <button type="submit" class="c-button">Name director</button>
+          </form>
+        </div>
+      </li>
+      <li class="litigation-step">
+        <span class="litigation-number" aria-hidden="true">03</span>
+        <div><h2 class="t-h3">Seal Manifest &amp; Convert</h2>
+          <div class="litigation-impact" data-litigation="impact">Loading impact.</div>
+          <ul class="litigation-effects">
+            <li>Investor access revoked, except directors counsel decided to keep.</li>
+            <li>Prior AI connections paused until re-approved.</li>
+            <li>Zero documents altered.</li>
+          </ul>
+          <form class="litigation-form" data-litigation-form="convert" hidden>
+            <label for="litigation-confirm">Type <strong>{CONFIRM_PHRASE}</strong> to confirm</label>
+            <input id="litigation-confirm" name="confirm" type="text" autocomplete="off" spellcheck="false" required />
+            <button type="submit" class="c-button c-button--primary" disabled>Convert to Litigation Room</button>
+          </form>
+          <p class="litigation-block" data-litigation="block"></p>
+        </div>
+      </li>
+      <li class="litigation-step">
+        <span class="litigation-number" aria-hidden="true">04</span>
+        <div><h2 class="t-h3">Litigation Command &amp; Outside Counsel</h2>
+          <p data-litigation="command">Available after conversion. Matter rooms isolate outside counsel's read-only AI to their shared folders.</p>
+          <nav class="litigation-links" aria-label="Litigation workspaces">
+            <a href="/rooms/">Rooms &amp; outside counsel AI connect</a>
+            <a href="/complaint/">Complaint</a>
+            <a href="/chronology/">Chronology</a>
+            <a href="/people/">People</a>
+            <a href="/binder/">Binder</a>
+            <a href="/activity/">Audit Activity</a>
+          </nav>
+        </div>
+      </li>
+    </ol>
+  </section>
+</Room>
+
+<script src="../../scripts/litigation-boot.ts"></script>

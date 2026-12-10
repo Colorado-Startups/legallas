@@ -144,5 +144,5 @@ test('an investor\'s first page leads with Connect your AI, after the notice and
   assert.ok(home.indexOf('data-notice') < home.indexOf(link) && home.indexOf(link) < home.indexOf('<a href="/rooms/'), 'notice, AI, documents');
   const invite = ACCESS_ADD(IVY, 'investor');
   assert.ok(invite.includes(connectLink('investor')) && invite.indexOf(connectLink('investor')) < invite.indexOf(GUEST_NOTICE), 'the invitation: the link, then the notice');
-  assert.ok(!ACCESS_ADD(IVY, 'counsel').includes('/connect'), 'a matter room\'s counsel may not connect yet: the room link alone');
+  assert.ok(ACCESS_ADD(IVY, 'counsel').includes(connectLink('counsel')), 'matter room counsel receive their scoped AI connection');
 });

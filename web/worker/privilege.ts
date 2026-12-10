@@ -16,8 +16,8 @@
 //
 // A room guest's connected AI reads with a role of its own for each tool call (withGuestScope, from mcp/server.ts
 // runTool), which the tools pass to every query as they pass any role. For it the same rule is a guest's room rule
-// (guestVisibleSql, which rooms.ts's guest routes use too) over its rooms, less the matter manifest's privileged marks:
-// every tool query is cut to the guest's rooms without the tools knowing. A reader role with no live call, or a scope
+// (guestVisibleSql for deals, guestRoomSql for matters), with manifest marks excluded only from deals:
+// every tool query is cut to the guest's own rooms without the tools knowing. A reader role with no live call, or a scope
 // that cannot be put in SQL safely, shows nothing. No Node built-ins, so every Worker route can import this file.
 import { isAgentFile, NOT_AGENT_FILE_SQL } from './agent-files.ts';
 import { canPerform, isRoomReader, ROOM_READER } from './auth.ts';
@@ -35,10 +35,15 @@ export function isPrivilegedPath(path: string): boolean {
   return PRIVILEGED.test(path);
 }
 
-/** What a guest's connected AI may read: its rooms' ids and live folders, and the manifest's privileged ids (lowercase). */
+/** Disjoint deal and matter rooms with their live folders. Legacy rooms/folders mean deal-only. */
 export interface GuestScope {
-  rooms: readonly string[];
-  folders: readonly string[];
+  dealRooms?: readonly string[];
+  dealFolders?: readonly string[];
+  matterRooms?: readonly string[];
+  matterFolders?: readonly string[];
+  /** Older deal-only callers. */
+  rooms?: readonly string[];
+  folders?: readonly string[];
   marks: ReadonlySet<string>;
 }
 
@@ -60,8 +65,13 @@ export async function withGuestScope<T>(scope: GuestScope, work: (role: Role) =>
 /** Whether a member with `role` may see a document at `path` at all: list it, open it, retrieve or cite it. */
 export function canSeeDocument(role: Role, path: string): boolean {
   if (isRoomReader(role)) {
-    const folders = scopes.get(role)?.folders ?? [];
-    return !isPrivilegedPath(path) && !isAgentFile(path) && folders.some((folder) => path.startsWith(`${folder}/`));
+    const scope = scopes.get(role);
+    const deal = scope?.dealFolders ?? scope?.folders ?? [];
+    const matter = scope?.matterFolders ?? [];
+    return !isAgentFile(path) && (
+      matter.some((folder) => path.startsWith(`${folder}/`)) ||
+      (!isPrivilegedPath(path) && deal.some((folder) => path.startsWith(`${folder}/`)))
+    );
   }
   return canPerform(role, 'viewPrivileged') || !isPrivilegedPath(path);
 }
@@ -93,18 +103,25 @@ const MAX_MARKS = 1000;
 
 const NOTHING = ' AND 0';
 
-/** A reader role's filter: its documents by id, through guestVisibleSql over its call's rooms, less the marked ids. */
+/** Deal reads exclude marks; matter reads include privileged documents only in matter folders. */
 function guestFilter(role: Role, column: PathColumn): string {
   const scope = scopes.get(role);
   const marks = [...(scope?.marks ?? [])];
-  if (!scope || scope.rooms.length === 0 || !scope.rooms.every((id) => ROOM_ID.test(id)) || marks.length > MAX_MARKS || !marks.every((id) => DOC_ID.test(id))) {
-    if (scope) console.error('guest_scope_refused', scope.rooms.length, marks.length);
+  const dealRooms = scope?.dealRooms ?? scope?.rooms ?? [];
+  const matterRooms = scope?.matterRooms ?? [];
+  if (!scope || (dealRooms.length === 0 && matterRooms.length === 0) ||
+    ![...dealRooms, ...matterRooms].every((id) => ROOM_ID.test(id)) ||
+    marks.length > MAX_MARKS || !marks.every((id) => DOC_ID.test(id))) {
+    if (scope) console.error('guest_scope_refused', dealRooms.length + matterRooms.length, marks.length);
     return NOTHING;
   }
   const quoted = (ids: readonly string[]) => ids.map((id) => `'${id}'`).join(', ');
   const unmarked = marks.length > 0 ? ` AND lower(d.id) NOT IN (${quoted(marks)})` : '';
   const id = column === 'd.path' ? 'd.id' : 'id';
-  return ` AND ${column} NOT LIKE '%privileged%' AND ${id} IN (SELECT d.id FROM documents d WHERE ${guestVisibleSql(`IN (${quoted(scope.rooms)})`)}${unmarked})`;
+  const clauses: string[] = [];
+  if (dealRooms.length) clauses.push(`(${column} NOT LIKE '%privileged%' AND ${id} IN (SELECT d.id FROM documents d WHERE ${guestVisibleSql(`IN (${quoted(dealRooms)})`)}${unmarked}))`);
+  if (matterRooms.length) clauses.push(`(${id} IN (SELECT d.id FROM documents d WHERE ${guestRoomSql(`IN (${quoted(matterRooms)})`)}))`);
+  return ` AND (${clauses.join(' OR ')})`;
 }
 
 /** The documents path column as a query names it; a closed list, so nothing but code reaches the SQL. */
