@@ -33,6 +33,8 @@ const OWNER_ONLY = new Set([
   'GET /api/rooms/:room/as-of',
   'GET /api/litigation/as-of',
   'PUT /api/quests/entity',
+  'PUT /api/profile',
+  'PUT /api/profile/clauses/:id',
   'POST /api/dataroom/starter',
   'POST /api/dataroom/artifact',
   'PUT /api/dataroom/upload',

@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: Apache-2.0
+// Startup profile storage, validation, 83(b) dates, clause decisions and template field mapping over real SQLite.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { testDb } from './sqlite-d1.ts';
+import { readCompany, saveCompany } from './company-settings.ts';
+import {
+  ProfileSaveError,
+  STARTUP_ENTITY_TYPES,
+  parseClauseInput,
+  parseProfileInput,
+  profileFieldMap,
+  readClauseDecisions,
+  readStartupProfile,
+  saveClauseDecision,
+  saveStartupProfile,
+  type StartupProfileInput,
+} from './startup-profile.ts';
+
+const OWNER = { email: 'founder@example.test' };
+const TODAY = '2026-02-01';
+const NOW = new Date('2026-02-01T12:00:00.000Z');
+
+function input(raw: Record<string, unknown>): StartupProfileInput {
+  const parsed = parseProfileInput(raw, TODAY);
+  assert.equal(parsed.ok, true);
+  return parsed.ok ? parsed.value : {};
+}
+
+test('parseProfileInput accepts every startup entity type, including undecided', () => {
+  assert.deepEqual(STARTUP_ENTITY_TYPES, ['delaware-c-corporation', 'colorado-llc', 'colorado-corporation', 'delaware-llc', 'undecided']);
+  for (const entityType of STARTUP_ENTITY_TYPES) {
+    const parsed = parseProfileInput({ entityType }, TODAY);
+    assert.deepEqual(parsed, { ok: true, value: { entityType } });
+  }
+  assert.equal(parseProfileInput({ entityType: 'de_ccorp' }, TODAY).ok, false);
+});
+
+test('saveStartupProfile synchronizes every entity type and maps undecided to unset company facts', async () => {
+  for (const entityType of STARTUP_ENTITY_TYPES) {
+    const { db, sqlite } = testDb();
+    await saveStartupProfile(db, OWNER, { entityType, formationDate: '2026-01-15', reportMonth: 1 }, NOW);
+    const row = sqlite.prepare('SELECT entity_type, formation_date, report_month FROM company_settings ORDER BY id DESC LIMIT 1').get() as Record<string, unknown>;
+    assert.equal(row.entity_type, entityType === 'undecided' ? null : entityType);
+    assert.equal(row.formation_date, '2026-01-15');
+    assert.equal(row.report_month, 1);
+  }
+});
+
+test('readStartupProfile falls back to company_settings before the first profile row', async () => {
+  const { db, sqlite } = testDb();
+  sqlite
+    .prepare("INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) VALUES ('colorado-corporation', '2026-01-15', 1, 'founder@example.test', '2026-01-20T00:00:00.000Z')")
+    .run();
+  const profile = await readStartupProfile(db, TODAY);
+  assert.equal(profile.entityType, 'colorado-corporation');
+  assert.equal(profile.formationDate, '2026-01-15');
+  assert.equal(profile.reportMonth, 1);
+  assert.equal(profile.election83bDue, '2026-02-14');
+  assert.equal(profile.daysLeft, 13);
+  assert.equal(profile.emberStatus, 'open');
+  assert.equal(profile.updatedBy, 'founder@example.test');
+});
+
+test('saveStartupProfile appends, merges partial writes and synchronizes company_settings', async () => {
+  const { db, sqlite } = testDb();
+  const first = await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      companyName: 'Harbor Labs, Inc.',
+      entityType: 'delaware-c-corporation',
+      formationDate: '2026-01-15',
+      reportMonth: 1,
+      registeredAgentName: 'Harbor Registered Agent LLC',
+      registeredAgentStreet: '100 Pine Street, Denver, CO 80202',
+      registeredAgentMailing: '100 Pine Street, Denver, CO 80202',
+      principalStreet: '200 Market Street, Denver, CO 80202',
+      principalMailing: 'PO Box 100, Denver, CO 80201',
+      authorizedShares: 10_000_000,
+      einStatus: 'applied',
+      details: {
+        incorporatorName: 'Avery Founder',
+        incorporatorMailingAddress: '200 Market Street, Denver, CO 80202',
+        founders: [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }],
+        vestingYears: 4,
+        cliffMonths: 12,
+      },
+    }),
+    NOW,
+  );
+  assert.equal(first.companyName, 'Harbor Labs, Inc.');
+  assert.equal(first.election83bDue, '2026-02-14');
+  assert.equal(first.updatedBy, OWNER.email);
+
+  const company = sqlite.prepare('SELECT entity_type, formation_date, report_month FROM company_settings ORDER BY id DESC LIMIT 1').get() as Record<string, unknown>;
+  assert.equal(company.entity_type, 'delaware-c-corporation');
+  assert.equal(company.formation_date, '2026-01-15');
+  assert.equal(company.report_month, 1);
+
+  const second = await saveStartupProfile(db, OWNER, input({ entityType: 'colorado-llc', details: { paymentDays: 30 } }), new Date('2026-02-02T12:00:00.000Z'));
+  assert.equal(second.entityType, 'colorado-llc');
+  assert.equal(second.companyName, 'Harbor Labs, Inc.');
+  assert.equal(second.formationDate, '2026-01-15');
+  assert.equal(second.details.incorporatorName, 'Avery Founder');
+  assert.equal(second.details.paymentDays, 30);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+  assert.equal(sqlite.prepare('SELECT entity_type FROM company_settings ORDER BY id DESC LIMIT 1').get()?.entity_type, 'colorado-llc');
+});
+
+test('a newer checklist save overrides the profile and its derived 83(b) clock', async () => {
+  const { db, sqlite } = testDb();
+  await saveStartupProfile(db, OWNER, {
+    companyName: 'Harbor Labs, Inc.', entityType: 'delaware-c-corporation',
+    formationDate: '2026-01-01', reportMonth: 1,
+  }, NOW);
+  assert.equal((await readStartupProfile(db, TODAY)).emberStatus, 'overdue');
+  await saveCompany(db, OWNER, {
+    entityType: 'colorado-llc', formationDate: '2026-02-01', reportMonth: 3,
+  }, new Date('2026-02-03T12:00:00.000Z'));
+  const view = await readStartupProfile(db, '2026-02-05');
+  assert.deepEqual([view.entityType, view.formationDate, view.reportMonth], ['colorado-llc', '2026-02-01', 3]);
+  assert.deepEqual([view.election83bDue, view.daysLeft, view.emberStatus], ['2026-03-03', 26, 'open']);
+  assert.equal(view.companyName, 'Harbor Labs, Inc.');
+
+  const saved = await saveStartupProfile(db, OWNER, { details: { vestingYears: 4 } }, new Date('2026-02-04T12:00:00.000Z'));
+  assert.deepEqual([saved.entityType, saved.formationDate, saved.reportMonth], ['colorado-llc', '2026-02-01', 3]);
+  assert.equal((await readCompany(db)).entityType, 'colorado-llc');
+  await saveCompany(db, OWNER, { entityType: null, formationDate: null, reportMonth: null }, new Date('2026-02-05T12:00:00.000Z'));
+  const cleared = await readStartupProfile(db, '2026-02-06');
+  assert.deepEqual([cleared.entityType, cleared.formationDate, cleared.reportMonth], ['undecided', null, null]);
+  assert.deepEqual([cleared.election83bDue, cleared.daysLeft, cleared.emberStatus], [null, null, 'unscheduled']);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+});
+
+test('a checklist edit keeps an explicitly chosen 83(b) due date', async () => {
+  const { db } = testDb();
+  await saveStartupProfile(db, OWNER, { formationDate: '2026-01-01', election83bDue: '2026-02-20' }, NOW);
+  await saveCompany(db, OWNER, { formationDate: '2026-02-01' }, new Date('2026-02-02T12:00:00.000Z'));
+  const view = await readStartupProfile(db, '2026-02-05');
+  assert.equal(view.formationDate, '2026-02-01');
+  assert.equal(view.election83bDue, '2026-02-20');
+  assert.equal(view.daysLeft, 15);
+});
+
+test('combined details over the limit fail before either table is written', async () => {
+  const { db, sqlite } = testDb();
+  await saveStartupProfile(db, OWNER, input({ details: { first: 'a'.repeat(10 * 1024) } }), NOW);
+  await assert.rejects(
+    saveStartupProfile(db, OWNER, input({ entityType: 'colorado-llc', details: { second: 'b'.repeat(10 * 1024) } }), new Date('2026-02-02T12:00:00.000Z')),
+    (error: unknown) => error instanceof ProfileSaveError && error.code === 'details_too_large' && error.status === 400,
+  );
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 0);
+  assert.equal((await readStartupProfile(db, TODAY)).details.second, undefined);
+});
+
+test('profile and checklist rows commit atomically; unchanged company facts avoid a second insert', async () => {
+  const { db, sqlite } = testDb();
+  const block = () => sqlite.exec(`CREATE TRIGGER company_settings_block BEFORE INSERT ON company_settings
+    BEGIN SELECT RAISE(ABORT, 'blocked company sync'); END`);
+  block();
+  await assert.rejects(saveStartupProfile(db, OWNER, {
+    companyName: 'Harbor Labs, Inc.', entityType: 'colorado-llc',
+  }, NOW), /blocked company sync/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 0);
+
+  sqlite.exec('DROP TRIGGER company_settings_block');
+  await saveStartupProfile(db, OWNER, { entityType: 'colorado-llc' }, NOW);
+  block();
+  await saveStartupProfile(db, OWNER, { entityType: 'colorado-llc', details: { cliffMonths: 12 } }, new Date('2026-02-02T12:00:00.000Z'));
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 1);
+  await assert.rejects(saveStartupProfile(db, OWNER, { entityType: 'delaware-llc' }, new Date('2026-02-03T12:00:00.000Z')), /blocked company sync/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+  assert.equal((await readCompany(db)).entityType, 'colorado-llc');
+});
+
+test('the 83(b) clock derives thirty calendar days and reports every ember state', async () => {
+  const state = async (formationDate: string | null, today: string, filed = false, override: string | null = null) => {
+    const { db } = testDb();
+    const profile = await saveStartupProfile(db, OWNER, { formationDate, election83bDue: override, election83bFiled: filed }, new Date(`${today}T12:00:00.000Z`));
+    return { due: profile.election83bDue, daysLeft: profile.daysLeft, status: profile.emberStatus };
+  };
+  assert.deepEqual(await state(null, '2026-02-01'), { due: null, daysLeft: null, status: 'unscheduled' });
+  assert.deepEqual(await state('2026-01-01', '2026-01-21'), { due: '2026-01-31', daysLeft: 10, status: 'urgent' });
+  assert.deepEqual(await state('2026-01-01', '2026-01-20'), { due: '2026-01-31', daysLeft: 11, status: 'open' });
+  assert.deepEqual(await state('2026-01-01', '2026-02-01'), { due: '2026-01-31', daysLeft: -1, status: 'overdue' });
+  assert.deepEqual(await state('2026-01-01', '2026-02-01', true), { due: '2026-01-31', daysLeft: -1, status: 'filed' });
+  assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-20'), { due: '2026-02-20', daysLeft: 19, status: 'open' });
+});
+
+test('parseProfileInput rejects printed numbers at the top level and inside nested details', () => {
+  const top = parseProfileInput({ companyName: 'Harbor Labs 123-45-6789' }, TODAY);
+  assert.deepEqual(top, { ok: false, error: 'pii_detected', field: 'companyName' });
+  const nested = parseProfileInput({ details: { founders: [{ name: 'Avery 123-45-6789' }] } }, TODAY);
+  assert.deepEqual(nested, { ok: false, error: 'pii_detected', field: 'details.founders[0].name' });
+  const flat = parseProfileInput({ founderNotes: { taxId: 'SSN 123456789' } }, TODAY);
+  assert.equal(flat.ok, false);
+  assert.equal(flat.ok ? '' : flat.error, 'pii_detected');
+  const jsonText = parseProfileInput({ profile_json: '{"founders":[{"name":"Avery 123-45-6789"}]}' }, TODAY);
+  assert.equal(jsonText.ok, false);
+  assert.equal(jsonText.ok ? '' : jsonText.error, 'pii_detected');
+});
+
+test('profile and clause tables enforce append-only storage', async () => {
+  const { db, sqlite } = testDb();
+  await saveStartupProfile(db, OWNER, { companyName: 'Harbor Labs, Inc.' }, NOW);
+  await saveClauseDecision(db, OWNER, { clauseId: 'vesting', optionKey: 'a', rationale: null }, NOW);
+  assert.throws(() => sqlite.prepare('UPDATE startup_profiles SET company_name = ?1').run('Changed Labs, Inc.'), /append-only/);
+  assert.throws(() => sqlite.prepare('DELETE FROM startup_profiles').run(), /append-only/);
+  assert.throws(() => sqlite.prepare('UPDATE clause_decisions SET option_key = ?1').run('b'), /append-only/);
+  assert.throws(() => sqlite.prepare('DELETE FROM clause_decisions').run(), /append-only/);
+});
+
+test('clause decisions validate input and the newest row for each clause wins', async () => {
+  const { db } = testDb();
+  assert.deepEqual(parseClauseInput('Bad-Clause', { optionKey: 'a' }), { ok: false, error: 'invalid_request', field: 'clauseId' });
+  assert.deepEqual(parseClauseInput('a_b', { optionKey: 'a' }), { ok: false, error: 'invalid_request', field: 'clauseId' });
+  assert.equal(parseClauseInput('a-b', { optionKey: 'a' }).ok, true);
+  assert.deepEqual(parseClauseInput('vesting', { optionKey: 'bad key' }), { ok: false, error: 'invalid_request', field: 'optionKey' });
+  assert.deepEqual(parseClauseInput('vesting', { optionKey: 'a', rationale: 'SSN 123456789' }), { ok: false, error: 'pii_detected', field: 'rationale' });
+
+  await saveClauseDecision(db, OWNER, { clauseId: 'vesting', optionKey: 'single_trigger', rationale: 'First answer' }, NOW);
+  await saveClauseDecision(db, OWNER, { clauseId: 'vesting', optionKey: 'double_trigger', rationale: 'Final answer' }, new Date('2026-02-02T12:00:00.000Z'));
+  await saveClauseDecision(db, OWNER, { clauseId: 'forum', optionKey: 'delaware', rationale: null }, NOW);
+  const clauses = await readClauseDecisions(db);
+  assert.equal(clauses.length, 2);
+  assert.equal(clauses.find((clause) => clause.clauseId === 'vesting')?.optionKey, 'double_trigger');
+  assert.equal(clauses.find((clause) => clause.clauseId === 'vesting')?.rationale, 'Final answer');
+});
+
+test('profileFieldMap fills formation, agent, founder, financing and clause placeholders', async () => {
+  const { db } = testDb();
+  const profile = await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      companyName: 'Harbor Labs, Inc.',
+      entityType: 'delaware-c-corporation',
+      formationDate: '2026-01-15',
+      registeredAgentName: 'Harbor Registered Agent LLC',
+      registeredAgentStreet: '100 Pine Street, Denver, CO 80202',
+      registeredAgentMailing: '100 Pine Street, Denver, CO 80202',
+      principalStreet: '200 Market Street, Denver, CO 80202',
+      principalMailing: 'PO Box 100, Denver, CO 80201',
+      authorizedShares: 10_000_000,
+      details: {
+        incorporatorName: 'Avery Founder',
+        incorporatorMailingAddress: '200 Market Street, Denver, CO 80202',
+        filerName: 'Avery Founder',
+        filerMailingAddress: '200 Market Street, Denver, CO 80202',
+        consentNoticeDays: 10,
+        founders: [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }],
+        vestingYears: 4,
+        cliffMonths: 12,
+        optionPoolPct: 10,
+        targetRaiseUsd: 1_500_000,
+        valuationCapUsd: 8_000_000,
+        governingState: 'Delaware',
+        liabilityMonths: 12,
+        paymentDays: 30,
+      },
+    }),
+    NOW,
+  );
+  const clause = await saveClauseDecision(db, OWNER, { clauseId: 'vesting', optionKey: 'double_trigger', rationale: null }, NOW);
+  const map = profileFieldMap(profile, [clause]);
+  assert.equal(map.COMPANY_NAME, 'Harbor Labs, Inc.');
+  assert.equal(map.AUTHORIZED_COMMON_SHARES, '10000000');
+  assert.equal(map.REGISTERED_AGENT_NAME, 'Harbor Registered Agent LLC');
+  assert.equal(map.REGISTERED_AGENT_STREET_ADDRESS, '100 Pine Street, Denver, CO 80202');
+  assert.equal(map.REGISTERED_AGENT_MAILING_ADDRESS, '100 Pine Street, Denver, CO 80202');
+  assert.equal(map.PRINCIPAL_OFFICE_STREET_ADDRESS, '200 Market Street, Denver, CO 80202');
+  assert.equal(map.PRINCIPAL_OFFICE_MAILING_ADDRESS, 'PO Box 100, Denver, CO 80201');
+  assert.equal(map.INCORPORATOR_NAME, 'Avery Founder');
+  assert.equal(map.INCORPORATOR_MAILING_ADDRESS, '200 Market Street, Denver, CO 80202');
+  assert.equal(map.FILER_NAME, 'Avery Founder');
+  assert.equal(map.FILER_MAILING_ADDRESS, '200 Market Street, Denver, CO 80202');
+  assert.equal(map.CONSENT_NOTICE_DAYS, '10');
+  assert.equal(map.FORMATION_DATE, '2026-01-15');
+  assert.equal(map.ENTITY_TYPE, 'Delaware C corporation');
+  assert.equal(map.FOUNDER_NAMES, 'Avery Founder, Jordan Founder');
+  assert.equal(map.VESTING_YEARS, '4');
+  assert.equal(map.CLIFF_MONTHS, '12');
+  assert.equal(map.OPTION_POOL_PCT, '10');
+  assert.equal(map.TARGET_RAISE_USD, '1500000');
+  assert.equal(map.VALUATION_CAP_USD, '8000000');
+  assert.equal(map.GOVERNING_STATE, 'Delaware');
+  assert.equal(map.LIABILITY_MONTHS, '12');
+  assert.equal(map.PAYMENT_DAYS, '30');
+  assert.equal(map.CLAUSE_VESTING, 'double_trigger');
+});
