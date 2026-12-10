@@ -275,7 +275,7 @@ export function startRoomsHub(): void {
     createStatus.textContent = 'Creating the room.';
     void api<unknown>('/api/rooms/manage', 'POST', { name: data.get('name'), kind: data.get('kind'), folders }).then((result) => {
       if (!result.ok) {
-        createStatus.textContent = result.error === 'privileged_folder' ? 'A privileged folder can never be shared.' : 'The room was not created. Check the name and folders.';
+        createStatus.textContent = result.error === 'privileged_folder' ? 'A folder marked privileged by you can never be shared.' : 'The room was not created. Check the name and folders.';
         return;
       }
       createStatus.textContent = '';
