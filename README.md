@@ -5,17 +5,16 @@ An AI agent for legal work under Colorado, Delaware and federal law. Not a lawye
 ```mermaid
 flowchart LR
   subgraph CF["The company's own Cloudflare account"]
-    R["Private data room<br/>its documents, its own sign-in"]
-    M["Remote MCP server"]
+    R["Private data room - docs, sign-in, Chambers Atelier"]
+    M["Remote MCP server - resources and proposals"]
     R --- M
   end
   P["People it invites"] -->|sign in| R
-  AI["Each member's own AI"] -->|connects| M
-  R --> MA["A matter, if it carries one"]
-  MA --> A["Ask: answers from the room's documents, with citations"]
-  MA --> RC["Research chat"]
-  MA --> CP["Case picture: tracks, chronology, people, money"]
-  MA --> B["Visual binder"]
+  AI["8 Desktop & Enterprise AIs"] -->|connect| M
+  R --> FM["Startup Formation (/setup/ + 76 templates)"]
+  R --> RM["Rooms (/rooms/ + /litigation/ Dual GuestScope)"]
+  R --> AT["Chambers Atelier (/adventure/ Tiers I-VI)"]
+  M --> SY["MCP Sync (/proposals/ batch approve)"]
 ```
 
 | | |
@@ -24,6 +23,7 @@ flowchart LR
 | Hosting | Colorado Startups hosts no customer's room and never sees a customer's documents |
 | This repo | The whole product, Apache License 2.0 |
 | Status | Open to contributors, not on sale |
+| Wiki | Visual architecture & roadmap: [Legallas Wiki](https://github.com/Colorado-Startups/legallas/wiki) |
 | What and why | [docs/product.md](docs/product.md) |
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); agents also read [CLAUDE.md](CLAUDE.md) |
 | Bugs, quick fixes | [Issues](https://github.com/Colorado-Startups/legallas/issues) |
@@ -34,8 +34,8 @@ flowchart LR
 
 | Path | What it is |
 |---|---|
-| `web/` | The room (Astro on a Cloudflare Worker, with D1 and R2) and the MCP server (`web/mcp/`). Start with `web/README.md` |
-| `web/connect/` | Connect your AI: guides for Claude, Microsoft 365 Copilot, Harvey and OpenCode with an open-weight model, the Copilot package, the kits' skill folder |
+| `web/` | The room (Astro on a Cloudflare Worker with D1 and R2), Chambers Atelier (`/adventure/`), Formation (`/setup/`), Rooms (`/rooms/`, `/litigation/`), Proposals (`/proposals/`), and MCP server (`web/mcp/`). Start with `web/README.md` |
+| `web/connect/` | Connect your AI: 8-app Desktop AI Hub (`/connect`, `/connections`) covering Claude, Microsoft 365 Copilot, Harvey, OpenCode, Devin, Antigravity, Zed, Goose, and Gemini Enterprise, plus the Copilot package and skill kits |
 | `Sources/`, `Tests/`, `LegallasApp/` | The Mac case tracker and its local MCP server (Swift) |
 | `docs/` | The product, the document and law map, the designs, the company checklist (`docs/checklist/`), the licence review. Start with `docs/product.md` |
 
