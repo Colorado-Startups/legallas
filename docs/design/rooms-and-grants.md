@@ -102,8 +102,8 @@ flowchart TD
 | Owner's tools | `npm run room` creates rooms, adds and removes folders, invites, revokes and archives, from the owner's machine only, as `npm run member` does; `npm run room -- matter create` and `matter invite` do the same for matter rooms. `npm run member remove` also ends the person's invitations | `scripts/room.ts`, `scripts/member.ts` |
 | AI connector | An investor connects their own AI app. It reads as `ROOM_READER` (auth.ts): view only, and `privilegeFilter` cuts every tool's document query to the investor's rooms, less manifest marks. Read tools only (`GUEST_TOOLS`). Needs `ROOMS_ENABLED` on `legallas-mcp` too | `mcp/authorize.ts`, `mcp/server.ts`, `mcp/sweep.ts`, `worker/privilege.ts` |
 
-Not built yet: the investor's pages (a document viewer), the owner's Share page in the room, AI connections for matter-room
-counsel, the viewer guest role, organizations, folder and document scope inside a room, and Access kept in step automatically.
+Shipped since initial design: `/rooms/` Fundraising Room hub + guest Q&A (`PR #185`) and matter-room counsel read-only AI connections (`/connect?for=counsel`, `PR #183`).
+Not built yet: the viewer guest role, organizations, folder and document sub-scope inside a room, and Access kept in step automatically.
 See "What's next".
 
 ## Rooms
@@ -112,7 +112,7 @@ See "What's next".
 |---|---|---|---|---|---|---|---|
 | The install's record | Everything the owner syncs: the company record, or the group's or fund's own papers | Every synced folder | Owner and counsel (`members`) | To owner and counsel | Owner and counsel | Owner and counsel | Today |
 | Deal room | A founder's data room for a raise or a sale, or one deal in a group's or fund's install | Only the documents under its folders | Guests invited to it | Never | Never in this slice | Investors, on by default: read tools, their rooms only | Built, behind the setting |
-| Matter room | One matter with outside counsel: a case, a financing, an engagement | The folders the owner adds | Counsel as guests | To counsel, inside its folders | Counsel | Not yet | Built, behind the setting |
+| Matter room | One matter with outside counsel: a case, a financing, an engagement | The folders the owner adds | Counsel as guests | To counsel, inside its folders | Counsel | Counsel, read-only (`/connect?for=counsel`; PR `#183`) | Built, behind the setting (PR `#183`, `#185`) |
 
 - **A room is a view.** `room_folders` lists folder paths. A folder covers every document whose path starts with it and a
   slash, compared exactly, so files added later are included and a sibling folder with the same prefix is not. Documents stay
@@ -181,7 +181,7 @@ flowchart LR
 | Resolve threads (`resolve`) | Yes | Yes | No | No | No |
 | Upload (`upload`), mark Key (`flag`) | Yes | Yes | No | No | No |
 | Built-in Ask (`ask`) | Yes | Yes | No | No | No |
-| Connect their own AI (`connect`) | Yes | Yes | Yes, on by default: search, list, open and read what their rooms show; never the case overview, comments, files or proposals | Not yet | No |
+| Connect their own AI (`connect`) | Yes | Yes | Yes, on by default: search, list, open and read what their rooms show; never the case overview, comments, files or proposals | Yes, read-only (`/connect?for=counsel`; PR `#183`): matter + shared privileged folders only | No |
 | See who else is in the room | Yes | Yes | No | No | No |
 | Invite, extend, revoke, archive | Yes, with `npm run room` | No | No | No | No |
 | Activity log (`viewActivity`) | Everything, guests' rows included | No | No | No | No |
