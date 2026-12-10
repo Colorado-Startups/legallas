@@ -71,7 +71,8 @@ test('R13: /authorize refuses a guest who may not connect, on GET and POST, befo
     ['rooms off', {}, {}],
     ['expired', { ROOMS_ENABLED: '1' } as Partial<McpEnv>, { expiresAt: '2026-02-01T00:00:00.000Z' }],
     ['revoked', { ROOMS_ENABLED: '1' } as Partial<McpEnv>, { revokedAt: '2026-02-01T00:00:00.000Z' }],
-    ['matter-room counsel', { ROOMS_ENABLED: '1' } as Partial<McpEnv>, { kind: 'matter', role: 'counsel' }],
+    ['viewer guest', { ROOMS_ENABLED: '1' } as Partial<McpEnv>, { kind: 'deal', role: 'viewer' }],
+    ['wrong room role', { ROOMS_ENABLED: '1' } as Partial<McpEnv>, { kind: 'matter', role: 'investor' }],
     ['no invitation', { ROOMS_ENABLED: '1' } as Partial<McpEnv>, null],
   ];
   for (const [name, extra, fields] of cases) {
