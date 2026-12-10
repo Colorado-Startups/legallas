@@ -338,6 +338,43 @@ test('6-Wing SVG Blueprint descriptor emits pure token classes, canonical shapes
   assert.doesNotMatch(serialized, /style=/i, 'must not contain inline style= attributes');
 });
 
+test('review regressions: Jan/Feb prior-year report window, undefined reportMonth, partial external isolation, and partial governance/wage stamps', () => {
+  const janSnap = emptySnapshot();
+  janSnap.profile.entityType = 'colorado-corporation';
+  janSnap.profile.reportMonth = 11;
+  const janClocks = computeStatutoryClocks(janSnap, '2027-01-15');
+  const coClock = janClocks.find((c) => c.id === 'co-periodic-report');
+  assert.equal(coClock?.dueDate, '2027-01-31');
+  assert.equal(coClock?.daysRemaining, 16);
+  assert.equal(coClock?.state, 'urgent');
+
+  const undefSnap = emptySnapshot();
+  undefSnap.profile.entityType = 'colorado-llc';
+  (undefSnap.profile as { reportMonth?: number | null }).reportMonth = undefined;
+  const undefClock = computeStatutoryClocks(undefSnap, '2027-01-15').find((c) => c.id === 'co-periodic-report');
+  assert.equal(undefClock?.dueDate, null);
+  assert.doesNotMatch(undefClock?.basis ?? '', /undefined/);
+
+  const mixedRooms = fullyArmoredSnapshot();
+  mixedRooms.rooms = [
+    { id: 'deal-ok', kind: 'deal', externalShared: true, privilegedIsolated: true },
+    { id: 'deal-bad', kind: 'deal', externalShared: true, privilegedIsolated: false },
+  ];
+  const irProgress = computeAtelierProgress(mixedRooms, '2026-11-20');
+  const irDeal = irProgress.tiers.flatMap((t) => t.milestones).find((m) => m.id === 'ir-deal-room');
+  assert.equal(irDeal?.complete, false);
+
+  const partialGov = emptySnapshot();
+  partialGov.checklistItems = [{ id: 'founders.formation-document', status: 'in_place' }];
+  const vcPartial = runSeedVcDiligenceAudit(partialGov, '2026-11-20').items.find((i) => i.id === 'vc-governance');
+  assert.equal(vcPartial?.stamp, 'GAP');
+
+  const partialWage = emptySnapshot();
+  partialWage.clauseDecisions = [{ clauseId: 'co-noncompete', optionKey: 'qualified-exec-with-notice' }];
+  const fdPartial = runFounderDisputeStressTest(partialWage).items.find((i) => i.id === 'fd-wage-noncompete');
+  assert.equal(fdPartial?.stamp, 'WATCH');
+});
+
 test('guardrails: zero em dashes, zero exclamation marks, zero counsel room, zero Privileged status', () => {
   for (const name of SOURCE_FILES) {
     const src = readFileSync(join(ADVENTURE_DIR, name), 'utf8');

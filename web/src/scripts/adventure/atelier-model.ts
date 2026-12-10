@@ -286,14 +286,14 @@ function nextAnnualFixedDate(month: number, day: number, today: string | null | 
   return `${String(year + 1).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-function nextColoradoReportWindowEnd(reportMonth: number | null, today: string | null | undefined): string | null {
-  if (reportMonth === null || reportMonth < 1 || reportMonth > 12) return null;
+function nextColoradoReportWindowEnd(reportMonth: number | null | undefined, today: string | null | undefined): string | null {
+  if (typeof reportMonth !== 'number' || !Number.isInteger(reportMonth) || reportMonth < 1 || reportMonth > 12) return null;
   const todayMs = parseIsoDayMs(today);
   if (todayMs === null) return null;
   const now = new Date(todayMs);
   const baseYear = now.getUTCFullYear();
   // C.R.S. 7-90-501: periodic report window opens 2 months before reportMonth and closes on the last day of 2 months after.
-  for (const yearOffset of [0, 1]) {
+  for (const yearOffset of [-1, 0, 1]) {
     const closeYear = baseYear + yearOffset;
     const closeMonthIndex = reportMonth - 1 + 2; // 0-based month + 2
     const endDate = new Date(Date.UTC(closeYear, closeMonthIndex + 1, 0));
@@ -377,13 +377,19 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
   });
 
   // 3. Colorado Periodic Report (for CO entities or DE entities transacting in CO)
+  const hasReportMonth =
+    typeof profile.reportMonth === 'number' &&
+    Number.isInteger(profile.reportMonth) &&
+    profile.reportMonth >= 1 &&
+    profile.reportMonth <= 12;
+  const validReportMonth = hasReportMonth ? (profile.reportMonth as number) : null;
   const coApplies =
     entity === 'colorado-llc' ||
     entity === 'colorado-corporation' ||
     Boolean(profile.transactsInColorado) ||
-    profile.reportMonth !== null;
+    hasReportMonth;
   const coFiled = isItemInPlace(checklistItems, 'compliance-and-governance.colorado-periodic-report');
-  const coDue = coApplies ? nextColoradoReportWindowEnd(profile.reportMonth, today) : null;
+  const coDue = coApplies ? nextColoradoReportWindowEnd(validReportMonth, today) : null;
   const coDays = diffCalendarDays(coDue, today);
   clocks.push({
     id: 'co-periodic-report',
@@ -395,8 +401,8 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
     ruleDays: null,
     daysRemaining: coDays,
     basis:
-      profile.reportMonth !== null
-        ? `Worked out from periodic report month ${profile.reportMonth} (5-month window closing at end of month + 2).`
+      validReportMonth !== null
+        ? `Worked out from periodic report month ${validReportMonth} (5-month window closing at end of month + 2).`
         : 'Set periodic report month to compute the 5-month Colorado Secretary of State filing window.',
     notice: DEADLINE_NOTICE,
   });
@@ -514,9 +520,11 @@ export function computeAtelierProgress(snapshot: AtelierSnapshot, today?: string
     clockFormD?.state === 'filed' ||
     isAnyItemInPlace(checklistItems, ['financing.exemption-decision', 'financing.form-d-and-state-notices']) ||
     (Boolean(profile.firstSaleDate) && clockFormD?.state !== 'overdue');
+  const hasUnisolatedExternalRoom = rooms.some((r) => r.privilegedIsolated === false);
   const hasCleanDealRoom =
-    rooms.some((r) => (r.kind === 'deal' || r.kind === 'fund' || r.kind === 'investor') && r.privilegedIsolated !== false) ||
-    (hasStarterVault && rooms.every((r) => r.privilegedIsolated !== false));
+    !hasUnisolatedExternalRoom &&
+    (rooms.some((r) => (r.kind === 'deal' || r.kind === 'fund' || r.kind === 'investor') && r.privilegedIsolated !== false) ||
+      hasStarterVault);
 
   const hasHoldVerified = Boolean(legalHoldActive === true && holdCustodians > 0);
   const hasRemovalAudited =

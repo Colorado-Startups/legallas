@@ -168,7 +168,7 @@ export function runSeedVcDiligenceAudit(
       fixLabel: 'Review CO Articles clauses',
       templatePath: 'founders/colorado-corporation-articles.md',
     });
-  } else if (!hasCharter && !hasBylawsOrOa) {
+  } else if (!hasCharter || !hasBylawsOrOa) {
     items.push({
       id: 'vc-governance',
       category: 'Governance',
@@ -754,7 +754,7 @@ export function runFounderDisputeStressTest(snapshot: AtelierSnapshot): FounderD
       fixLabel: 'Remove void non-compete',
       templatePath: 'founders/advisor-agreement.md',
     });
-  } else if (!hasWageCheck && !nonCompeteChoice) {
+  } else if (!hasWageCheck || !nonCompeteChoice || nonCompeteChoice === 'qualified-exec-with-notice') {
     items.push({
       id: 'fd-wage-noncompete',
       scenario: 'compliance',
