@@ -10,7 +10,7 @@
 //                                                   each room's last update, deck and summary first, every shared
 //                                                   folder with its date and documents, and the room's contact
 //   GET  /rooms/:room/view/:id                      a document's view page: a PDF drawn by the guest viewer, an image
-//   GET  /guest/viewer.js, pdf.min.mjs, pdf.worker.min.mjs   the viewer (GUEST_ASSETS), the only assets a guest gets
+//   GET  /guest/viewer.js, comments.js, pdf.min.mjs, pdf.worker.min.mjs   viewer and questions (GUEST_ASSETS), the only assets a guest gets
 //   GET  /api/rooms                                 who the room thinks the guest is: rooms, roles, end dates
 //   GET  /api/rooms/:room/documents                 the documents the room shows (view)
 //   GET  /api/rooms/:room/files/:id                 a document's bytes: inline for a viewer (view), or a download where
@@ -33,6 +33,7 @@ import { errorJson, isAllowedDocumentRead, isSameOriginWrite, isWrite, json } fr
 import { roomNamesOf } from '../room-names.ts';
 import { contactEmail } from '../room-settings.ts';
 import { matchRoute, type Route } from '../router.ts';
+import { roomsOwnerRoutes } from './rooms-owner.ts';
 import {
   actionsOf,
   canGuest,
@@ -51,6 +52,7 @@ import {
   type RoomDocumentRow,
   type RoomGuest,
 } from '../rooms.ts';
+import { guestCommentsSection } from '../rooms-manage.ts';
 
 /** What a guest route gets. Never a Member: the member routes cannot be handed one. */
 export interface GuestContext {
@@ -216,7 +218,7 @@ export function escapeHtml(text: string): string {
 }
 
 /** The guest viewer's files (integrations/guest-viewer.mjs), the only ones a guest is served from env.ASSETS. */
-export const GUEST_ASSETS: readonly string[] = ['/guest/viewer.js', '/guest/pdf.min.mjs', '/guest/pdf.worker.min.mjs'];
+export const GUEST_ASSETS: readonly string[] = ['/guest/viewer.js', '/guest/comments.js', '/guest/pdf.min.mjs', '/guest/pdf.worker.min.mjs'];
 
 /** One viewer file. Anything but a 200 is a plain 404: the assets' own 404 page is the room's build, with its settings. */
 async function guestAsset(c: GuestContext): Promise<Response> {
@@ -264,10 +266,11 @@ async function viewDocument(c: GuestContext): Promise<Response> {
       : doc.kind === 'image'
         ? `<img class="guest-image" src="${escapeHtml(src)}" alt="${escapeHtml(doc.name)}">`
         : '<p class="door-lede">This kind of file opens here soon.</p>';
+  const comments = canGuest(room.kind, room.role, 'readComments') ? guestCommentsSection(room.id, doc.id, canGuest(room.kind, room.role, 'comment')) : '';
   return guestPage(
     doc.name,
     `<p class="door-help"><a href="/">${escapeHtml(room.name)}</a></p><h1 class="door-title door-title-small">${escapeHtml(doc.name)}</h1>` +
-      `<p class="door-help">Updated ${escapeHtml(doc.updated_at.slice(0, 10))}.</p>${content}`,
+      `<p class="door-help">Updated ${escapeHtml(doc.updated_at.slice(0, 10))}.</p>${content}${comments}`,
   );
 }
 
@@ -371,7 +374,7 @@ async function previewRoom(c: RequestContext): Promise<Response> {
 }
 
 /** The owner's room routes, among the member routes. */
-export const OWNER_ROOM_ROUTES: readonly Route[] = [{ method: 'GET', path: '/api/rooms/:room/preview', handler: previewRoom }];
+export const OWNER_ROOM_ROUTES: readonly Route[] = [{ method: 'GET', path: '/api/rooms/:room/preview', handler: previewRoom }, ...roomsOwnerRoutes];
 
 /** The guest routes, the only ones a guest can reach. */
 export const GUEST_ROUTES: readonly GuestRoute[] = [
