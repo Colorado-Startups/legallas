@@ -56,6 +56,14 @@ interface StarterApiResponse {
   folders: AtelierStarterFolder[];
 }
 
+interface StarterPostApiResponse {
+  created?: string[];
+  existing?: string[];
+  summary?: StarterApiResponse;
+  folders?: AtelierStarterFolder[];
+  initialized?: boolean;
+}
+
 interface ChecklistApiResponse {
   today?: string;
   items?: AtelierChecklistItem[];
@@ -112,28 +120,37 @@ const CLOCK_STATE_LABELS: Readonly<Record<StatutoryClock['state'], string>> = {
   'not-applicable': 'Not applicable',
 };
 
-function svgEl(tag: string, attrs: Record<string, string | number> = {}, ...children: Array<Node | string | false | null | undefined>): SVGElement {
-  const node = document.createElementNS(SVG_NS, tag);
+function svgEl(
+  doc: Pick<Document, 'createElementNS' | 'createTextNode'>,
+  tag: string,
+  attrs: Record<string, string | number> = {},
+  ...children: Array<Node | string | false | null | undefined>
+): SVGElement {
+  const node = doc.createElementNS(SVG_NS, tag);
   for (const [key, value] of Object.entries(attrs)) {
     node.setAttribute(key, String(value));
   }
   for (const child of children) {
     if (child !== false && child !== null && child !== undefined) {
-      node.append(typeof child === 'string' ? document.createTextNode(child) : child);
+      node.append(typeof child === 'string' ? doc.createTextNode(child) : child);
     }
   }
   return node;
 }
 
-function renderPrimitives(primitives: readonly SvgPrimitive[]): SVGElement[] {
-  return primitives.map((p) => svgEl(p.tag, { ...p.attrs }));
+function renderPrimitives(
+  doc: Pick<Document, 'createElementNS' | 'createTextNode'>,
+  primitives: readonly SvgPrimitive[],
+): SVGElement[] {
+  return primitives.map((p) => svgEl(doc, p.tag, { ...p.attrs }));
 }
 
-function iconCheck(complete: boolean): SVGElement {
+function iconCheck(doc: Pick<Document, 'createElementNS' | 'createTextNode'>, complete: boolean): SVGElement {
   const path = complete
-    ? svgEl('path', { d: 'M5 10.2 8.5 13.5 15 6.8' })
-    : svgEl('circle', { cx: 10, cy: 10, r: 5.5, 'stroke-dasharray': '2.5 2.5' });
+    ? svgEl(doc, 'path', { d: 'M5 10.2 8.5 13.5 15 6.8' })
+    : svgEl(doc, 'circle', { cx: 10, cy: 10, r: 5.5, 'stroke-dasharray': '2.5 2.5' });
   return svgEl(
+    doc,
     'svg',
     {
       class: 'atl-milestone__icon',
@@ -308,6 +325,7 @@ function renderProgressionArc(root: HTMLElement, progress: AtelierProgress, sele
 }
 
 function renderBlueprint(
+  doc: Pick<Document, 'createElementNS' | 'createTextNode'>,
   root: HTMLElement,
   progress: AtelierProgress,
   selectedWingId: WingId,
@@ -317,7 +335,7 @@ function renderBlueprint(
   if (!host) return;
   const desc = buildAtelierBlueprintSvgDescriptor(progress, selectedWingId);
 
-  const svg = svgEl('svg', {
+  const svg = svgEl(doc, 'svg', {
     class: desc.className,
     viewBox: desc.viewBox,
     role: 'img',
@@ -327,7 +345,7 @@ function renderBlueprint(
   // Connectors between sequential wings
   for (const conn of desc.connectors) {
     svg.append(
-      svgEl('path', {
+      svgEl(doc, 'path', {
         d: conn.d,
         class: conn.className,
         'aria-hidden': 'true',
@@ -335,29 +353,34 @@ function renderBlueprint(
     );
   }
 
-  // Central hub
-  const hubGroup = svgEl('g', { class: desc.hub.className });
+  // Central hub: compute dash metrics from the actual rendered ring radius (desc.hub.radius - 8)
+  const ringRadius = desc.hub.radius - 8;
+  const ringCircumference = Number((2 * Math.PI * ringRadius).toFixed(2));
+  const clampedPct = Math.max(1, Math.min(100, desc.hub.progressPct));
+  const ringDashOffset = Number((ringCircumference * (1 - clampedPct / 100)).toFixed(2));
+
+  const hubGroup = svgEl(doc, 'g', { class: desc.hub.className });
   hubGroup.append(
-    svgEl('circle', { class: 'atelier-hub__bg', cx: desc.hub.cx, cy: desc.hub.cy, r: desc.hub.radius }),
-    svgEl('circle', { class: 'atelier-hub__ring-bg', cx: desc.hub.cx, cy: desc.hub.cy, r: desc.hub.radius - 8 }),
-    svgEl('circle', {
+    svgEl(doc, 'circle', { class: 'atelier-hub__bg', cx: desc.hub.cx, cy: desc.hub.cy, r: desc.hub.radius }),
+    svgEl(doc, 'circle', { class: 'atelier-hub__ring-bg', cx: desc.hub.cx, cy: desc.hub.cy, r: ringRadius }),
+    svgEl(doc, 'circle', {
       class: 'atelier-hub__ring',
       cx: desc.hub.cx,
       cy: desc.hub.cy,
-      r: desc.hub.radius - 8,
+      r: ringRadius,
       transform: `rotate(-90 ${desc.hub.cx} ${desc.hub.cy})`,
-      'stroke-dasharray': desc.hub.ringCircumference,
-      'stroke-dashoffset': desc.hub.ringDashOffset,
+      'stroke-dasharray': ringCircumference,
+      'stroke-dashoffset': ringDashOffset,
     }),
-    svgEl('text', { class: 'atelier-hub__title', x: desc.hub.cx, y: desc.hub.cy - 22, 'text-anchor': 'middle' }, 'PRIVATE ROOM'),
-    svgEl('text', { class: 'atelier-hub__pct', x: desc.hub.cx, y: desc.hub.cy + 8, 'text-anchor': 'middle' }, `${desc.hub.progressPct}%`),
-    svgEl('text', { class: 'atelier-hub__tier', x: desc.hub.cx, y: desc.hub.cy + 30, 'text-anchor': 'middle' }, `Tier ${desc.hub.tierRoman} · ${desc.hub.tierName}`),
+    svgEl(doc, 'text', { class: 'atelier-hub__title', x: desc.hub.cx, y: desc.hub.cy - 22, 'text-anchor': 'middle' }, 'PRIVATE ROOM'),
+    svgEl(doc, 'text', { class: 'atelier-hub__pct', x: desc.hub.cx, y: desc.hub.cy + 8, 'text-anchor': 'middle' }, `${desc.hub.progressPct}%`),
+    svgEl(doc, 'text', { class: 'atelier-hub__tier', x: desc.hub.cx, y: desc.hub.cy + 30, 'text-anchor': 'middle' }, `Tier ${desc.hub.tierRoman} · ${desc.hub.tierName}`),
   );
   svg.append(hubGroup);
 
   // Six interactive wings
   for (const wing of desc.wings) {
-    const group = svgEl('g', {
+    const group = svgEl(doc, 'g', {
       class: wing.className,
       role: 'button',
       tabindex: '0',
@@ -366,7 +389,7 @@ function renderBlueprint(
       'data-wing-id': wing.id,
     });
 
-    const box = svgEl('rect', {
+    const box = svgEl(doc, 'rect', {
       class: 'atelier-wing__box',
       x: wing.x,
       y: wing.y,
@@ -376,6 +399,7 @@ function renderBlueprint(
     });
 
     const shapeSvg = svgEl(
+      doc,
       'svg',
       {
         x: wing.x + 14,
@@ -387,16 +411,18 @@ function renderBlueprint(
         'data-side': wing.shape.dataSide,
         'aria-hidden': 'true',
       },
-      svgEl(wing.shape.primitive.tag, { ...wing.shape.primitive.attrs }),
+      svgEl(doc, wing.shape.primitive.tag, { ...wing.shape.primitive.attrs }),
     );
 
     const kicker = svgEl(
+      doc,
       'text',
       { class: 'atelier-wing__kicker', x: wing.x + 34, y: wing.y + 25 },
       `WING ${wing.wingNumber} · TIER ${wing.tierRoman}`,
     );
 
     const proofSvg = svgEl(
+      doc,
       'svg',
       {
         x: wing.x + wing.width - 36,
@@ -409,7 +435,7 @@ function renderBlueprint(
         'aria-hidden': 'true',
       },
       ...wing.proofRing.primitives.map((p, idx) =>
-        svgEl(p.tag, {
+        svgEl(doc, p.tag, {
           ...p.attrs,
           class: idx === 2 ? 'c-proof__core' : 'c-proof__ring',
         }),
@@ -417,6 +443,7 @@ function renderBlueprint(
     );
 
     const iconSvg = svgEl(
+      doc,
       'svg',
       {
         x: wing.x + 14,
@@ -432,12 +459,12 @@ function renderBlueprint(
         'stroke-linejoin': 'round',
         'aria-hidden': 'true',
       },
-      ...renderPrimitives(wing.lineIcon.primitives),
+      ...renderPrimitives(doc, wing.lineIcon.primitives),
     );
 
-    const title = svgEl('text', { class: 'atelier-wing__title', x: wing.x + 42, y: wing.y + 59 }, wing.title);
-    const subtitle = svgEl('text', { class: 'atelier-wing__sub', x: wing.x + 14, y: wing.y + 88 }, wing.subtitle);
-    const pct = svgEl('text', { class: 'atelier-wing__pct', x: wing.x + 14, y: wing.y + 108 }, `${wing.pct}% secured`);
+    const title = svgEl(doc, 'text', { class: 'atelier-wing__title', x: wing.x + 42, y: wing.y + 59 }, wing.title);
+    const subtitle = svgEl(doc, 'text', { class: 'atelier-wing__sub', x: wing.x + 14, y: wing.y + 88 }, wing.subtitle);
+    const pct = svgEl(doc, 'text', { class: 'atelier-wing__pct', x: wing.x + 14, y: wing.y + 108 }, `${wing.pct}% secured`);
 
     group.append(box, shapeSvg, kicker, proofSvg, iconSvg, title, subtitle, pct);
     group.addEventListener('click', () => onSelectWing(wing.id));
@@ -453,7 +480,12 @@ function renderBlueprint(
   host.replaceChildren(svg);
 }
 
-function renderWingInspector(root: HTMLElement, progress: AtelierProgress, selectedWingId: WingId): void {
+function renderWingInspector(
+  doc: Pick<Document, 'createElementNS' | 'createTextNode'>,
+  root: HTMLElement,
+  progress: AtelierProgress,
+  selectedWingId: WingId,
+): void {
   const desc = buildAtelierBlueprintSvgDescriptor(progress, selectedWingId);
   const wing = desc.wings.find((w) => w.id === selectedWingId) ?? desc.wings[0]!;
   const tier = progress.tiers.find((t) => t.id === wing.tierId) ?? progress.tiers[0]!;
@@ -479,7 +511,7 @@ function renderWingInspector(root: HTMLElement, progress: AtelierProgress, selec
         el(
           'li',
           { class: 'atl-milestone', 'data-complete': String(m.complete) },
-          iconCheck(m.complete),
+          iconCheck(doc, m.complete),
           el(
             'div',
             { class: 'atl-milestone__body' },
@@ -520,8 +552,9 @@ function hydrateProfileForm(root: HTMLElement, state: AtelierState): void {
   setChecked('transactsInColorado', profile.transactsInColorado);
 
   if (readonlyEl) readonlyEl.hidden = state.editable;
-  for (const ctrl of form.elements) {
-    if (ctrl instanceof HTMLInputElement || ctrl instanceof HTMLSelectElement || ctrl instanceof HTMLButtonElement) {
+  for (const ctrl of Array.from(form.elements as unknown as Array<{ disabled?: boolean; tagName?: string }>)) {
+    const tag = ctrl.tagName?.toUpperCase();
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'BUTTON') {
       ctrl.disabled = !state.editable;
     }
   }
@@ -883,11 +916,11 @@ export async function mountAtelier(doc: Document = document): Promise<void> {
   const renderAll = () => {
     const progress = computeAtelierProgress(state.snapshot, state.today);
     renderProgressionArc(root, progress, state.selectedWingId);
-    renderBlueprint(root, progress, state.selectedWingId, (wingId) => {
+    renderBlueprint(doc, root, progress, state.selectedWingId, (wingId) => {
       state.selectedWingId = wingId;
       renderAll();
     });
-    renderWingInspector(root, progress, state.selectedWingId);
+    renderWingInspector(doc, root, progress, state.selectedWingId);
     hydrateProfileForm(root, state);
     renderClocks(root, progress.clocks);
     renderClauseDeck(
@@ -980,21 +1013,29 @@ export async function mountAtelier(doc: Document = document): Promise<void> {
     const profileStatus = root.querySelector<HTMLElement>('[data-atl-profile-status]');
     if (profileStatus) profileStatus.textContent = 'Saving startup profile.';
 
-    const data = new FormData(profileForm);
-    const reportMonthRaw = String(data.get('reportMonth') ?? '').trim();
-    const firstSaleRaw = String(data.get('firstSaleDate') ?? '').trim();
+    const readVal = (name: string): string => {
+      const ctrl = profileForm.elements.namedItem(name) as { value?: string } | null;
+      return typeof ctrl?.value === 'string' ? ctrl.value.trim() : '';
+    };
+    const readChecked = (name: string): boolean => {
+      const ctrl = profileForm.elements.namedItem(name) as { checked?: boolean } | null;
+      return Boolean(ctrl?.checked);
+    };
+
+    const reportMonthRaw = readVal('reportMonth');
+    const firstSaleRaw = readVal('firstSaleDate');
     const payload = {
-      entityType: String(data.get('entityType') ?? 'undecided'),
-      formationDate: String(data.get('formationDate') ?? '').trim() || null,
+      entityType: readVal('entityType') || 'undecided',
+      formationDate: readVal('formationDate') || null,
       reportMonth: reportMonthRaw ? Number(reportMonthRaw) : null,
-      registeredAgentName: String(data.get('registeredAgentName') ?? '').trim() || null,
-      einStatus: String(data.get('einStatus') ?? 'not_applied'),
-      election83bFiled: (profileForm.elements.namedItem('election83bFiled') as HTMLInputElement | null)?.checked ?? false,
+      registeredAgentName: readVal('registeredAgentName') || null,
+      einStatus: readVal('einStatus') || 'not_applied',
+      election83bFiled: readChecked('election83bFiled'),
       details: {
         ...(state.snapshot.profile.details ?? {}),
         firstSaleDate: firstSaleRaw || null,
-        formDFiled: (profileForm.elements.namedItem('formDFiled') as HTMLInputElement | null)?.checked ?? false,
-        transactsInColorado: (profileForm.elements.namedItem('transactsInColorado') as HTMLInputElement | null)?.checked ?? false,
+        formDFiled: readChecked('formDFiled'),
+        transactsInColorado: readChecked('transactsInColorado'),
       },
     };
 
@@ -1015,13 +1056,14 @@ export async function mountAtelier(doc: Document = document): Promise<void> {
     if (!state.editable || state.starterInitialized) return;
     const profileStatus = root.querySelector<HTMLElement>('[data-atl-profile-status]');
     if (profileStatus) profileStatus.textContent = 'Initializing six starter folders.';
-    const res = await sendJson<StarterApiResponse>(doc, '/api/dataroom/starter', 'POST', {});
+    const res = await sendJson<StarterPostApiResponse>(doc, '/api/dataroom/starter', 'POST', {});
     if (!res.ok) {
       if (profileStatus) profileStatus.textContent = res.message;
       return;
     }
-    state.snapshot.starterFolders = res.data.folders ?? state.snapshot.starterFolders;
-    state.starterInitialized = Boolean(res.data.initialized);
+    const summary = res.data.summary ?? res.data;
+    state.snapshot.starterFolders = summary.folders ?? state.snapshot.starterFolders;
+    state.starterInitialized = Boolean(summary.initialized);
     renderAll();
     if (profileStatus) profileStatus.textContent = 'Six starter folders initialized.';
   });
