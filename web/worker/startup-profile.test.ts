@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { testDb } from './sqlite-d1.ts';
+import { readCompany, saveCompany } from './company-settings.ts';
 import {
+  ProfileSaveError,
   STARTUP_ENTITY_TYPES,
   parseClauseInput,
   parseProfileInput,
@@ -106,6 +108,75 @@ test('saveStartupProfile appends, merges partial writes and synchronizes company
   assert.equal(sqlite.prepare('SELECT entity_type FROM company_settings ORDER BY id DESC LIMIT 1').get()?.entity_type, 'colorado-llc');
 });
 
+test('a newer checklist save overrides the profile and its derived 83(b) clock', async () => {
+  const { db, sqlite } = testDb();
+  await saveStartupProfile(db, OWNER, {
+    companyName: 'Harbor Labs, Inc.', entityType: 'delaware-c-corporation',
+    formationDate: '2026-01-01', reportMonth: 1,
+  }, NOW);
+  assert.equal((await readStartupProfile(db, TODAY)).emberStatus, 'overdue');
+  await saveCompany(db, OWNER, {
+    entityType: 'colorado-llc', formationDate: '2026-02-01', reportMonth: 3,
+  }, new Date('2026-02-03T12:00:00.000Z'));
+  const view = await readStartupProfile(db, '2026-02-05');
+  assert.deepEqual([view.entityType, view.formationDate, view.reportMonth], ['colorado-llc', '2026-02-01', 3]);
+  assert.deepEqual([view.election83bDue, view.daysLeft, view.emberStatus], ['2026-03-03', 26, 'open']);
+  assert.equal(view.companyName, 'Harbor Labs, Inc.');
+
+  const saved = await saveStartupProfile(db, OWNER, { details: { vestingYears: 4 } }, new Date('2026-02-04T12:00:00.000Z'));
+  assert.deepEqual([saved.entityType, saved.formationDate, saved.reportMonth], ['colorado-llc', '2026-02-01', 3]);
+  assert.equal((await readCompany(db)).entityType, 'colorado-llc');
+  await saveCompany(db, OWNER, { entityType: null, formationDate: null, reportMonth: null }, new Date('2026-02-05T12:00:00.000Z'));
+  const cleared = await readStartupProfile(db, '2026-02-06');
+  assert.deepEqual([cleared.entityType, cleared.formationDate, cleared.reportMonth], ['undecided', null, null]);
+  assert.deepEqual([cleared.election83bDue, cleared.daysLeft, cleared.emberStatus], [null, null, 'unscheduled']);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+});
+
+test('a checklist edit keeps an explicitly chosen 83(b) due date', async () => {
+  const { db } = testDb();
+  await saveStartupProfile(db, OWNER, { formationDate: '2026-01-01', election83bDue: '2026-02-20' }, NOW);
+  await saveCompany(db, OWNER, { formationDate: '2026-02-01' }, new Date('2026-02-02T12:00:00.000Z'));
+  const view = await readStartupProfile(db, '2026-02-05');
+  assert.equal(view.formationDate, '2026-02-01');
+  assert.equal(view.election83bDue, '2026-02-20');
+  assert.equal(view.daysLeft, 15);
+});
+
+test('combined details over the limit fail before either table is written', async () => {
+  const { db, sqlite } = testDb();
+  await saveStartupProfile(db, OWNER, input({ details: { first: 'a'.repeat(10 * 1024) } }), NOW);
+  await assert.rejects(
+    saveStartupProfile(db, OWNER, input({ entityType: 'colorado-llc', details: { second: 'b'.repeat(10 * 1024) } }), new Date('2026-02-02T12:00:00.000Z')),
+    (error: unknown) => error instanceof ProfileSaveError && error.code === 'details_too_large' && error.status === 400,
+  );
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 0);
+  assert.equal((await readStartupProfile(db, TODAY)).details.second, undefined);
+});
+
+test('profile and checklist rows commit atomically; unchanged company facts avoid a second insert', async () => {
+  const { db, sqlite } = testDb();
+  const block = () => sqlite.exec(`CREATE TRIGGER company_settings_block BEFORE INSERT ON company_settings
+    BEGIN SELECT RAISE(ABORT, 'blocked company sync'); END`);
+  block();
+  await assert.rejects(saveStartupProfile(db, OWNER, {
+    companyName: 'Harbor Labs, Inc.', entityType: 'colorado-llc',
+  }, NOW), /blocked company sync/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 0);
+
+  sqlite.exec('DROP TRIGGER company_settings_block');
+  await saveStartupProfile(db, OWNER, { entityType: 'colorado-llc' }, NOW);
+  block();
+  await saveStartupProfile(db, OWNER, { entityType: 'colorado-llc', details: { cliffMonths: 12 } }, new Date('2026-02-02T12:00:00.000Z'));
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 1);
+  await assert.rejects(saveStartupProfile(db, OWNER, { entityType: 'delaware-llc' }, new Date('2026-02-03T12:00:00.000Z')), /blocked company sync/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+  assert.equal((await readCompany(db)).entityType, 'colorado-llc');
+});
+
 test('the 83(b) clock derives thirty calendar days and reports every ember state', async () => {
   const state = async (formationDate: string | null, today: string, filed = false, override: string | null = null) => {
     const { db } = testDb();
@@ -146,6 +217,8 @@ test('profile and clause tables enforce append-only storage', async () => {
 test('clause decisions validate input and the newest row for each clause wins', async () => {
   const { db } = testDb();
   assert.deepEqual(parseClauseInput('Bad-Clause', { optionKey: 'a' }), { ok: false, error: 'invalid_request', field: 'clauseId' });
+  assert.deepEqual(parseClauseInput('a_b', { optionKey: 'a' }), { ok: false, error: 'invalid_request', field: 'clauseId' });
+  assert.equal(parseClauseInput('a-b', { optionKey: 'a' }).ok, true);
   assert.deepEqual(parseClauseInput('vesting', { optionKey: 'bad key' }), { ok: false, error: 'invalid_request', field: 'optionKey' });
   assert.deepEqual(parseClauseInput('vesting', { optionKey: 'a', rationale: 'SSN 123456789' }), { ok: false, error: 'pii_detected', field: 'rationale' });
 

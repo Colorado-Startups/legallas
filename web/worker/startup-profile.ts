@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The startup profile behind template filling, and the clause choices made beside it (migration 0033). Profiles and
 // decisions are append-only in D1; each read takes the newest row, and each write merges the fields sent onto it. The
-// company checklist's three facts stay synchronized through company-settings.ts when a profile write sends them.
-import { readCompany, saveCompany, type CompanyDb, type CompanyRecord } from './company-settings.ts';
+// company checklist's three facts stay in sync: atomic profile writes and newer checklist saves.
+import { readCompany, type CompanyDb, type CompanyRecord } from './company-settings.ts';
 import { holdsPrintedNumber } from './printed-number.ts';
 
 export const STARTUP_ENTITY_TYPES = ['delaware-c-corporation', 'colorado-llc', 'colorado-corporation', 'delaware-llc', 'undecided'] as const;
@@ -98,6 +98,18 @@ export interface ClauseDecisionInput {
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: 'invalid_request' | 'pii_detected'; field: string };
 
+export class ProfileSaveError extends Error {
+  readonly field = 'details';
+  readonly code: 'details_too_large';
+  readonly status: 400;
+  constructor(code: 'details_too_large', status: 400) {
+    super(code);
+    this.name = 'ProfileSaveError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
 interface ProfileRow {
   id: number;
   company_name: string | null;
@@ -128,7 +140,7 @@ interface ClauseRow {
 
 const DAY_MS = 86_400_000;
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const CLAUSE_ID = /^[a-z0-9_-]{2,80}$/;
+const CLAUSE_ID = /^[a-z0-9][a-z0-9-]{1,79}$/;
 const OPTION_KEY = /^[a-zA-Z0-9_-]{1,40}$/;
 const DETAIL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 const MAX_DETAILS_CHARS = 16_384;
@@ -202,6 +214,16 @@ function detailsFromJson(text: string): StartupProfileDetails {
 
 function effective83bDue(formationDate: string | null, override: string | null): string | null {
   return override ?? (formationDate ? addCalendarDays(formationDate, SECTION_83B_DAYS) : null);
+}
+
+function profileWithCompany(row: ProfileRow, company: CompanyRecord): ProfileRow {
+  if (company.setAt === null || company.setAt <= row.updated_at) return row;
+  return {
+    ...row,
+    entity_type: company.entityType ?? 'undecided',
+    formation_date: company.formationDate,
+    report_month: company.reportMonth,
+  };
 }
 
 function toProfile(row: ProfileRow, today: string): StartupProfileView {
@@ -279,9 +301,9 @@ async function latestProfileRow(db: D1Database): Promise<ProfileRow | null> {
 
 /** The newest startup profile, or the checklist's company facts while no profile row exists. Missing tables read as unset. */
 export async function readStartupProfile(db: D1Database, today: string): Promise<StartupProfileView> {
-  const row = await latestProfileRow(db);
-  if (row) return toProfile(row, today);
-  return fallbackProfile(await readCompanySafe(db), today);
+  const [row, company] = await Promise.all([latestProfileRow(db), readCompanySafe(db)]);
+  if (row) return toProfile(profileWithCompany(row, company), today);
+  return fallbackProfile(company, today);
 }
 
 function toClause(row: ClauseRow): ClauseDecisionView {
@@ -612,12 +634,25 @@ function mergedProfile(current: StoredProfile, input: StartupProfileInput): Stor
  * facts go to company_settings too, so /checklist/ keeps one answer. `entityType: undecided` is stored there as unset.
  */
 export async function saveStartupProfile(db: D1Database, member: { email: string }, input: StartupProfileInput, now: Date): Promise<StartupProfileView> {
-  const row = await latestProfileRow(db);
-  const current = row ? storedFromRow(row) : storedFromCompany(await readCompanySafe(db));
-  const next = mergedProfile(current, input);
+  const [row, currentCompany] = await Promise.all([latestProfileRow(db), readCompanySafe(db)]);
+  const current = row ? storedFromRow(profileWithCompany(row, currentCompany)) : storedFromCompany(currentCompany);
+  const syncCompany = input.entityType !== undefined || input.formationDate !== undefined || input.reportMonth !== undefined;
+  const company = {
+    entityType: input.entityType === undefined ? currentCompany.entityType : input.entityType === 'undecided' ? null : input.entityType,
+    formationDate: input.formationDate === undefined ? currentCompany.formationDate : input.formationDate,
+    reportMonth: input.reportMonth === undefined ? currentCompany.reportMonth : input.reportMonth,
+  };
+  const merged = mergedProfile(current, input);
+  const next = syncCompany ? {
+    ...merged,
+    entityType: entityType(company.entityType),
+    formationDate: company.formationDate,
+    reportMonth: company.reportMonth,
+  } : merged;
   const at = now.toISOString();
   const detailsJson = JSON.stringify(next.details ?? {});
-  await db
+  if (detailsJson.length > MAX_DETAILS_CHARS) throw new ProfileSaveError('details_too_large', 400);
+  const profileStatement = db
     .prepare(
       `INSERT INTO startup_profiles (
          company_name, entity_type, formation_date, report_month,
@@ -643,16 +678,17 @@ export async function saveStartupProfile(db: D1Database, member: { email: string
       detailsJson,
       member.email,
       at,
-    )
-    .run();
-
-  if (input.entityType !== undefined || input.formationDate !== undefined || input.reportMonth !== undefined) {
-    const companyInput: { entityType?: string | null; formationDate?: string | null; reportMonth?: number | null } = {};
-    if (input.entityType !== undefined) companyInput.entityType = input.entityType === 'undecided' ? null : input.entityType;
-    if (input.formationDate !== undefined) companyInput.formationDate = input.formationDate;
-    if (input.reportMonth !== undefined) companyInput.reportMonth = input.reportMonth;
-    await saveCompany(db, member, companyInput, now);
+    );
+  const statements = [profileStatement];
+  if (syncCompany && (currentCompany.setBy === null ||
+    company.entityType !== currentCompany.entityType ||
+    company.formationDate !== currentCompany.formationDate ||
+    company.reportMonth !== currentCompany.reportMonth)) {
+    statements.push(db
+      .prepare('INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) VALUES (?1, ?2, ?3, ?4, ?5)')
+      .bind(company.entityType, company.formationDate, company.reportMonth, member.email, at));
   }
+  await db.batch(statements);
 
   const saved = await latestProfileRow(db);
   if (!saved) throw new Error('startup_profile_write_missing');
@@ -705,7 +741,7 @@ function governingState(profile: StartupProfileView): string | null {
 }
 
 function clauseKey(clauseId: string): string {
-  return `CLAUSE_${clauseId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+  return `CLAUSE_${clauseId.toUpperCase().replaceAll('-', '_')}`;
 }
 
 /** Template placeholder values known so far. Empty, null and undefined answers are left out. */

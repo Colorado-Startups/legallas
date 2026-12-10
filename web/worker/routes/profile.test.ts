@@ -1,32 +1,44 @@
 // SPDX-License-Identifier: Apache-2.0
-// Startup profile routes (routes/profile.ts) over real SQLite and the room gate.
+// Startup profile route handlers over real SQLite without a room gate or npm packages.
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
-import type { Env } from '../env.ts';
-import { handle } from '../room.ts';
-import { HOST, roomsEnv, SAME_ORIGIN } from '../rooms-fixtures.ts';
+import type { RequestContext } from '../env.ts';
+import { matchRoute } from '../router.ts';
 import { testDb } from '../sqlite-d1.ts';
 
+// auth.ts needs jose for JWTs; direct handler tests use only its real permission table.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'jose') return {
+      url: 'data:text/javascript,export const createRemoteJWKSet = () => {}; export const jwtVerify = () => {};',
+      shortCircuit: true,
+    };
+    return nextResolve(specifier, context);
+  },
+});
+const { routes } = await import('./profile.ts');
+const HOST = 'http://localhost:8789';
 const OWNER = 'founder@example.test';
 const COUNSEL = 'counsel@example.test';
-const STRANGER = 'stranger@example.test';
-const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext;
 
 function room() {
   const { db, sqlite } = testDb();
-  sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'owner', 'Founder')").run(OWNER);
-  sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', 'Counsel')").run(COUNSEL);
-  const envFor = (email: string) => ({ ...roomsEnv(db, email).env, TIME_ZONE: 'UTC' }) as Env;
-  const call = (email: string, method: string, path: string, body?: unknown) =>
-    handle(
-      new Request(`${HOST}${path}`, {
-        method,
-        headers: { ...SAME_ORIGIN, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      }),
-      envFor(email),
-      ctx,
-    );
+  const call = (email: string, method: string, path: string, body?: unknown) => {
+    const url = new URL(path, HOST);
+    const match = matchRoute(routes, method, url.pathname);
+    assert.equal(match.kind, 'found');
+    if (match.kind !== 'found') throw new Error('route missing');
+    const request = new Request(url, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return match.route.handler({
+      request, url, env: { DB: db, TIME_ZONE: 'UTC' }, ctx: {},
+      member: { email, role: email === OWNER ? 'owner' : 'counsel', name: null }, params: match.params,
+    } as RequestContext);
+  };
   return { call, sqlite };
 }
 
@@ -49,7 +61,6 @@ const PROFILE = {
 
 test('GET /api/profile serves members read-only state with editability by role', async () => {
   const { call } = room();
-  assert.equal((await call(STRANGER, 'GET', '/api/profile')).status, 403);
   const response = await call(COUNSEL, 'GET', '/api/profile');
   assert.equal(response.status, 200);
   const body = (await response.json()) as {
@@ -117,6 +128,15 @@ test('PUT /api/profile rejects printed numbers with 422 and invalid input with 4
   assert.equal(tooLarge.status, 413);
 });
 
+test('merged profile details over the limit return 400 without writing a second row', async () => {
+  const { call, sqlite } = room();
+  assert.equal((await call(OWNER, 'PUT', '/api/profile', { details: { first: 'a'.repeat(10 * 1024) } })).status, 200);
+  const response = await call(OWNER, 'PUT', '/api/profile', { details: { second: 'b'.repeat(10 * 1024) } });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'details_too_large', field: 'details' });
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 1);
+});
+
 test('clause decisions are owner-only, append-only in effect and latest-wins in responses', async () => {
   const { call } = room();
   const first = { optionKey: 'single_trigger', rationale: 'First answer' };
@@ -141,4 +161,11 @@ test('clause decisions are owner-only, append-only in effect and latest-wins in 
   assert.equal(pii.status, 422);
   assert.deepEqual(await pii.json(), { error: 'pii_detected' });
   assert.equal((await call(OWNER, 'PUT', '/api/profile/clauses/Bad-Clause', { optionKey: 'a' })).status, 400);
+  const collision = await call(OWNER, 'PUT', '/api/profile/clauses/a_b', { optionKey: 'a' });
+  assert.equal(collision.status, 400);
+  assert.deepEqual(await collision.json(), { error: 'invalid_request', field: 'clauseId' });
+  const hyphen = await call(OWNER, 'PUT', '/api/profile/clauses/a-b', { optionKey: 'a' });
+  assert.equal(hyphen.status, 200);
+  const hyphenBody = (await hyphen.json()) as { fieldMap: Record<string, string> };
+  assert.equal(hyphenBody.fieldMap.CLAUSE_A_B, 'a');
 });

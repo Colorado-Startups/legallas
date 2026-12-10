@@ -13,6 +13,7 @@ import type { Route } from '../router.ts';
 import {
   parseClauseInput,
   parseProfileInput,
+  ProfileSaveError,
   profileFieldMap,
   readClauseDecisions,
   readStartupProfile,
@@ -62,7 +63,12 @@ async function putProfile(c: RequestContext): Promise<Response> {
     if (input.error === 'pii_detected') return errorJson('pii_detected', 422);
     return json({ error: input.error, field: input.field }, 400);
   }
-  await saveStartupProfile(c.env.DB, c.member, input.value, new Date());
+  try {
+    await saveStartupProfile(c.env.DB, c.member, input.value, new Date());
+  } catch (error) {
+    if (error instanceof ProfileSaveError) return json({ error: error.code, field: error.field }, error.status);
+    throw error;
+  }
   return json(await profilePayload(c));
 }
 
