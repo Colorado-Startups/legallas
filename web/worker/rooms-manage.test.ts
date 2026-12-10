@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { BEA, IVY, OTTO, OWNER, ROOM_A, ROOM_B, roomsDb } from './rooms-fixtures.ts';
 import { testDb } from './sqlite-d1.ts';
 import {
@@ -126,7 +127,7 @@ test('the guest comments marker carries the encoded API source, permission flag 
   assert.match(marker, /data-can-comment="1"/);
   assert.match(marker, /<script type="module" src="\/guest\/comments\.js"><\/script>/);
   assert.equal(guestCommentsSection('r', 'd', false).includes('data-can-comment="0"'), true);
-  const routeSource = readFileSync(new URL('./routes/rooms.ts', import.meta.url), 'utf8');
+  const routeSource = readFileSync(fileURLToPath(new URL('./routes/rooms.ts', import.meta.url)), 'utf8');
   assert.match(routeSource, /'\/guest\/comments\.js'/);
   assert.match(routeSource, /guestCommentsSection\(room\.id, doc\.id/);
 });

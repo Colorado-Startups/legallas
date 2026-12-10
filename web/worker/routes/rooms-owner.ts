@@ -63,10 +63,10 @@ async function respond(c: RequestContext, run: (input: Record<string, unknown>, 
 
 export const roomsOwnerRoutes: Route[] = [
   { method: 'GET', path: '/api/rooms/manage', handler: async (c) => respond(c, async (_input, now) => listManagedRooms(c.env.DB, now)) },
-  { method: 'POST', path: '/api/rooms/manage', handler: async (c) => respond(c, (input, now, actor) => createManagedRoom(c.env.DB, input, now, actor), 201) },
+  { method: 'POST', path: '/api/rooms/manage', handler: async (c) => respond(c, (input, now, actor) => createManagedRoom(c.env.DB, { name: input.name, kind: input.kind, folders: input.folders }, now, actor), 201) },
   { method: 'POST', path: '/api/rooms/:room/folders', handler: async (c) => respond(c, (input, _now, actor) => addRoomFolder(c.env.DB, c.params.room!, input.folder, actor), 201) },
   { method: 'DELETE', path: '/api/rooms/:room/folders', handler: async (c) => respond(c, (input, now, actor) => removeRoomFolder(c.env.DB, c.params.room!, input.folder, now, actor)) },
-  { method: 'POST', path: '/api/rooms/:room/invites', handler: async (c) => respond(c, (input, now, actor) => inviteToRoom(c.env.DB, c.params.room!, input, now, actor), 201) },
+  { method: 'POST', path: '/api/rooms/:room/invites', handler: async (c) => respond(c, (input, now, actor) => inviteToRoom(c.env.DB, c.params.room!, { email: input.email, name: input.name, days: input.days }, now, actor), 201) },
   { method: 'POST', path: '/api/rooms/:room/revoke', handler: async (c) => respond(c, (input, now, actor) => revokeRoomInvite(c.env.DB, c.params.room!, input.email, now, actor)) },
   { method: 'POST', path: '/api/rooms/:room/archive', handler: async (c) => respond(c, (_input, now, actor) => archiveManagedRoom(c.env.DB, c.params.room!, now, actor)) },
   { method: 'PUT', path: '/api/rooms/:room/versions', handler: async (c) => respond(c, (input, now, actor) => setRoomVersions(c.env.DB, c.params.room!, input.on, now, actor)) },
