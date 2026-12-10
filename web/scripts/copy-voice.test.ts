@@ -241,7 +241,7 @@ test('no product text breaks the voice or wording rules', () => {
 test('Adventure routes and components stay UPL-compliant while permitting quest vocabulary', () => {
   assert.equal(ADVENTURE_VOICE_RELAXED.test('src/components/adventure/QuestCard.astro'), true);
   assert.equal(ADVENTURE_VOICE_RELAXED.test('src/pages/adventure/index.astro'), true);
-  assert.equal(ADVENTURE_VOICE_RELAXED.test('src/scripts/adventure/stage-3d.ts'), true);
+  assert.equal(ADVENTURE_VOICE_RELAXED.test('src/scripts/adventure/atelier-ui.ts'), true);
   assert.equal(ADVENTURE_VOICE_RELAXED.test('worker/routes/quests.ts'), true);
   assert.equal(ADVENTURE_VOICE_RELAXED.test('src/pages/index.astro'), false);
   const adventureSample = 'Start the Entity Forge quest and earn XP toward Level 2.';

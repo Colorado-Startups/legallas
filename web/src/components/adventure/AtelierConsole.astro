@@ -1,0 +1,294 @@
+---
+// Pure Light Chambers Ivory & Forest Atelier Console (/adventure/).
+// Renders the semantic shell; atelier-ui.ts hydrates the 6-wing SVG blueprint, Tiers I-VI progression,
+// statutory clocks, 10-card Clause Deck, and Seed VC Diligence & Founder-Dispute audit simulators from live APIs.
+import { ANY_DEADLINE } from '../../../worker/product-notices.ts';
+import { names } from '../../scripts/room-config.ts';
+import { TIER_SPECS } from '../../scripts/adventure/atelier-model.ts';
+---
+
+<div class="atl" data-atelier-root>
+  <header class="atl-head">
+    <div class="atl-head__copy">
+      <p class="t-label atl-kicker">Chambers Atelier</p>
+      <h1 id="adv-title" class="t-h1">Startup blueprint and diligence console</h1>
+      <p class="t-small atl-lead">
+        Guide: {names.assistantName}. Inspect the six-wing blueprint, track statutory filing clocks, decide charter clauses, and run diligence and dispute stress tests against live room records.
+      </p>
+    </div>
+    <nav class="atl-nav-actions" aria-label="Founder workspaces">
+      <a class="c-button c-button--primary" href="/setup/">Formation packet</a>
+      <a class="c-button" href="/rooms/">Rooms</a>
+      <a class="c-button" href="/litigation/">Litigation</a>
+      <a class="c-button" href="/hold/">Legal hold</a>
+      <a class="c-button c-button--quiet" href="/template/">Templates</a>
+    </nav>
+  </header>
+
+  <section class="atl-card atl-arc" aria-labelledby="atl-arc-title">
+    <div class="atl-arc__head">
+      <div>
+        <p class="t-label">Progression arc</p>
+        <h2 id="atl-arc-title" class="t-h2" data-atl-tier-heading>Tier I: Blueprint</h2>
+      </div>
+      <div class="atl-arc__chips">
+        <span class="c-chip atl-chip--forest" data-atl-endowed>Private room active</span>
+        <span class="c-chip u-mono" data-atl-pct>6%</span>
+      </div>
+    </div>
+
+    <div class="c-meter" data-atl-arc-meter>
+      <div class="c-meter__pips" data-atl-arc-pips aria-hidden="true">
+        {
+          Array.from({ length: 18 }, (_, i) => (
+            <span class="c-meter__pip" data-strength={i === 0 ? 'direct' : 'gap'} />
+          ))
+        }
+      </div>
+      <span class="c-meter__label" data-atl-arc-label>1 of 18 milestones secured</span>
+    </div>
+
+    <div class="atl-tiers" role="tablist" aria-label="Atelier Tiers I through VI" data-atl-tier-strip>
+      {
+        TIER_SPECS.map((tier, idx) => (
+          <button
+            type="button"
+            class="atl-tier-btn c-select"
+            role="tab"
+            data-atl-tier-btn={tier.id}
+            aria-selected={idx === 0 ? 'true' : 'false'}
+          >
+            <span class="atl-tier-btn__top">
+              <span class="t-label">Tier {tier.roman}</span>
+              <span class="t-mono atl-tier-btn__count" data-atl-tier-count={tier.id}>
+                {idx === 0 ? '1/3' : '0/3'}
+              </span>
+            </span>
+            <span class="t-ui-strong atl-tier-btn__name">{tier.name}</span>
+            <span class="c-meter__pips atl-tier-btn__pips" data-atl-tier-pips={tier.id} aria-hidden="true">
+              <span class="c-meter__pip" data-strength={idx === 0 ? 'direct' : 'gap'} />
+              <span class="c-meter__pip" data-strength="gap" />
+              <span class="c-meter__pip" data-strength="gap" />
+            </span>
+          </button>
+        ))
+      }
+    </div>
+
+    <p class="t-caption atl-status" data-atelier-status role="status" aria-live="polite">
+      Loading Chambers Atelier from live room records.
+    </p>
+  </section>
+
+  <div class="atl-main-grid">
+    <section class="atl-card atl-blueprint-card" aria-labelledby="atl-blueprint-title">
+      <div class="atl-card__head">
+        <div>
+          <p class="t-label">Architectural plan</p>
+          <h2 id="atl-blueprint-title" class="t-h2">Six-wing Chambers blueprint</h2>
+        </div>
+        <span class="c-chip" data-atl-entity-chip>Undecided</span>
+      </div>
+
+      <div class="atl-blueprint-host" data-atl-blueprint>
+        <svg class="atelier-blueprint" viewBox="0 0 960 540" role="img" aria-label="Chambers Atelier 6-Wing Architectural Blueprint">
+          <rect x="24" y="24" width="912" height="492" rx="6" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="480" cy="270" r="74" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <text x="480" y="274" text-anchor="middle" fill="currentColor" font-size="14">Preparing blueprint</text>
+        </svg>
+      </div>
+
+      <ul class="atl-legend" aria-label="Blueprint state legend">
+        <li class="atl-legend__item">
+          <svg class="atl-legend__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <circle cx="12" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          <span class="t-caption">Wing complete</span>
+        </li>
+        <li class="atl-legend__item">
+          <svg class="atl-legend__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          <span class="t-caption">Active wing</span>
+        </li>
+        <li class="atl-legend__item">
+          <svg class="atl-legend__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5" />
+          </svg>
+          <span class="t-caption">Open gap</span>
+        </li>
+      </ul>
+    </section>
+
+    <aside class="atl-inspector" aria-label="Wing inspector and startup profile">
+      <section class="atl-card" aria-labelledby="atl-wing-title">
+        <div class="atl-card__head">
+          <div>
+            <p class="t-label" data-atl-wing-kicker>Wing 1 · Tier I</p>
+            <h2 id="atl-wing-title" class="t-h2" data-atl-wing-title>Entity &amp; Charter</h2>
+          </div>
+          <span class="c-chip u-mono" data-atl-wing-pct>33%</span>
+        </div>
+        <p class="t-small atl-muted" data-atl-wing-subtitle>Jurisdiction, Articles, Written Consent</p>
+        <ul class="atl-milestones" data-atl-wing-milestones></ul>
+        <div class="atl-card__foot">
+          <a class="c-button c-button--primary" href="/setup/" data-atl-wing-route>Open workspace</a>
+        </div>
+      </section>
+
+      <section class="atl-card" aria-labelledby="atl-profile-title">
+        <div class="atl-card__head">
+          <div>
+            <p class="t-label">Live profile sync</p>
+            <h2 id="atl-profile-title" class="t-h3">Startup facts and vault</h2>
+          </div>
+          <button type="button" class="c-button c-button--quiet" data-atl-init-vault>Initialize 6 starter folders</button>
+        </div>
+
+        <p class="t-caption atl-muted" data-atl-readonly hidden>
+          Read-only member view: only the room owner can save profile or clause changes.
+        </p>
+
+        <form class="atl-profile-form" data-atl-profile-form>
+          <div class="atl-form-grid">
+            <label class="atl-field atl-field--wide">
+              <span class="t-caption">Entity type</span>
+              <select class="c-input" name="entityType">
+                <option value="undecided">Undecided</option>
+                <option value="delaware-c-corporation">Delaware C corporation</option>
+                <option value="colorado-corporation">Colorado C corporation</option>
+                <option value="colorado-llc">Colorado LLC</option>
+                <option value="delaware-llc">Delaware LLC</option>
+              </select>
+            </label>
+
+            <label class="atl-field">
+              <span class="t-caption">Formation date</span>
+              <input class="c-input u-mono" type="date" name="formationDate" />
+            </label>
+
+            <label class="atl-field">
+              <span class="t-caption">CO report month</span>
+              <select class="c-input" name="reportMonth">
+                <option value="">Unset</option>
+                <option value="1">1 - January</option>
+                <option value="2">2 - February</option>
+                <option value="3">3 - March</option>
+                <option value="4">4 - April</option>
+                <option value="5">5 - May</option>
+                <option value="6">6 - June</option>
+                <option value="7">7 - July</option>
+                <option value="8">8 - August</option>
+                <option value="9">9 - September</option>
+                <option value="10">10 - October</option>
+                <option value="11">11 - November</option>
+                <option value="12">12 - December</option>
+              </select>
+            </label>
+
+            <label class="atl-field atl-field--wide">
+              <span class="t-caption">Registered agent name</span>
+              <input class="c-input" type="text" name="registeredAgentName" maxlength="160" placeholder="Harbor Registered Agent Services" />
+            </label>
+
+            <label class="atl-field">
+              <span class="t-caption">EIN status</span>
+              <select class="c-input" name="einStatus">
+                <option value="not_applied">Not applied</option>
+                <option value="applied">Applied</option>
+                <option value="received">Received</option>
+              </select>
+            </label>
+
+            <label class="atl-field">
+              <span class="t-caption">First sale date (Form D)</span>
+              <input class="c-input u-mono" type="date" name="firstSaleDate" />
+            </label>
+          </div>
+
+          <div class="atl-checks">
+            <label class="atl-check">
+              <input type="checkbox" name="election83bFiled" />
+              <span class="t-small">83(b) filed</span>
+            </label>
+            <label class="atl-check">
+              <input type="checkbox" name="formDFiled" />
+              <span class="t-small">Form D filed</span>
+            </label>
+            <label class="atl-check">
+              <input type="checkbox" name="transactsInColorado" />
+              <span class="t-small">Operates in CO</span>
+            </label>
+          </div>
+
+          <div class="atl-card__foot">
+            <button type="submit" class="c-button c-button--primary" data-atl-save-profile>Save profile facts</button>
+            <span class="t-caption atl-status" data-atl-profile-status role="status"></span>
+          </div>
+        </form>
+      </section>
+    </aside>
+  </div>
+
+  <section class="atl-card atl-clocks-section" aria-labelledby="atl-clocks-title">
+    <div class="atl-card__head">
+      <div>
+        <p class="t-label">Deadlines from stored dates</p>
+        <h2 id="atl-clocks-title" class="t-h2">Statutory clocks</h2>
+      </div>
+      <span class="c-chip" data-atl-clocks-summary>Calculating clocks</span>
+    </div>
+
+    <div class="atl-clocks-grid" data-atl-clocks-grid></div>
+
+    <p class="c-callout atl-deadline-notice">
+      <strong>{ANY_DEADLINE.title}</strong> {ANY_DEADLINE.body}
+    </p>
+  </section>
+
+  <section class="atl-card atl-deck-section" aria-labelledby="atl-deck-title">
+    <div class="atl-card__head">
+      <div>
+        <p class="t-label">Charter and deal terms</p>
+        <h2 id="atl-deck-title" class="t-h2">10-card Clause Deck</h2>
+      </div>
+      <div class="atl-arc__chips">
+        <span class="c-chip u-mono" data-atl-deck-count>0 of 10 decided</span>
+        <span class="c-chip" data-atl-deck-flags>0 flagged</span>
+      </div>
+    </div>
+
+    <div class="atl-filter-bar" role="group" aria-label="Filter clauses by stage" data-atl-stage-filters>
+      <button type="button" class="c-button" data-atl-stage="all" aria-pressed="true">All (10)</button>
+      <button type="button" class="c-button" data-atl-stage="formation" aria-pressed="false">Formation</button>
+      <button type="button" class="c-button" data-atl-stage="raise" aria-pressed="false">Raise</button>
+      <button type="button" class="c-button" data-atl-stage="operations" aria-pressed="false">Operations</button>
+    </div>
+
+    <div class="atl-deck-grid">
+      <ul class="atl-clause-list" data-atl-clause-list aria-label="Clause cards"></ul>
+      <div class="atl-clause-detail" data-atl-clause-detail aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="atl-card atl-audits-section" aria-labelledby="atl-audits-title">
+    <div class="atl-card__head">
+      <div>
+        <p class="t-label">Readiness simulators</p>
+        <h2 id="atl-audits-title" class="t-h2">Diligence and dispute stress test</h2>
+      </div>
+      <div class="atl-filter-bar" role="tablist" aria-label="Simulator mode" data-atl-audit-tabs>
+        <button type="button" class="c-button" role="tab" data-atl-audit-tab="vc" aria-selected="true">Seed VC Diligence Audit</button>
+        <button type="button" class="c-button" role="tab" data-atl-audit-tab="dispute" aria-selected="false">Founder-Dispute Stress Test</button>
+      </div>
+    </div>
+
+    <div class="atl-audit-summary" data-atl-audit-summary></div>
+    <ul class="atl-audit-list" data-atl-audit-list></ul>
+    <p class="c-callout atl-deadline-notice" data-atl-audit-notice>
+      Prepared from your room records. Not reviewed by a lawyer. Have your own lawyer review before relying on this check.
+    </p>
+  </section>
+</div>

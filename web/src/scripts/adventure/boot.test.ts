@@ -1,40 +1,60 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  NIGHT_CITADEL_THEME,
-  THEME_KEY,
-  applyTheme,
-  prefersReducedMotion,
-  readNightTheme,
-  writeNightTheme,
-} from './boot.ts';
+import { ATELIER_FAILED, startAdventure, type AtelierModule } from './boot.ts';
 
-test('Night Citadel theme helper reads, writes, and applies opt-in data-theme safely', () => {
-  const store = new Map<string, string>();
-  const storage = {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
-  };
-
-  assert.equal(readNightTheme(storage), false);
-  writeNightTheme(true, storage);
-  assert.equal(store.get(THEME_KEY), NIGHT_CITADEL_THEME);
-  assert.equal(readNightTheme(storage), true);
-
-  const doc = { documentElement: { dataset: {} as Record<string, string | undefined> } };
-  applyTheme(doc as unknown as Document, true);
-  assert.equal(doc.documentElement.dataset.theme, NIGHT_CITADEL_THEME);
-
-  writeNightTheme(false, storage);
-  assert.equal(readNightTheme(storage), false);
-  applyTheme(doc as unknown as Document, false);
-  assert.equal(doc.documentElement.dataset.theme, undefined);
+test('startAdventure returns false when [data-atelier-root] is absent', async () => {
+  let loaded = false;
+  const ok = await startAdventure(
+    { querySelector: () => null },
+    async () => {
+      loaded = true;
+      return { mountAtelier: () => {} };
+    },
+  );
+  assert.equal(ok, false);
+  assert.equal(loaded, false);
 });
 
-test('prefersReducedMotion handles missing or reduced-motion environments cleanly', () => {
-  assert.equal(prefersReducedMotion(undefined), false);
-  assert.equal(prefersReducedMotion({ matchMedia: () => ({ matches: true }) }), true);
-  assert.equal(prefersReducedMotion({ matchMedia: () => ({ matches: false }) }), false);
+test('startAdventure lazy-loads atelier-ui and calls mountAtelier', async () => {
+  const root = {};
+  let mountedWith: unknown = null;
+  const doc = {
+    querySelector: (selector: string) => (selector === '[data-atelier-root]' ? root : null),
+  } as unknown as Pick<Document, 'querySelector'>;
+
+  const ok = await startAdventure(doc, async (): Promise<AtelierModule> => ({
+    mountAtelier: (d) => {
+      mountedWith = d;
+    },
+  }));
+  assert.equal(ok, true);
+  assert.equal(mountedWith, doc);
+});
+
+test('startAdventure reports ATELIER_FAILED when the lazy module fails to load', async () => {
+  const root = {};
+  const statusEl = { textContent: '' };
+  const doc = {
+    querySelector: (selector: string) => {
+      if (selector === '[data-atelier-root]') return root;
+      if (selector === '[data-atelier-status]') return statusEl;
+      return null;
+    },
+  } as unknown as Pick<Document, 'querySelector'>;
+
+  const ok = await startAdventure(doc, async () => {
+    throw new Error('network failed');
+  });
+  assert.equal(ok, false);
+  assert.equal(statusEl.textContent, ATELIER_FAILED);
+});
+
+test('boot.ts stays under 4 KB and removes all legacy 3D/Night Citadel references', () => {
+  const src = readFileSync(join(import.meta.dirname, 'boot.ts'), 'utf8');
+  assert.ok(Buffer.byteLength(src, 'utf8') < 4096, 'boot.ts must stay under 4 KB');
+  assert.doesNotMatch(src, /night-citadel|stage-3d|quests\.ts|quests-model|three/i);
+  assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|style=/i);
 });
