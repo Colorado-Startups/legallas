@@ -23,9 +23,14 @@ const COUNSEL: Props = { ...READ_ONLY, propose: true };
 const OWNER: Props = { email: OWNER_EMAIL, role: 'owner', clientId: 'client-1', clientName: 'Claude', propose: true };
 const GUEST: Props = { email: 'ivy@fund.example', role: ROOM_READER, clientId: 'client-1', clientName: 'Claude', propose: true };
 
-function room(vars: Record<string, string> = { PROPOSALS_ENABLED: '1', CHECKLIST_ENABLED: '1' }) {
+function room(vars: Record<string, string> = { PROPOSALS_ENABLED: '1', CHECKLIST_ENABLED: '1', ROOMS_ENABLED: '1' }) {
   const { db, sqlite } = testDb();
-  sqlite.exec(`INSERT INTO members (email, role, name) VALUES ('${OWNER_EMAIL}', 'owner', 'Founder'), ('${COUNSEL_EMAIL}', 'counsel', NULL);`);
+  sqlite.exec(`
+    INSERT INTO members (email, role, name) VALUES ('${OWNER_EMAIL}', 'owner', 'Founder'), ('${COUNSEL_EMAIL}', 'counsel', NULL);
+    INSERT INTO rooms (id, kind, name, created_by) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'deal', 'Seed', 'owner');
+    INSERT INTO room_members (id, room_id, email, role, invited_by, invited_at, accept_by, expires_at)
+      VALUES ('bbbbbbbb-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', '${GUEST.email}', 'investor', 'owner', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z');
+  `);
   const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ...vars } as unknown as McpEnv;
   return { db, sqlite, env };
 }
@@ -143,7 +148,7 @@ test('legallas_stage_sync validates inputs, blocks PII, stages in mcp_changesets
 });
 
 test('legallas://profile, legallas://checklist, and legallas://readiness serve room state and fail closed on guests and non-members', async () => {
-  const { db, sqlite, env } = room();
+  const { db, env } = room();
   await saveStartupProfile(db, { email: OWNER_EMAIL }, { companyName: 'Harbor Labs, Inc.', entityType: 'delaware-c-corporation' }, new Date('2026-03-10T10:00:00.000Z'));
 
   const listed = await rpc(env, 'resources/list', {}, OWNER);
@@ -170,11 +175,6 @@ test('legallas://profile, legallas://checklist, and legallas://readiness serve r
   const guestUris = (guestList.result.resources as { uri: string }[]).map((r) => r.uri);
   for (const uri of Object.values(RESOURCE_URIS)) assert.equal(guestUris.includes(uri), false, uri);
 
-  sqlite.exec(`
-    INSERT INTO rooms (id, kind, name, created_by) VALUES ('r1', 'deal', 'Seed', 'owner');
-    INSERT INTO room_members (id, room_id, email, role, invited_by, invited_at, accept_by, expires_at)
-      VALUES ('g1', 'r1', '${GUEST.email}', 'investor', 'owner', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z');
-  `);
   const guestRead = await rpc(env, 'resources/read', { uri: RESOURCE_URIS.profile }, GUEST);
   assert.ok(guestRead.error, 'guest read refused');
 
