@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { testDb } from '../../worker/sqlite-d1.ts';
-import { PROPOSE_CHECKLIST_TOOL_NAME, PROPOSE_TOOL_NAME, type McpEnv, type Props } from '../contract.ts';
+import { PROPOSE_CHECKLIST_TOOL_NAME, PROPOSE_TOOL_NAME, STAGE_SYNC_TOOL_NAME, type McpEnv, type Props } from '../contract.ts';
 import { serveMcp } from '../server.ts';
 
 const READ_ONLY: Props = { email: 'ada@firm.example', role: 'counsel', clientId: 'client-1', clientName: 'Claude' };
@@ -38,7 +38,7 @@ const call = (env: McpEnv, args: Record<string, unknown>) => rpc(env, 'tools/cal
 const ARGS = { item_id: 'formation.bylaws', applies: false, why: 'Harbor Labs is an LLC, so it has no bylaws.' };
 
 test('listed after the draft tool only with proposals and the checklist both on, on a connection that may propose', async () => {
-  assert.deepEqual((await names(room().env)).slice(-2), [PROPOSE_TOOL_NAME, PROPOSE_CHECKLIST_TOOL_NAME]);
+  assert.deepEqual((await names(room().env)).slice(-3), [PROPOSE_TOOL_NAME, PROPOSE_CHECKLIST_TOOL_NAME, STAGE_SYNC_TOOL_NAME]);
   const offs: Record<string, string>[] = [{ PROPOSALS_ENABLED: '1' }, { CHECKLIST_ENABLED: '1' }, {}];
   for (const vars of offs) {
     assert.ok(!(await names(room(vars).env)).includes(PROPOSE_CHECKLIST_TOOL_NAME), JSON.stringify(vars));

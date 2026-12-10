@@ -4,7 +4,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { REJECT_REASONS } from '../../worker/proposals.ts';
-import { controlsFor, decisionError, eventLabel, proposedBy, reasonOptions, sourceHref, STATUS_LABELS } from './proposals-model.ts';
+import {
+  batchSummary,
+  changesetError,
+  changesetEventLabel,
+  controlsFor,
+  decisionError,
+  eventLabel,
+  formatPayloadRows,
+  proposedBy,
+  reasonOptions,
+  sourceHref,
+  STATUS_LABELS,
+} from './proposals-model.ts';
 
 test('every reject reason the server accepts is offered, in its order, with words', () => {
   assert.deepEqual(reasonOptions().map(([reason]) => reason), [...REJECT_REASONS]);
@@ -34,4 +46,27 @@ test('labels: statuses, steps with their codes, who and which AI, and links to c
   assert.equal(sourceHref('doe-1', null), '/doc/?id=doe-1');
   assert.match(decisionError('sources_changed'), /cannot be approved/);
   assert.match(decisionError('anything else'), /did not go through/);
+});
+
+test('changeset helpers format events, errors, batch summaries, and payload rows', () => {
+  assert.equal(changesetEventLabel('staged', 'sync'), 'Staged: room sync changeset');
+  assert.equal(changesetEventLabel('approved', null), 'Approved and applied');
+  assert.equal(changesetEventLabel('rejected', 'duplicate'), 'Rejected: A duplicate');
+  assert.match(changesetError('forbidden'), /room owner/);
+  assert.match(changesetError('expired'), /30 days/);
+  assert.equal(batchSummary(2, 0, 0, 'proposal'), 'Approved 2 proposals.');
+  assert.equal(batchSummary(1, 0, 1, 'changeset'), 'Approved 1 changeset; 1 could not be decided.');
+  assert.deepEqual(
+    formatPayloadRows({
+      profile: { companyName: 'Harbor Labs, Inc.', details: { paymentDays: 30 } },
+      clauses: [{ clauseId: 'vesting', optionKey: 'double_trigger', rationale: 'Standard' }],
+      checklist: [{ itemId: 'formation.bylaws', applies: false }],
+    }),
+    [
+      { section: 'Profile', field: 'Company name', value: 'Harbor Labs, Inc.' },
+      { section: 'Profile', field: 'details.paymentDays', value: '30' },
+      { section: 'Clause', field: 'vesting', value: 'double_trigger (Standard)' },
+      { section: 'Checklist', field: 'formation.bylaws', value: 'Not applicable' },
+    ],
+  );
 });

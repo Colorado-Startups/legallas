@@ -94,6 +94,12 @@ export const PROPOSAL_OUTPUT = z.looseObject({
   proposal: z.looseObject({ id: z.string(), status: z.literal('pending'), expires: z.string(), review_link: z.string() }),
 });
 
+/** The output schema of legallas_stage_sync: a pending changeset and its SEP-1036 URL elicitation handoff. */
+export const STAGE_SYNC_OUTPUT = z.looseObject({
+  changeset: z.looseObject({ id: z.string(), status: z.literal('pending'), expires: z.string(), review_link: z.string() }),
+  elicitation: z.looseObject({ mode: z.literal('url'), elicitationId: z.string(), url: z.string(), message: z.string() }),
+});
+
 /** A template list's rows, or one template's part (mcp/templates.ts). */
 export const TEMPLATE_OUTPUT = z.looseObject({
   notice: z.string(),

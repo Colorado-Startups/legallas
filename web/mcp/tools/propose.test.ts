@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { testDb } from '../../worker/sqlite-d1.ts';
-import { PROPOSE_TOOL_NAME, type McpEnv, type Props } from '../contract.ts';
+import { PROPOSE_TOOL_NAME, STAGE_SYNC_TOOL_NAME, type McpEnv, type Props } from '../contract.ts';
 import { INSTRUCTIONS, PROPOSE_INSTRUCTION, runTool, serveMcp } from '../server.ts';
 import { proposeDraftTool } from './propose.ts';
 
@@ -93,21 +93,22 @@ test('on, but the member did not let this connection propose: the server is exac
   assert.equal(rows(on.sqlite, 'SELECT * FROM proposals').length, 0);
 });
 
-test('on: the read tools are unchanged and still read-only, the propose tool comes last and says it writes, and nothing approves', async () => {
+test('on: the read tools are unchanged and still read-only, the propose tools come last and say they write, and nothing approves', async () => {
   const off = await listed(room({}).env);
   const on = await listed(room().env);
-  assert.deepEqual(on.slice(0, -1), off, 'the read tools are listed exactly as before');
-  const propose = on.at(-1)!;
+  assert.deepEqual(on.slice(0, -2), off, 'the read tools are listed exactly as before');
+  const propose = on.at(-2)!;
   assert.equal(propose.name, PROPOSE_TOOL_NAME);
+  assert.equal(on.at(-1)?.name, STAGE_SYNC_TOOL_NAME);
   assert.deepEqual(propose.annotations, { title: 'Propose a draft', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
   assert.equal(propose.inputSchema.additionalProperties, false, 'the schema is strict');
   assert.deepEqual(on.filter((tool) => /approve|reject|decide|grant|share|invite/i.test(tool.name)), [], 'no tool decides or shares');
   assert.equal(await instructions(room().env), `${INSTRUCTIONS}\n${PROPOSE_INSTRUCTION}`);
 });
 
-test('on: a room with its own tool prefix renames the propose tool like the others', async () => {
+test('on: a room with its own tool prefix renames the propose tools like the others', async () => {
   const on = await listed(room({ PROPOSALS_ENABLED: '1', MCP_TOOL_PREFIX: 'acme_' }).env);
-  assert.equal(on.at(-1)?.name, 'acme_propose_draft');
+  assert.deepEqual(on.slice(-2).map((tool) => tool.name), ['acme_propose_draft', 'acme_stage_sync']);
   assert.ok(on.every((tool) => tool.name.startsWith('acme_')));
 });
 

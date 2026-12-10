@@ -152,6 +152,12 @@ export const PROPOSE_TOOL_NAME = 'legallas_propose_draft';
  */
 export const PROPOSE_CHECKLIST_TOOL_NAME = 'legallas_propose_checklist';
 /**
+ * Stages structured startup profile, clause, and checklist changes for owner approval via SEP-1036 URL elicitation
+ * (mcp/tools/stage-sync.ts, worker/changesets.ts). Listed only while PROPOSALS_ENABLED is "1" on a connection that
+ * may propose; never added to TOOL_NAMES or Copilot's 10-tool package.
+ */
+export const STAGE_SYNC_TOOL_NAME = 'legallas_stage_sync';
+/**
  * The public records check (mcp/tools/public-records.ts): a pending request for the member to approve in the room,
  * then a search of public sites. Listed only on a connection that may propose, while the room's PUBLIC_RECORDS is "1"
  * (mcp/server.ts listsRecords).
@@ -395,7 +401,7 @@ export interface ToolContext {
  * PROPOSE_ANNOTATIONS and the public records check with RECORDS_ANNOTATIONS; handlers never throw for user errors.
  */
 export interface ToolDefinition<Schema extends z.ZodObject = z.ZodObject> {
-  name: ToolName | typeof LAW_TOOL_NAME | typeof PROPOSE_TOOL_NAME | typeof PROPOSE_CHECKLIST_TOOL_NAME | typeof RECORDS_TOOL_NAME;
+  name: ToolName | typeof LAW_TOOL_NAME | typeof PROPOSE_TOOL_NAME | typeof PROPOSE_CHECKLIST_TOOL_NAME | typeof STAGE_SYNC_TOOL_NAME | typeof RECORDS_TOOL_NAME;
   title: string;
   description: string;
   inputSchema: Schema;

@@ -82,14 +82,57 @@ function decided(result: DecideResult): Response {
   return result.ok ? json({ status: result.status, edited: result.edited }) : errorJson(result.error, STATUS_OF[result.error]);
 }
 
+const MAX_BATCH_IDS = 50;
+
 async function list(c: RequestContext): Promise<Response> {
   if (!canUseProposals(c.member.role)) return errorJson('forbidden', 403);
   const view = (c.url.searchParams.get('view') ?? 'pending') as ProposalView;
   if (!VIEWS.includes(view)) return json({ error: 'invalid_filter', field: 'view' }, 400);
+  const proposals = await listProposals(c.env.DB, c.member, view, new Date());
   return json({
-    proposals: await listProposals(c.env.DB, c.member, view, new Date()),
+    proposals: proposals.map((p) => ({ ...p, can_approve: decides(c.member, p) })),
     can: { approve: canPerform(c.member.role, 'approve') },
   });
+}
+
+async function batch(c: RequestContext): Promise<Response> {
+  if (!canPerform(c.member.role, 'approve')) return errorJson('forbidden', 403);
+  const input = await readObject(c);
+  if (input instanceof Response) return input;
+  const action = field(input.value, 'action');
+  if (action !== 'approve' && action !== 'reject') return json({ error: 'invalid_request', field: 'action' }, 400);
+  const reason = field(input.value, 'reason');
+  if (action === 'reject' && (typeof reason !== 'string' || !(REJECT_REASONS as readonly string[]).includes(reason))) {
+    return json({ error: 'invalid_request', field: 'reason' }, 400);
+  }
+  const rawIds = field(input.value, 'ids');
+  if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > MAX_BATCH_IDS || !rawIds.every((id) => typeof id === 'string' && ID.test(id))) {
+    return json({ error: 'invalid_request', field: 'ids' }, 400);
+  }
+  const ids = [...new Set(rawIds as string[])];
+  const now = new Date();
+  const client = clientInfo(c.request);
+  const room = visualRoom(c.env, c.url);
+  const results: { id: string; ok: boolean; status?: string; error?: string }[] = [];
+  let approved = 0;
+  let rejected = 0;
+  let failed = 0;
+  for (const id of ids) {
+    const res =
+      action === 'approve'
+        ? await approveProposal(c.env.DB, c.member, id, { title: null, body: null }, now, client, room)
+        : await rejectProposal(c.env.DB, c.member, id, reason as RejectReason, now, client);
+    if (res.ok) {
+      if (action === 'approve') await landCounselDraft(c.env, c.member, id, now);
+      if (res.status === 'approved') approved += 1;
+      else rejected += 1;
+      results.push({ id, ok: true, status: res.status });
+    } else {
+      failed += 1;
+      results.push({ id, ok: false, error: res.error });
+    }
+  }
+  return json({ action, results, approved, rejected, failed });
 }
 
 async function one(c: RequestContext): Promise<Response> {
@@ -215,6 +258,7 @@ async function saveToRoom(c: RequestContext): Promise<Response> {
 
 export const routes: Route[] = [
   { method: 'GET', path: '/api/proposals', handler: list },
+  { method: 'POST', path: '/api/proposals/batch', handler: batch },
   { method: 'GET', path: '/api/proposals/:id', handler: one },
   { method: 'POST', path: '/api/proposals/:id/approve', handler: approve },
   { method: 'POST', path: '/api/proposals/:id/reject', handler: reject },

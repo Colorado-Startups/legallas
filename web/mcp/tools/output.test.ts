@@ -129,6 +129,7 @@ const CALLS: [string, Obj][] = [
   ['legallas_template', { path: 'founders/founders-agreement.md', part: 1 }],
   ['legallas_propose_draft', { title: 'Vesting summary', body: 'A short summary.', why: 'Asked for.', sources: [{ document_id: FIRST, page: 1 }] }],
   ['legallas_propose_checklist', { item_id: 'formation.bylaws', applies: false, why: 'An LLC has no bylaws.' }],
+  ['legallas_stage_sync', { title: 'Sync profile', summary: 'Record company name.', profile: { companyName: 'Harbor Labs, Inc.' } }],
   ['legallas_check_public_records', { name: 'Harbor Labs', kind: 'company' }],
 ];
 const TOOLS = [...new Set(CALLS.map(([name]) => name))];
