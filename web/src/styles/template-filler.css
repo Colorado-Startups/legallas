@@ -1,0 +1,80 @@
+/*
+  Interactive template filler controls on /template/ (src/pages/template.astro).
+  Composes DESIGN.md tokens, c-button, c-input, and c-meter without literal colors.
+*/
+
+.tp-filler {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.tp-filler > summary {
+  cursor: pointer;
+}
+
+.tp-filler__body {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.tp-options {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.tp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+
+.tp-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.tp-field__label {
+  color: var(--ink-2);
+}
+
+.tp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.tp-folder {
+  min-width: 12rem;
+}
+
+.tp-saved {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: var(--hairline) solid var(--forest);
+  border-radius: var(--radius);
+}
+
+.tp-error {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: var(--hairline) solid var(--oxblood);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+
+@media (max-width: 48rem) {
+  .tp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media print {
+  .tp-filler {
+    display: none;
+  }
+}

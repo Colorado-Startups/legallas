@@ -1,0 +1,236 @@
+/*
+  Formation Packet (/setup/, src/pages/setup/index.astro).
+  Composes DESIGN.md tokens, c-button, c-chip, c-input, and c-meter without literal colors or retired tokens.
+*/
+
+.stp {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.stp-head {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.stp-head .t-h1 {
+  margin: 0;
+}
+
+.stp-lead {
+  max-width: var(--measure);
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.stp-notice {
+  max-width: var(--measure);
+  padding: var(--space-3);
+  background: var(--panel);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.stp-notice p {
+  margin: 0 0 var(--space-2);
+}
+
+.stp-notice p:last-child {
+  margin-bottom: 0;
+}
+
+.stp-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.stp-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.stp-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: var(--space-2);
+  border-bottom: var(--hairline) solid var(--brass-rule);
+}
+
+.stp-card__head .t-h2,
+.stp-card__head .t-h3 {
+  margin: 0;
+}
+
+.stp-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.stp-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.stp-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.stp-field--wide {
+  grid-column: 1 / -1;
+}
+
+.stp-check {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--target-min);
+}
+
+.stp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.stp-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.stp-search {
+  max-width: 18rem;
+}
+
+.stp-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stp-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+  padding: var(--space-3);
+  background: var(--paper);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.stp-row__select {
+  margin-top: var(--space-1);
+}
+
+.stp-row__body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.stp-row__title {
+  margin: 0;
+  color: var(--ink);
+}
+
+.stp-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--ink-2);
+}
+
+.stp-row__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.stp-saved {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--forest-tint);
+  border: var(--hairline) solid var(--forest);
+  border-radius: var(--radius);
+}
+
+.stp-saved__list {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.stp-alert {
+  padding: var(--space-2) var(--space-3);
+  background: var(--oxblood-tint);
+  border: var(--hairline) solid var(--oxblood);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+
+.stp-preview {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius);
+}
+
+.stp-ember[data-ember='urgent'],
+.stp-ember[data-ember='overdue'] {
+  border-color: var(--oxblood);
+  color: var(--oxblood);
+}
+
+.stp-ember[data-ember='filed'] {
+  border-color: var(--forest);
+  color: var(--forest);
+}
+
+@media (max-width: 64rem) {
+  .stp-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 48rem) {
+  .stp-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stp-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .stp-row__links {
+    grid-column: 1 / -1;
+  }
+}
+
+@media print {
+  .stp-actions,
+  .stp-filters,
+  .stp-row__select,
+  .stp-row__links {
+    display: none;
+  }
+}

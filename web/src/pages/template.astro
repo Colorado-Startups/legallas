@@ -1,11 +1,21 @@
 ---
-// A founder template as a readable page (/template/?path=founders/<file>.md): the checklist's template links open here, behind
-// the room's gate, with the template notices (docs/legal/product-notices.md, A5) and the file itself to download and edit.
-// src/scripts/template-page.ts fetches the file the room serves under /templates/ and renders it as Markdown, raw HTML off.
+// Any of the 76 non-README templates as a readable, fillable page (/template/?path=founders|raise|investors/...).
+// Behind the room's gate with the template notices (docs/legal/product-notices.md, A5), live field filling from
+// /api/profile, Markdown download, and owner saveback to the Data Room via POST /api/setup/packet.
 import Room from '../layouts/Room.astro';
 import { BASELINE } from '../../worker/checklist-baseline.ts';
 import '../styles/checklist.css';
 import '../styles/markdown-body.css';
+import '../styles/template-filler.css';
+
+const STARTER_FOLDERS = [
+  '01_Formation',
+  '02_Equity_and_Cap_Table',
+  '03_IP_and_Inventions',
+  '04_Commercial_and_Hiring',
+  '05_Fundraising',
+  '06_Disputes_and_Compliance',
+] as const;
 ---
 
 <Room title="Template">
@@ -20,7 +30,36 @@ import '../styles/markdown-body.css';
       </div>
       <p class="t-caption" data-template-facts></p>
       <p class="t-caption">{BASELINE.template_licence_notice}</p>
-      <p class="cl-tools"><a class="c-button" data-template-download href="/checklist/">Download the file to edit</a></p>
+      <p class="cl-tools">
+        <a class="c-button" data-template-download href="/checklist/">Download original file</a>
+        <a class="c-button c-button--quiet" href="/setup/">Formation Packet</a>
+      </p>
+
+      <details class="tp-filler" data-template-filler open hidden>
+        <summary class="t-ui-strong">Fill fields from Startup Profile</summary>
+        <div class="tp-filler__body">
+          <div class="c-meter" data-tp-meter>
+            <div class="c-meter__pips" data-tp-pips aria-hidden="true"></div>
+            <span class="c-meter__label" data-tp-meter-label>0 of 0 fields filled</span>
+          </div>
+          <div class="tp-options" data-tp-options hidden></div>
+          <div class="tp-grid" data-tp-fields></div>
+          <div class="tp-actions">
+            <button type="button" class="c-button c-button--primary" data-tp-download-filled>Download filled Markdown</button>
+            <button type="button" class="c-button" data-tp-copy>Copy Markdown</button>
+            <label class="tp-folder" data-tp-folder-wrap hidden>
+              <span class="u-vh">Target Data Room folder</span>
+              <select class="c-input u-mono" data-tp-folder>
+                {STARTER_FOLDERS.map((folder) => <option value={folder}>{folder}</option>)}
+              </select>
+            </label>
+            <button type="button" class="c-button" data-tp-save hidden>Save to Data Room</button>
+            <span class="t-caption" data-tp-action-status role="status"></span>
+          </div>
+          <div class="tp-saved" data-tp-saved hidden></div>
+        </div>
+      </details>
+
       <div class="markdown-body markdown-body--shifted" data-md></div>
     </div>
   </section>

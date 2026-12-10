@@ -1,0 +1,195 @@
+---
+// Formation Packet (/setup/): syncs Startup Profile facts via /api/profile, selects entity-matched templates
+// across all 76 non-README templates, fills placeholders live, downloads packets, and saves drafts into Data Room
+// starter folders via POST /api/setup/packet (storeRoomMarkdown).
+import Room from '../../layouts/Room.astro';
+import { BASELINE } from '../../../worker/checklist-baseline.ts';
+import '../../styles/markdown-body.css';
+import '../../styles/setup.css';
+---
+
+<Room title="Formation Packet">
+  <section class="stp" data-setup aria-labelledby="setup-title">
+    <header class="stp-head">
+      <h1 id="setup-title" class="t-h1">Formation Packet</h1>
+      <p class="t-small stp-lead">
+        Save startup facts once, prefill matching formation and fundraising templates, and store drafts in your Data Room folders.
+      </p>
+      <div class="t-small stp-notice">
+        <p>{BASELINE.template_notice}</p>
+        <p>{BASELINE.notice}</p>
+      </div>
+    </header>
+
+    <p class="t-caption" data-setup-status role="status">Loading formation packet.</p>
+
+    <div data-setup-view hidden>
+      <div class="stp-layout">
+        <section class="stp-card" aria-labelledby="stp-profile-title">
+          <div class="stp-card__head">
+            <h2 id="stp-profile-title" class="t-h2">Startup profile</h2>
+            <span class="c-chip stp-ember" data-stp-ember data-ember="unscheduled">83(b) unscheduled</span>
+          </div>
+
+          <div class="c-meter" data-stp-profile-meter>
+            <div class="c-meter__pips" data-stp-profile-pips aria-hidden="true"></div>
+            <span class="c-meter__label" data-stp-profile-label>0 of 0 core facts set</span>
+          </div>
+
+          <p class="t-caption" data-stp-readonly hidden>
+            Read-only view: only the room owner can save profile changes or write documents to the Data Room. Preview and download stay open.
+          </p>
+
+          <form class="stp-form" data-stp-form>
+            <div class="stp-form__grid">
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Company legal name</span>
+                <input class="c-input" type="text" name="companyName" maxlength="160" placeholder="Harbor Labs, Inc." />
+              </label>
+
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Entity structure</span>
+                <select class="c-input" name="entityType">
+                  <option value="undecided">Undecided</option>
+                  <option value="delaware-c-corporation">Delaware C corporation</option>
+                  <option value="colorado-llc">Colorado LLC</option>
+                  <option value="colorado-corporation">Colorado corporation</option>
+                  <option value="delaware-llc">Delaware LLC</option>
+                </select>
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Formation / stock date</span>
+                <input class="c-input u-mono" type="date" name="formationDate" />
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Authorized shares</span>
+                <input class="c-input u-mono" type="number" name="authorizedShares" min="1" step="1" placeholder="10000000" />
+              </label>
+
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Registered agent name</span>
+                <input class="c-input" type="text" name="registeredAgentName" maxlength="160" />
+              </label>
+
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Registered agent street address</span>
+                <input class="c-input" type="text" name="registeredAgentStreet" maxlength="240" />
+              </label>
+
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Principal office street address</span>
+                <input class="c-input" type="text" name="principalStreet" maxlength="240" />
+              </label>
+
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Principal mailing address</span>
+                <input class="c-input" type="text" name="principalMailing" maxlength="240" />
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Incorporator name</span>
+                <input class="c-input" type="text" name="incorporatorName" maxlength="160" />
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Governing state</span>
+                <input class="c-input" type="text" name="governingState" maxlength="80" placeholder="Delaware" />
+              </label>
+
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Founders (comma-separated names)</span>
+                <input class="c-input" type="text" name="founders" maxlength="400" placeholder="Avery Founder, Jordan Founder" />
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Vesting years</span>
+                <input class="c-input u-mono" type="number" name="vestingYears" min="1" max="10" placeholder="4" />
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Cliff months</span>
+                <input class="c-input u-mono" type="number" name="cliffMonths" min="0" max="36" placeholder="12" />
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Option pool (%)</span>
+                <input class="c-input u-mono" type="number" name="optionPoolPct" min="0" max="100" step="0.1" placeholder="10" />
+              </label>
+
+              <label class="stp-field">
+                <span class="t-caption">Target raise (USD)</span>
+                <input class="c-input u-mono" type="number" name="targetRaiseUsd" min="0" step="1000" placeholder="1500000" />
+              </label>
+
+              <label class="stp-field stp-field--wide">
+                <span class="t-caption">Valuation cap (USD)</span>
+                <input class="c-input u-mono" type="number" name="valuationCapUsd" min="0" step="1000" placeholder="8000000" />
+              </label>
+            </div>
+
+            <label class="stp-check">
+              <input type="checkbox" name="election83bFiled" />
+              <span class="t-small">Section 83(b) election mailed and receipt saved</span>
+            </label>
+
+            <div class="stp-actions">
+              <button type="submit" class="c-button c-button--primary" data-stp-save-profile>Save profile</button>
+              <a class="c-button c-button--quiet" href="/checklist/">Open checklist</a>
+              <a class="c-button c-button--quiet" href="/entity/">Entity choice</a>
+            </div>
+            <p class="t-caption" data-stp-profile-status role="status"></p>
+          </form>
+        </section>
+
+        <section class="stp-card" aria-labelledby="stp-packet-title">
+          <div class="stp-card__head">
+            <h2 id="stp-packet-title" class="t-h2">Packet templates</h2>
+            <span class="c-chip" data-stp-packet-count>0 selected</span>
+          </div>
+
+          <div class="c-meter" data-stp-packet-meter>
+            <div class="c-meter__pips" data-stp-packet-pips aria-hidden="true"></div>
+            <span class="c-meter__label" data-stp-packet-label>0 templates in packet</span>
+          </div>
+
+          <div class="stp-filters" role="group" aria-label="Template tiers" data-stp-tier-bar>
+            <button type="button" class="c-button" data-stp-tier="recommended" aria-pressed="true">Recommended packet</button>
+            <button type="button" class="c-button" data-stp-tier="founders" aria-pressed="false">Founders (38)</button>
+            <button type="button" class="c-button" data-stp-tier="raise" aria-pressed="false">Raise (17)</button>
+            <button type="button" class="c-button" data-stp-tier="investors" aria-pressed="false">Investors (21)</button>
+            <button type="button" class="c-button" data-stp-tier="all" aria-pressed="false">All (76)</button>
+            <label class="stp-search">
+              <span class="u-vh">Filter templates</span>
+              <input class="c-input" type="search" placeholder="Search templates" data-stp-search />
+            </label>
+          </div>
+
+          <div class="stp-actions">
+            <button type="button" class="c-button c-button--primary" data-stp-save-packet>Save selected to Data Room</button>
+            <button type="button" class="c-button" data-stp-download-packet>Download combined packet</button>
+            <button type="button" class="c-button c-button--quiet" data-stp-select-recommended>Select recommended</button>
+            <button type="button" class="c-button c-button--quiet" data-stp-clear-selection>Clear</button>
+            <span class="t-caption" data-stp-packet-status role="status"></span>
+          </div>
+
+          <div class="stp-saved" data-stp-saved hidden></div>
+
+          <ul class="stp-list" data-stp-list></ul>
+        </section>
+      </div>
+
+      <section class="stp-preview" data-stp-preview hidden aria-labelledby="stp-preview-title">
+        <div class="stp-card__head">
+          <h2 id="stp-preview-title" class="t-h3" data-stp-preview-title>Template preview</h2>
+          <button type="button" class="c-button c-button--quiet" data-stp-preview-close>Close preview</button>
+        </div>
+        <p class="t-caption" data-stp-preview-meta></p>
+        <div class="markdown-body markdown-body--shifted" data-stp-preview-body></div>
+      </section>
+    </div>
+  </section>
+</Room>
+
+<script src="../../scripts/setup-boot.ts"></script>
