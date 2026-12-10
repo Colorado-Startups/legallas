@@ -1,0 +1,340 @@
+/*
+  /rooms/ hub: Chambers ivory paper, forest actions and brass rules. Every color comes from tokens.css;
+  this file holds layout, rhythm and state only.
+*/
+
+.hub {
+  display: grid;
+  gap: var(--space-6);
+  padding-block: var(--space-5) var(--space-7);
+}
+
+.hub-hero {
+  max-width: var(--measure);
+  padding: var(--space-5);
+  background:
+    linear-gradient(135deg, var(--surface), var(--panel));
+  border: var(--hairline) solid var(--rule);
+  border-top: calc(var(--hairline) * 3) solid var(--brass-rule);
+  border-radius: var(--radius);
+}
+
+.hub-kicker,
+.hub-card__head .t-label {
+  margin: 0 0 var(--space-2);
+  color: var(--brass-text);
+}
+
+.hub-lede,
+.hub-note {
+  color: var(--ink-2);
+}
+
+.hub-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.c-stat {
+  display: grid;
+  gap: var(--space-2);
+  min-height: 7rem;
+  align-content: center;
+  padding: var(--space-4);
+  background: var(--surface);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+}
+
+.c-stat__value {
+  color: var(--forest);
+  font-family: var(--font-serif);
+  font-size: var(--text-34);
+  font-weight: 600;
+  line-height: 2.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-stat__label {
+  color: var(--ink-2);
+  font-size: var(--text-13);
+  font-weight: 600;
+  line-height: 1.125rem;
+}
+
+.hub-stat--safe {
+  border-color: var(--forest);
+}
+
+.hub-stat--warn {
+  border-color: var(--oxblood);
+}
+
+.hub-stat--warn .c-stat__value {
+  color: var(--oxblood);
+}
+
+.hub-grid,
+.hub-room-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.hub-card,
+.hub-room {
+  padding: var(--space-5);
+  background: var(--surface);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.hub-card {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.hub-form,
+.hub-invite-output,
+.hub-room-section {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.hub-field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.hub-folders {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hub-folders legend {
+  margin-bottom: var(--space-2);
+}
+
+.hub-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.hub-check {
+  display: flex;
+  min-height: var(--target-min);
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--ink-2);
+}
+
+.hub-check input {
+  accent-color: var(--forest);
+}
+
+.hub-steps {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--ink-2);
+}
+
+.hub-steps li + li {
+  margin-top: var(--space-2);
+}
+
+.hub-status {
+  min-height: 1rem;
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.hub-rooms {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.hub-room {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.hub-room--archived {
+  background: var(--panel);
+}
+
+.hub-room__head,
+.hub-room-actions,
+.hub-metrics,
+.hub-inline,
+.hub-invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.hub-room__head {
+  justify-content: space-between;
+  padding-bottom: var(--space-3);
+  border-bottom: var(--hairline) solid var(--rule);
+}
+
+.hub-room__head h2,
+.hub-room-section h3,
+.hub-invite-result h4 {
+  margin: 0;
+}
+
+.hub-badges,
+.hub-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.hub-badge {
+  display: inline-flex;
+  min-height: var(--target-min);
+  align-items: center;
+  padding: 0 var(--space-2);
+  color: var(--forest);
+  font-size: var(--text-12);
+  font-weight: 600;
+  background: var(--forest-tint);
+  border-radius: var(--radius-chip);
+}
+
+.hub-badge--warn,
+.hub-badge--lapsed,
+.hub-badge--expired {
+  color: var(--oxblood);
+  background: var(--oxblood-tint);
+}
+
+.hub-badge--revoked,
+.hub-badge--muted {
+  color: var(--ink-3);
+  background: var(--panel);
+}
+
+.hub-metric {
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink-2);
+  background: var(--panel);
+  border-radius: var(--radius-chip);
+}
+
+.hub-metric strong {
+  color: var(--forest);
+  font-size: var(--text-18);
+}
+
+.hub-preview-wrap {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.hub-preview {
+  flex-basis: 100%;
+  max-width: 34rem;
+  padding: var(--space-3);
+  background: var(--panel);
+  border-left: calc(var(--hairline) * 3) solid var(--brass-rule);
+}
+
+.hub-preview-list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.hub-folder-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hub-folder-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2);
+  background: var(--panel);
+  border-radius: var(--radius-chip);
+}
+
+.hub-folder-list code {
+  overflow-wrap: anywhere;
+}
+
+.hub-inline .c-input {
+  flex: 1 1 14rem;
+}
+
+.hub-invite-form .c-input[type='email'] {
+  flex: 1 1 14rem;
+}
+
+.hub-invite-form .c-input[type='text'] {
+  flex: 1 1 10rem;
+}
+
+.hub-days {
+  width: 6rem;
+}
+
+.hub-small {
+  min-height: var(--target-min);
+  padding: 0 var(--space-2);
+  font-size: var(--text-12);
+}
+
+.hub-message {
+  width: 100%;
+  min-height: 10rem;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+
+.hub-table td,
+.hub-table th {
+  vertical-align: middle;
+}
+
+.hub-empty {
+  padding: var(--space-5);
+  text-align: center;
+}
+
+@media (max-width: 64rem) {
+  .hub-kpis,
+  .hub-grid,
+  .hub-room-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 48rem) {
+  .hub-kpis,
+  .hub-grid,
+  .hub-room-grid,
+  .hub-folder-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hub-card,
+  .hub-room,
+  .hub-hero {
+    padding: var(--space-4);
+  }
+}

@@ -1,0 +1,87 @@
+---
+// The owner's room hub: a visual control panel for fundraising and matter rooms. The static shell leads with the
+// four numbers an owner checks first; rooms-hub.ts fills every value and control from the owner-only manage API.
+import Room from '../../layouts/Room.astro';
+import '../../styles/rooms-hub.css';
+---
+
+<Room title="Room hub">
+  <section class="hub" aria-labelledby="hub-title" data-rooms-hub>
+    <header class="hub-hero">
+      <p class="t-label hub-kicker">Private sharing</p>
+      <h1 id="hub-title" class="t-h1">Room hub</h1>
+      <p class="t-lead hub-lede">Open a fundraising room, share only chosen folders, and track every invitation in one place.</p>
+    </header>
+
+    <section class="hub-kpis" aria-label="Room totals">
+      <article class="c-stat hub-stat">
+        <span class="u-num c-stat__value" data-hub-active>0</span>
+        <span class="c-stat__label">Active rooms</span>
+      </article>
+      <article class="c-stat hub-stat">
+        <span class="u-num c-stat__value" data-hub-guests>0</span>
+        <span class="c-stat__label">Invited guests</span>
+      </article>
+      <article class="c-stat hub-stat" data-hub-seats-card>
+        <span class="u-num c-stat__value"><span data-hub-seats>0</span> / 50</span>
+        <span class="c-stat__label">Zero Trust seats</span>
+      </article>
+      <article class="c-stat hub-stat hub-stat--safe">
+        <span class="u-num c-stat__value">0</span>
+        <span class="c-stat__label">Privileged folders</span>
+      </article>
+    </section>
+
+    <div class="hub-grid">
+      <section class="hub-card hub-create" aria-labelledby="hub-create-title">
+        <div class="hub-card__head">
+          <p class="t-label">Quick launch</p>
+          <h2 id="hub-create-title" class="t-h2">New fundraising room</h2>
+          <p class="t-small hub-note">Rooms show live documents under the folders you choose. They copy nothing.</p>
+        </div>
+        <form class="hub-form" data-create-form>
+          <label class="hub-field">
+            <span class="t-label">Room name</span>
+            <input class="c-input" type="text" name="name" maxlength="120" required placeholder="Seed round" autocomplete="off" />
+          </label>
+          <label class="hub-field">
+            <span class="t-label">Room kind</span>
+            <select class="c-input" name="kind">
+              <option value="deal" selected>Deal</option>
+              <option value="matter">Matter</option>
+            </select>
+          </label>
+          <fieldset class="hub-folders">
+            <legend class="t-label">Folders to share</legend>
+            <div class="hub-folder-grid" data-create-folders></div>
+          </fieldset>
+          <button type="submit" class="c-button c-button--primary">Create room</button>
+          <p class="t-caption hub-status" role="status" data-create-status></p>
+        </form>
+      </section>
+
+      <section class="hub-card hub-instructions" aria-labelledby="hub-access-title">
+        <p class="t-label">Access flow</p>
+        <h2 id="hub-access-title" class="t-h2">Invite, then allow</h2>
+        <ol class="hub-steps">
+          <li>Create an invitation here.</li>
+          <li>Add the person to the room's Cloudflare Access policy.</li>
+          <li>Copy and send the invitation text yourself.</li>
+        </ol>
+        <p class="t-caption hub-note">A revocation reaches the room at the person's next request.</p>
+      </section>
+    </div>
+
+    <p class="t-caption hub-status" role="status" data-hub-status>Loading rooms.</p>
+    <section class="hub-empty c-empty" data-hub-empty hidden>
+      <p class="c-empty__text">No rooms yet.</p>
+    </section>
+    <section class="hub-empty c-empty" data-hub-denied hidden>
+      <p class="c-empty__text">Room management is for the room's owner.</p>
+      <a class="c-button" href="/">Overview</a>
+    </section>
+    <div class="hub-rooms" data-hub-rooms></div>
+  </section>
+</Room>
+
+<script src="../../scripts/rooms-hub-boot.ts"></script>
