@@ -26,6 +26,8 @@ already in it.
 
 The invitation links: `https://mcp.room.example.com/connect?for=founder`, `?for=counsel` or `?for=investor`.
 
+For desktop clients and admin setups (Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose, Gemini Enterprise, and Harvey): [desktop-apps.md](desktop-apps.md) and `https://mcp.room.example.com/connect#desktop-apps`.
+
 ## Ask your AI for a kit
 
 Name one, for example "Build a matter board from the room.": matter board, review grid, cite check, chronology,

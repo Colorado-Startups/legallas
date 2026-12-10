@@ -99,6 +99,12 @@ textarea.input{font-family:var(--font-mono);font-size:0.8125rem;resize:vertical}
 .secret h2{margin-top:0}
 .secret .label{margin-top:1rem}
 .secret code{display:block;margin-top:0.25rem;padding:0.5rem 0.75rem;background:var(--panel);border-radius:var(--radius);font:500 0.875rem/1.375rem var(--font-mono);overflow-wrap:anywhere;user-select:all}
+.secret pre{margin:0.25rem 0 0;overflow-x:auto}
+.secret pre code{white-space:pre;overflow-wrap:normal;font-size:0.8125rem;line-height:1.25rem}
+.secret__apps{margin-top:1rem}
+.secret__app{margin-top:0.5rem;border:1px solid var(--rule);border-radius:var(--radius);background:var(--paper)}
+.secret__app>summary{min-height:var(--target);padding:0.625rem 0.875rem;cursor:pointer;font-weight:600;color:var(--forest)}
+.secret__app>div{padding:0 0.875rem 0.875rem;border-top:1px solid var(--rule)}
 .code{font:600 0.8125rem/1 var(--font-mono);color:var(--ink-3)}
 @media (max-width:40rem){thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 tr{display:block;padding:0.75rem 1rem;border-top:1px solid var(--rule)}

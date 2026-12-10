@@ -27,6 +27,19 @@ export const CLAUDE_ADD = `https://claude.ai/customize/connectors?modal=add-cust
 export const COPILOT_STEPS = `${MCP_ORIGIN}/connect#copilot`;
 /** The connect page anchor that holds the steps for Harvey. */
 export const HARVEY_STEPS = `${MCP_ORIGIN}/connect#harvey`;
+/** The connect page anchor for the 8-app Desktop AI Hub (Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose, Gemini Enterprise & Harvey). */
+export const DESKTOP_HUB_URL = `${MCP_ORIGIN}/connect#desktop-apps`;
+/** The eight desktop and admin apps documented in the Desktop AI Hub on /connect#desktop-apps. */
+export const DESKTOP_HUB_APPS: readonly string[] = [
+  'Devin Desktop',
+  'Claude Desktop',
+  'GitHub / VS Code Copilot',
+  'Antigravity Desktop',
+  'OpenCode Desktop',
+  'Zed Desktop',
+  'Goose Desktop',
+  'Gemini Enterprise & Harvey',
+];
 /** Where a member sees and disconnects their AI apps. */
 export const MANAGE_URL = `${MCP_ORIGIN}/connections`;
 
