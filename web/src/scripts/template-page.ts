@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The template page (src/pages/template.astro): fetches one template under /templates/, fills placeholders from
 // /api/profile, updates the sanitized Markdown preview live, and supports download or owner Data Room saveback.
+import { ROOM_FETCH_HEADERS, showSessionEnded } from './session-ended.ts';
 import { fileHref, splitTemplate, templatePath } from './template-page-model.ts';
 
 interface ProfileResponse {
@@ -38,10 +39,13 @@ function downloadMarkdown(filename: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function loadProfile(headers: Readonly<Record<string, string>>, on401: () => void): Promise<ProfileResponse> {
+async function loadProfile(): Promise<ProfileResponse> {
   try {
-    const res = await fetch('/api/profile', { credentials: 'same-origin', headers });
-    if (res.status === 401) on401();
+    const res = await fetch('/api/profile', { credentials: 'same-origin', headers: ROOM_FETCH_HEADERS });
+    if (res.status === 401) {
+      showSessionEnded();
+      return {};
+    }
     if (!res.ok) return {};
     return (await res.json()) as ProfileResponse;
   } catch {
@@ -53,18 +57,21 @@ async function show(): Promise<void> {
   const path = templatePath(new URLSearchParams(location.search).get('path'));
   if (!path) return fail('No such template. Open one from the company checklist or Formation Packet.');
 
-  const [response, markdownMod, sanitizeMod, fillerMod, domMod, sessionMod] = await Promise.all([
-    fetch(fileHref(path), { credentials: 'same-origin' }),
+  const [response, markdownMod, sanitizeMod, fillerMod, domMod] = await Promise.all([
+    fetch(fileHref(path), { credentials: 'same-origin', headers: ROOM_FETCH_HEADERS }),
     import('./markdown.ts'),
     import('./safe-html.ts'),
     import('./template-filler.ts'),
     import('./dom-el.ts'),
-    import('./session-ended.ts'),
   ]);
+  if (response.status === 401) {
+    showSessionEnded();
+    return fail('Your session ended. Reload to sign in.');
+  }
   if (!response.ok) return fail('This template could not be loaded.');
 
   const rawText = await response.text();
-  const profileData = await loadProfile(sessionMod.ROOM_FETCH_HEADERS, sessionMod.showSessionEnded);
+  const profileData = await loadProfile();
   const { meta, body } = splitTemplate(rawText);
   const { el } = domMod;
   const {
@@ -200,7 +207,7 @@ async function show(): Promise<void> {
       const res = await fetch('/api/setup/packet', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { ...sessionMod.ROOM_FETCH_HEADERS, 'Content-Type': 'application/json' },
+        headers: { ...ROOM_FETCH_HEADERS, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items: [
             {
@@ -213,7 +220,11 @@ async function show(): Promise<void> {
           ],
         }),
       });
-      if (res.status === 401) sessionMod.showSessionEnded();
+      if (res.status === 401) {
+        showSessionEnded();
+        actionStatus.textContent = 'Your session ended. Reload to sign in.';
+        return;
+      }
       const bodyJson = (await res.json()) as PacketSaveResponse;
       if (!res.ok) {
         actionStatus.textContent =

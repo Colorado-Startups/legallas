@@ -6,12 +6,15 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { TEMPLATES } from '../../worker/templates.generated.ts';
 import {
+  chunkPacketItems,
   extractFillableBody,
   extractOptionGroups,
   extractPlaceholders,
   fieldLabel,
   fillTemplateText,
   isCoreFormationTemplate,
+  MAX_PACKET_CHUNK_BYTES,
+  MAX_PACKET_CHUNK_ITEMS,
   packetEntriesForEntity,
   parseFrontMatterList,
   resolveFieldDefaults,
@@ -104,4 +107,79 @@ test('packetEntriesForEntity bridges delaware-c-corporation and assigns starter 
   assert.equal(targetFolderForTemplate('founders/delaware-franchise-tax.md'), '06_Disputes_and_Compliance');
   assert.equal(isCoreFormationTemplate('founders/delaware-corporation-certificate.md'), true);
   assert.equal(isCoreFormationTemplate('founders/entity-comparison.md'), false);
+});
+
+test('investors/ YAML mapping fields and lowercase snake_case placeholders extract and fill cleanly', () => {
+  const raw = readFileSync(path.join(TEMPLATES_DIR, 'investors', 'angels', 'side-letter.md'), 'utf8');
+  const fields = parseFrontMatterList(raw, 'fields');
+  assert.ok(fields.includes('company_name'));
+  assert.ok(fields.includes('company_state'));
+  assert.ok(fields.includes('governing_law'));
+  assert.ok(fields.includes('investor_name'));
+
+  const fillable = extractFillableBody(raw);
+  const placeholders = extractPlaceholders(fillable.text, fields);
+  assert.ok(placeholders.includes('company_name'));
+  assert.ok(placeholders.includes('company_state'));
+  assert.ok(placeholders.includes('governing_law'));
+
+  const defaults = resolveFieldDefaults(placeholders, {
+    COMPANY_NAME: 'Harbor Labs, Inc.',
+    GOVERNING_STATE: 'Delaware',
+  });
+  assert.equal(defaults.company_name, 'Harbor Labs, Inc.');
+  assert.equal(defaults.company_state, 'Delaware');
+  assert.equal(defaults.governing_law, 'Delaware');
+
+  const filled = fillTemplateText(fillable.text, defaults);
+  assert.match(filled.markdown, /Harbor Labs, Inc\./);
+  assert.match(filled.markdown, /Delaware/);
+  assert.equal(filled.filledKeys.includes('company_name'), true);
+  assert.equal(filled.filledKeys.includes('company_state'), true);
+  assert.equal(filled.filledKeys.includes('governing_law'), true);
+  assert.equal(filled.remainingKeys.includes('investor_name'), true);
+});
+
+test('all 21 investors/ templates extract every YAML mapping field key without missing snake_case placeholders', () => {
+  const investors = TEMPLATES.filter((t) => t.path.startsWith('investors/'));
+  assert.equal(investors.length, 21);
+  for (const entry of investors) {
+    const raw = readFileSync(path.join(TEMPLATES_DIR, entry.path), 'utf8');
+    const declared = parseFrontMatterList(raw, 'fields');
+    const placeholders = extractPlaceholders(raw, declared);
+    assert.ok(declared.length > 0, `${entry.path} parses YAML fields mapping`);
+    for (const key of declared) {
+      assert.ok(placeholders.includes(key), `${entry.path} includes ${key}`);
+    }
+  }
+});
+
+test('chunkPacketItems splits >25 items (e.g. 36 undecided core templates) and large payloads under 350 KB', () => {
+  const undecidedCore = packetEntriesForEntity(TEMPLATES, 'undecided').filter((e) => isCoreFormationTemplate(e.path));
+  assert.equal(undecidedCore.length, 36);
+
+  const items36 = undecidedCore.map((entry, i) => ({
+    folder: targetFolderForTemplate(entry.path),
+    filename: `${i}-${entry.path.slice(entry.path.lastIndexOf('/') + 1)}`,
+    title: entry.title,
+    templatePath: entry.path,
+    markdown: `# ${entry.title}\n\nDraft body.`,
+  }));
+  const chunksByCount = chunkPacketItems(items36);
+  assert.equal(chunksByCount.length, 2);
+  assert.equal(chunksByCount[0]!.length, MAX_PACKET_CHUNK_ITEMS);
+  assert.equal(chunksByCount[1]!.length, 11);
+
+  const bigItems = Array.from({ length: 6 }, (_, i) => ({
+    folder: '01_Formation',
+    filename: `doc-${i}.md`,
+    title: `Doc ${i}`,
+    markdown: 'x'.repeat(90 * 1024),
+  }));
+  const chunksBySize = chunkPacketItems(bigItems);
+  assert.ok(chunksBySize.length >= 2);
+  for (const chunk of chunksBySize) {
+    assert.ok(chunk.length <= MAX_PACKET_CHUNK_ITEMS);
+    assert.ok(Buffer.byteLength(JSON.stringify({ items: chunk }), 'utf8') <= MAX_PACKET_CHUNK_BYTES);
+  }
 });

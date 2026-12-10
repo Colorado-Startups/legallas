@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { chunkPacketItems } from '../../src/scripts/template-filler.ts';
 import type { RequestContext } from '../env.ts';
 import { matchRoute } from '../router.ts';
 import { testDb } from '../sqlite-d1.ts';
@@ -155,4 +156,27 @@ test('POST /api/setup/packet is owner-only, validates templates/folders/PII, and
   assert.equal(replayBody.saved[0]!.documentId, body.saved[0]!.documentId);
   assert.equal(replayBody.saved[0]!.alreadySaved, true);
   assert.equal(objects.size, 2);
+});
+
+test('POST /api/setup/packet handles >25 items (36 items) cleanly when chunked via chunkPacketItems', async () => {
+  const { call, objects } = setup();
+  const items = Array.from({ length: 36 }, (_, idx) => ({
+    folder: '01_Formation',
+    filename: `formation-doc-${idx + 1}.md`,
+    title: `Formation Document ${idx + 1}`,
+    templatePath: 'founders/incorporator-action.md',
+    markdown: `# Formation Document ${idx + 1}\n\nHarbor Labs, Inc.\n`,
+  }));
+
+  const chunks = chunkPacketItems(items);
+  assert.equal(chunks.length, 2);
+  const allSaved = [];
+  for (const chunk of chunks) {
+    const res = await call(OWNER, 'POST', '/api/setup/packet', { items: chunk });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { saved: Array<{ documentId: string; path: string }> };
+    allSaved.push(...body.saved);
+  }
+  assert.equal(allSaved.length, 36);
+  assert.equal(objects.size, 36);
 });

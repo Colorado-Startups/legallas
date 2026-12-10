@@ -26,8 +26,12 @@ export interface FilledTemplateResult {
 
 const TEMPLATE_START = '<!-- TEMPLATE START -->';
 const TEMPLATE_END = '<!-- TEMPLATE END -->';
+const PLACEHOLDER_RE = /\{\{([A-Za-z0-9_]+)\}\}/g;
 
-/** Parses a front-matter list key (either `key: [a, b]` or multiline `- item`). */
+export const MAX_PACKET_CHUNK_ITEMS = 25;
+export const MAX_PACKET_CHUNK_BYTES = 350 * 1024;
+
+/** Parses a front-matter list or mapping key (`key: [a, b]`, `- item`, or `  field_name: description`). */
 export function parseFrontMatterList(rawText: string, key: string): string[] {
   const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(rawText);
   if (!fmMatch) return [];
@@ -39,12 +43,20 @@ export function parseFrontMatterList(rawText: string, key: string): string[] {
       .map((s) => s.trim().replace(/^(['"])(.*)\1$/, '$2'))
       .filter(Boolean);
   }
-  const block = new RegExp(`^${key}:[ \\t]*\\r?\\n((?:[ \\t]+-[ \\t]+.+\\r?\\n?)+)`, 'm').exec(fm);
+  const block = new RegExp(`^${key}:[ \\t]*\\r?\\n((?:[ \\t]+\\S.*\\r?\\n?)+)`, 'm').exec(fm);
   if (!block) return [];
-  return block[1]!
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^[ \t]+-[ \t]+/, '').trim().replace(/^(['"])(.*)\1$/, '$2'))
-    .filter(Boolean);
+  const keys: string[] = [];
+  for (const line of block[1]!.split(/\r?\n/)) {
+    const bullet = /^[ \t]+-[ \t]+(.+)$/.exec(line);
+    if (bullet) {
+      const val = bullet[1]!.trim().replace(/^(['"])(.*)\1$/, '$2');
+      if (val) keys.push(val);
+      continue;
+    }
+    const mapping = /^[ \t]+([A-Za-z0-9_]+):[ \t]*.*$/.exec(line);
+    if (mapping) keys.push(mapping[1]!);
+  }
+  return keys;
 }
 
 /** Extracts the fillable template body between TEMPLATE START / END markers when present, or the full body. */
@@ -99,11 +111,12 @@ export function extractOptionGroups(text: string): OptionGroup[] {
   return groups;
 }
 
-/** Extracts unique `{{FIELD_KEY}}` placeholders in order of first appearance, plus any extra declared fields. */
+/** Extracts unique `{{FIELD_KEY}}` or `{{snake_case}}` placeholders in order of appearance, plus declared fields. */
 export function extractPlaceholders(text: string, declaredFields: readonly string[] = []): string[] {
   const seen = new Set<string>();
   const ordered: string[] = [];
-  for (const match of text.matchAll(/\{\{([A-Z0-9_]+)\}\}/g)) {
+  PLACEHOLDER_RE.lastIndex = 0;
+  for (const match of text.matchAll(PLACEHOLDER_RE)) {
     const key = match[1]!;
     if (!seen.has(key)) {
       seen.add(key);
@@ -142,12 +155,15 @@ function firstFounder(foundersText: string | undefined): string | undefined {
 }
 
 function resolveAlias(key: string, fieldMap: Readonly<Record<string, string>>): string | undefined {
+  const upperKey = key.toUpperCase();
   const stateAndType =
     fieldMap.GOVERNING_STATE && fieldMap.ENTITY_TYPE ? `${fieldMap.GOVERNING_STATE} ${fieldMap.ENTITY_TYPE}` : undefined;
   const aliases: Record<string, string | undefined> = {
     COMPANY_ADDRESS: fieldMap.PRINCIPAL_OFFICE_STREET_ADDRESS ?? fieldMap.PRINCIPAL_OFFICE_MAILING_ADDRESS,
     PRINCIPAL_OFFICE_ADDRESS: fieldMap.PRINCIPAL_OFFICE_STREET_ADDRESS ?? fieldMap.PRINCIPAL_OFFICE_MAILING_ADDRESS,
     STATE_OF_INCORPORATION: fieldMap.GOVERNING_STATE,
+    COMPANY_STATE: fieldMap.GOVERNING_STATE,
+    GOVERNING_LAW: fieldMap.GOVERNING_STATE,
     AGENT_NAME: fieldMap.REGISTERED_AGENT_NAME,
     AGENT_ADDRESS: fieldMap.REGISTERED_AGENT_STREET_ADDRESS ?? fieldMap.REGISTERED_AGENT_MAILING_ADDRESS,
     REGISTERED_OFFICE_STREET: fieldMap.REGISTERED_AGENT_STREET_ADDRESS,
@@ -158,26 +174,28 @@ function resolveAlias(key: string, fieldMap: Readonly<Record<string, string>>): 
     ADOPTION_DATE: fieldMap.FORMATION_DATE,
     AGREEMENT_DATE: fieldMap.FORMATION_DATE,
     SIGNING_DATE: fieldMap.FORMATION_DATE,
+    SIGN_DATE: fieldMap.FORMATION_DATE,
     VALUATION_CAP: fieldMap.VALUATION_CAP_USD,
     EQUITY_POOL_PERCENT: fieldMap.OPTION_POOL_PCT,
     COMPANY_STATE_AND_TYPE: stateAndType,
+    COMPANY_ENTITY: stateAndType ?? fieldMap.ENTITY_TYPE,
     ENTITY_FORM: fieldMap.ENTITY_TYPE,
     ENTITY_FORM_AND_JURISDICTION: stateAndType,
     DIRECTOR_NAMES: fieldMap.FOUNDER_NAMES,
     FOUNDER_NAME: firstFounder(fieldMap.FOUNDER_NAMES),
     TAXPAYER_NAME: firstFounder(fieldMap.FOUNDER_NAMES),
   };
-  return aliases[key];
+  return aliases[upperKey];
 }
 
-/** Resolves initial field values from `/api/profile`'s `fieldMap` plus clean alias mappings. */
+/** Resolves initial field values from `/api/profile`'s `fieldMap` (case-insensitive) plus clean alias mappings. */
 export function resolveFieldDefaults(
   placeholders: readonly string[],
   fieldMap: Readonly<Record<string, string>>,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const key of placeholders) {
-    const direct = fieldMap[key];
+    const direct = fieldMap[key] ?? fieldMap[key.toUpperCase()];
     const resolved = direct !== undefined && direct.trim() !== '' ? direct : resolveAlias(key, fieldMap);
     if (resolved !== undefined && resolved.trim() !== '') {
       out[key] = resolved.trim();
@@ -218,8 +236,10 @@ export function fillTemplateText(
   const filledSet = new Set<string>();
   const remainingSet = new Set<string>();
 
-  const markdown = withOptions.replace(/\{\{([A-Z0-9_]+)\}\}/g, (whole, key: string) => {
-    const value = values[key]?.trim() ?? '';
+  PLACEHOLDER_RE.lastIndex = 0;
+  const markdown = withOptions.replace(PLACEHOLDER_RE, (whole, key: string) => {
+    const rawVal = values[key] ?? values[key.toUpperCase()];
+    const value = rawVal?.trim() ?? '';
     if (value !== '') {
       filledSet.add(key);
       return value;
@@ -297,4 +317,29 @@ export function packetEntriesForEntity(
     if (aFounder !== bFounder) return aFounder - bFounder;
     return a.path.localeCompare(b.path);
   });
+}
+
+/** Splits packet items into chunks obeying both max item count and max serialized JSON byte budget. */
+export function chunkPacketItems<T>(
+  items: readonly T[],
+  maxItems: number = MAX_PACKET_CHUNK_ITEMS,
+  maxBytes: number = MAX_PACKET_CHUNK_BYTES,
+): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let currentBytes = 16; // {"items":[]} envelope overhead
+  const encoder = new TextEncoder();
+
+  for (const item of items) {
+    const itemBytes = encoder.encode(JSON.stringify(item)).byteLength + 1;
+    if (current.length > 0 && (current.length >= maxItems || currentBytes + itemBytes > maxBytes)) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 16;
+    }
+    current.push(item);
+    currentBytes += itemBytes;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
 }

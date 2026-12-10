@@ -4,17 +4,11 @@
 import { copyFileSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-const FOUNDER_OR_RAISE = /^(?:founders|raise)\/[a-z0-9][a-z0-9-]{0,80}\.md$/;
-const INVESTOR_TIER = /^investors\/(?:angels|fights|funds|groups)\/[a-z0-9][a-z0-9-]{0,80}\.md$/;
+import { templatePath } from '../src/scripts/template-page-model.ts';
 
 /** True only for the 76 non-README templates in the three allowed directory tiers. */
 export function isAllowedTemplatePath(relativePath) {
-  if (!relativePath || relativePath.includes('..') || relativePath.includes('\\') || relativePath.startsWith('/')) {
-    return false;
-  }
-  if (relativePath.endsWith('README.md')) return false;
-  return FOUNDER_OR_RAISE.test(relativePath) || INVESTOR_TIER.test(relativePath);
+  return typeof relativePath === 'string' && templatePath(relativePath) !== null;
 }
 
 function scanAndCopy(sourceRoot, destRoot, relPrefix) {

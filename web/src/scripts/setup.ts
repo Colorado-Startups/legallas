@@ -10,6 +10,7 @@ import { sanitizeInto } from './safe-html.ts';
 import { ROOM_FETCH_HEADERS, showSessionEnded } from './session-ended.ts';
 import { SETUP_FAILED } from './setup-boot.ts';
 import {
+  chunkPacketItems,
   extractFillableBody,
   extractPlaceholders,
   fillTemplateText,
@@ -188,8 +189,11 @@ function updateSelectionCounts(shown: readonly TemplateEntry[]): void {
 async function fetchTemplateRaw(path: string): Promise<string> {
   const cached = templateCache.get(path);
   if (cached !== undefined) return cached;
-  const res = await fetch(fileHref(path), { credentials: 'same-origin' });
-  if (res.status === 401) showSessionEnded();
+  const res = await fetch(fileHref(path), { credentials: 'same-origin', headers: ROOM_FETCH_HEADERS });
+  if (res.status === 401) {
+    showSessionEnded();
+    throw new Error('session_ended');
+  }
   if (!res.ok) throw new Error(`fetch_failed:${path}`);
   const text = await res.text();
   templateCache.set(path, text);
@@ -338,7 +342,10 @@ async function saveProfile(event: Event): Promise<void> {
       headers: { ...ROOM_FETCH_HEADERS, 'Content-Type': 'application/json' },
       body: JSON.stringify(readFormPayload()),
     });
-    if (res.status === 401) showSessionEnded();
+    if (res.status === 401) {
+      showSessionEnded();
+      return;
+    }
     const body = (await res.json()) as ProfilePayload & { error?: string; field?: string };
     if (!res.ok) {
       profileStatusEl.textContent =
@@ -385,37 +392,48 @@ async function saveSelectedPacket(): Promise<void> {
   packetStatusEl.textContent = 'Filling and saving selected templates to Data Room.';
   try {
     const docs = await buildSelectedDocuments();
-    const res = await fetch('/api/setup/packet', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { ...ROOM_FETCH_HEADERS, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: docs.map((d) => ({
-          folder: d.folder,
-          filename: d.filename,
-          title: d.entry.title,
-          templatePath: d.entry.path,
-          markdown: d.markdown,
-        })),
-      }),
-    });
-    if (res.status === 401) showSessionEnded();
-    const body = (await res.json()) as PacketSaveResponse;
-    if (!res.ok) {
-      packetStatusEl.textContent =
-        res.status === 422
-          ? 'Blocked: remove printed IDs or tax numbers before saving.'
-          : 'Could not save packet. Check selection and try again.';
-      return;
+    const payloadItems = docs.map((d) => ({
+      folder: d.folder,
+      filename: d.filename,
+      title: d.entry.title,
+      templatePath: d.entry.path,
+      markdown: d.markdown,
+    }));
+    const chunks = chunkPacketItems(payloadItems);
+    const allSaved: NonNullable<PacketSaveResponse['saved']> = [];
+
+    for (let idx = 0; idx < chunks.length; idx += 1) {
+      if (chunks.length > 1) {
+        packetStatusEl.textContent = `Saving packet batch ${idx + 1} of ${chunks.length} to Data Room.`;
+      }
+      const res = await fetch('/api/setup/packet', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { ...ROOM_FETCH_HEADERS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: chunks[idx] }),
+      });
+      if (res.status === 401) {
+        showSessionEnded();
+        return;
+      }
+      const body = (await res.json()) as PacketSaveResponse;
+      if (!res.ok) {
+        packetStatusEl.textContent =
+          res.status === 422
+            ? 'Blocked: remove printed IDs or tax numbers before saving.'
+            : 'Could not save packet. Check selection and try again.';
+        return;
+      }
+      if (body.saved) allSaved.push(...body.saved);
     }
-    const saved = body.saved ?? [];
-    packetStatusEl.textContent = `Saved ${saved.length} document${saved.length === 1 ? '' : 's'} to Data Room.`;
+
+    packetStatusEl.textContent = `Saved ${allSaved.length} document${allSaved.length === 1 ? '' : 's'} to Data Room.`;
     savedBoxEl.replaceChildren(
       el('p', { class: 't-ui-strong' }, 'Saved to Data Room starter folders'),
       el(
         'ul',
         { class: 'stp-saved__list t-small' },
-        ...saved.map((item) =>
+        ...allSaved.map((item) =>
           el(
             'li',
             {},
@@ -468,7 +486,11 @@ async function downloadCombinedPacket(): Promise<void> {
 
 async function init(): Promise<void> {
   const res = await fetch('/api/profile', { credentials: 'same-origin', headers: ROOM_FETCH_HEADERS });
-  if (res.status === 401) showSessionEnded();
+  if (res.status === 401) {
+    showSessionEnded();
+    statusEl.textContent = 'Your session ended. Reload to sign in.';
+    return;
+  }
   if (!res.ok) throw new Error('profile_load_failed');
   currentPayload = (await res.json()) as ProfilePayload;
   hydrateForm(currentPayload);
