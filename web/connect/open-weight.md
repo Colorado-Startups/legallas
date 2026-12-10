@@ -88,21 +88,21 @@ OpenCode picks them up as one skill folder, `legallas`. Download it from the set
 `.agents/skills/` in one project; `~/.claude/skills/` works too. Then ask for a kit by name, for example "Build a
 matter board from the room." The same folder is in the Legallas repository at `web/connect/skill/legallas/`.
 
-## Personal bearer tokens (Antigravity, OpenCode, Ollama, Zed, Goose)
+## Personal bearer tokens (Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose)
 
-Instead of browser OAuth, any desktop app, IDE, or CLI tool can connect with a personal bearer token (`lgl_...`). Personal tokens map to the `desktop` client profile (`standard` responses and embedded visual images, matching Claude), are stored hashed in D1, and can be revoked individually:
+Instead of browser OAuth, any desktop app, IDE, or CLI tool can connect with a personal bearer token (`lgl_...`). Personal tokens map to the `desktop` client profile (`standard` responses and embedded visual images, matching Claude), are stored hashed in D1, and can be revoked individually. See [desktop-apps.md](desktop-apps.md) for all eight desktop and admin schemas:
 
 1. Open `https://mcp.room.example.com/connections` and sign in with your room email.
-2. Under **Personal MCP tokens**, name your machine (for example `Laptop`) and your AI client (`Antigravity`, `OpenCode`, `Zed`, `Goose`, or `Ollama`), then choose **Create personal token**.
-3. Copy the token shown once (`lgl_...`) into one of the configs below:
+2. Under **Personal MCP tokens**, name your machine (for example `Laptop`) and your AI client (`Devin`, `Antigravity`, `OpenCode`, `Zed`, `Goose`, or `Copilot`), then choose **Create personal token**.
+3. Copy the token shown once (`lgl_...`) or paste one of the ready-to-paste client configs shown on `/connections`:
 
-**Antigravity** (`~/.gemini/antigravity/mcp_config.json`):
+**Antigravity** (`~/.gemini/config/mcp_config.json`, or `agy mcp add --type http legallas https://mcp.room.example.com/mcp`; legacy `~/.gemini/antigravity/mcp_config.json` builds also accept `"serverUrl"`):
 
 ```json
 {
   "mcpServers": {
     "legallas": {
-      "serverUrl": "https://mcp.room.example.com/mcp",
+      "url": "https://mcp.room.example.com/mcp",
       "headers": { "Authorization": "Bearer lgl_YOUR_TOKEN" }
     }
   }
@@ -117,28 +117,27 @@ Instead of browser OAuth, any desktop app, IDE, or CLI tool can connect with a p
     "legallas": {
       "type": "remote",
       "url": "https://mcp.room.example.com/mcp",
+      "enabled": true,
       "headers": { "Authorization": "Bearer lgl_YOUR_TOKEN" }
     }
   }
 }
 ```
 
-**Zed** (`settings.json` under `context_servers`):
+**Zed** (`~/.config/zed/settings.json` or `%APPDATA%\Zed\settings.json` under flat `context_servers`, no `settings` wrapper):
 
 ```json
 {
   "context_servers": {
     "legallas": {
-      "settings": {
-        "url": "https://mcp.room.example.com/mcp",
-        "headers": { "Authorization": "Bearer lgl_YOUR_TOKEN" }
-      }
+      "url": "https://mcp.room.example.com/mcp",
+      "headers": { "Authorization": "Bearer lgl_YOUR_TOKEN" }
     }
   }
 }
 ```
 
-**Goose** (`~/.config/goose/config.yaml`): set `type: streamable_http`, `uri: https://mcp.room.example.com/mcp`, and `headers: { Authorization: "Bearer lgl_YOUR_TOKEN" }`.
+**Goose** (`~/.config/goose/config.yaml`): set `enabled: true`, `name: Legallas`, `type: streamable_http`, `uri: https://mcp.room.example.com/mcp`, and `headers: { Authorization: "Bearer lgl_YOUR_TOKEN" }`.
 
 **Ollama / CLI bridges**: pair local weights (or cloud ZDR providers) with `npx mcp-remote https://mcp.room.example.com/mcp --header "Authorization: Bearer lgl_YOUR_TOKEN"`.
 

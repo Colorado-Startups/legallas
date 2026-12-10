@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { CONNECT_PATH, MCP_ORIGIN as CONTRACT_ORIGIN, MCP_RESOURCE as CONTRACT_RESOURCE } from '../../mcp/contract.ts';
 import { CLAUDE_ADD_URL, renderConnectPage } from '../../mcp/pages/connect.ts';
 import {
-  AI_APPS, AI_CARDS, appLabel, cardOrder, CLAUDE_ADD, COPILOT_STEPS, HARVEY_STEPS, HOLD_PROPERTY, LINE_ID,
-  MANAGE_URL, MCP_ORIGIN, MCP_RESOURCE, mountConnectFirst, ORDER_KEY, parseOrder, shapeFor, takeOrder, TITLE_ID,
-  type KeptOrder, type Shape,
+  AI_APPS, AI_CARDS, appLabel, cardOrder, CLAUDE_ADD, COPILOT_STEPS, DESKTOP_HUB_APPS, DESKTOP_HUB_URL,
+  HARVEY_STEPS, HOLD_PROPERTY, LINE_ID, MANAGE_URL, MCP_ORIGIN, MCP_RESOURCE, mountConnectFirst, ORDER_KEY,
+  parseOrder, shapeFor, takeOrder, TITLE_ID, type KeptOrder, type Shape,
 } from './connect-first.ts';
 import { chosenOrder } from './connect-order.ts';
 import { loadAi, type AiStatus } from './room-me.ts';
@@ -314,4 +314,14 @@ test('only an order other than the default is custom, which keeps the Worker fro
   assert.equal(isCustomOrder(['claude', 'copilot', 'harvey']), false);
   assert.equal(isCustomOrder(['harvey', 'claude', 'copilot']), true);
   assert.equal(isCustomOrder(['claude', 'harvey', 'copilot']), true);
+});
+
+test('Overview links to the 8-app Desktop AI Hub section on /connect without altering the 3-card AI_APPS order', () => {
+  assert.equal(DESKTOP_HUB_URL, `${CONTRACT_ORIGIN}${CONNECT_PATH}#desktop-apps`);
+  assert.equal(DESKTOP_HUB_APPS.length, 8);
+  const page = renderConnectPage();
+  assert.match(page, /<section[^>]*\bid="desktop-apps"/);
+  for (const name of DESKTOP_HUB_APPS) assert.ok(page.includes(name.replaceAll('&', '&amp;')), name);
+  const component = readFileSync(join(SRC, 'components/ConnectFirst.astro'), 'utf8');
+  assert.match(component, /href=\{DESKTOP_HUB_URL\}/);
 });

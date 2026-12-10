@@ -3,6 +3,7 @@
 // double-submit token under forms.ts FORM_FIELD and the grant id under GRANT_FIELD.
 import { CONNECT_PATH } from '../contract.ts';
 import { FORM_FIELD, GRANT_FIELD } from '../forms.ts';
+import { renderPersonalTokenConfigs } from './client-configs.ts';
 import { escapeHtml, frame, hidden, timeCell } from './html.ts';
 import type { ConnectionsView } from './index.ts';
 
@@ -34,7 +35,8 @@ function connectionsTable(view: ConnectionsView): string {
 function createdTokenPanel(created: NonNullable<ConnectionsView['createdToken']>): string {
   return `<div class="secret" role="status"><p><strong>Personal MCP token for ${escapeHtml(created.clientName)} (${escapeHtml(created.label)}):</strong></p>` +
     `<p><code class="u-mono">${escapeHtml(created.token)}</code></p>` +
-    '<p>Copy this bearer token now. It is not shown again.</p></div>';
+    '<p>Copy this bearer token now. It is not shown again.</p>' +
+    `${renderPersonalTokenConfigs(created.token, created.clientName)}</div>`;
 }
 
 function personalTokensSection(view: ConnectionsView): string {
@@ -54,7 +56,7 @@ function personalTokensSection(view: ConnectionsView): string {
     : '';
   const createForm = `<form method="post" action="/connections">${hidden(FORM_FIELD, view.formToken)}${hidden('action', 'create_token')}` +
     '<div class="field"><label for="token-label">Token name</label><input class="input" id="token-label" name="label" required maxlength="80" placeholder="MacBook Pro" autocomplete="off"></div>' +
-    '<div class="field"><label for="token-client">AI app</label><input class="input" id="token-client" name="client_name" required maxlength="80" placeholder="Antigravity / OpenCode / Zed" autocomplete="off"></div>' +
+    '<div class="field"><label for="token-client">AI app</label><input class="input" id="token-client" name="client_name" required maxlength="80" placeholder="Devin / Antigravity / OpenCode / Zed / Goose" autocomplete="off"></div>' +
     `${proposeBox}<div class="actions"><button class="btn btn--primary" type="submit">Create personal token</button></div></form>`;
   return `<section aria-labelledby="personal-tokens-title"><h2 id="personal-tokens-title">Personal MCP tokens</h2>` +
     '<p class="prose">Use a personal bearer token (<span class="u-mono">lgl_...</span>) for CLI tools, IDEs, and open-weight AI clients instead of browser OAuth.</p>' +

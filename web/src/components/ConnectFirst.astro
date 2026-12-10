@@ -8,7 +8,7 @@
 // may connect, orders and reveals it.
 // The Email your IT team buttons live on /connect, which these cards link to; the room keeps no mailto copies.
 import '../styles/connect-first.css';
-import { AI_CARDS, MANAGE_URL } from '../scripts/connect-first.ts';
+import { AI_CARDS, DESKTOP_HUB_URL, MANAGE_URL } from '../scripts/connect-first.ts';
 ---
 
 <section class="ov-ai" data-connect-first data-state="unset" aria-busy="true" aria-labelledby="ov-ai-title">
@@ -34,6 +34,10 @@ import { AI_CARDS, MANAGE_URL } from '../scripts/connect-first.ts';
         ))
       }
     </ul>
+    <p class="ov-ai__more">
+      Using Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose, or Gemini Enterprise?
+      <a href={DESKTOP_HUB_URL}>Open the Desktop AI Hub</a>
+    </p>
   </div>
   <p class="ov-ai__line" id="ov-ai-line">
     Connected: <span data-ov-ai-via></span>. <a href={MANAGE_URL}>Manage</a>

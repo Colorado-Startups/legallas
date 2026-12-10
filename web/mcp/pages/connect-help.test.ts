@@ -290,9 +290,10 @@ test('connect is self-contained: no scripts, no style attributes, no em dashes, 
   assert.ok(!connectHtml.includes('prefers-color-scheme') && connectHtml.includes('color-scheme:light'));
   // 42 KB until #110 (2026-12-01): added personal bearer token wizard, desktop client configs, and ZDR host table.
   // 45 KB until 2026-12-07: added the Gemini Enterprise section and card (the owner's decision of that day).
+  // 48 KB until 2026-12-10: added the 8-app #desktop-apps Desktop AI Hub section (Closes #189).
   for (const [name, page] of [['unset', connectHtml], ['shared registration', sharedHtml], ['pro, shared registration', proHtml]] as const) {
     const bytes = new TextEncoder().encode(page).length;
-    assert.ok(bytes < 48_000, `${name}: ${bytes} bytes`);
+    assert.ok(bytes < 60_000, `${name}: ${bytes} bytes`);
   }
   const labelled = new Set([...connectHtml.matchAll(/<label for="([^"]+)">/g)].map((m) => m[1]));
   for (const m of connectHtml.matchAll(/<input class="input" id="([^"]+)"/g)) assert.ok(labelled.has(m[1]), m[1]);

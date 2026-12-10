@@ -21,6 +21,7 @@ import { KITS } from '../kits.ts';
 import { AGENT_ZIP_PATH, COPILOT_CHECKLIST, SHARED_AGENT_STEPS, cellText, copilotConnectorSection, copilotPackageSection, troubleTable } from './connect-copilot.ts';
 import { HELP_SECTION } from './connect-help.ts';
 import { KEEPS_SECTION } from './connect-keeps.ts';
+import { renderDesktopHubSection, renderWizardClientConfigs } from './client-configs.ts';
 import { CONTACT, escapeHtml, frame } from './html.ts';
 import { SECURITY_PATH } from './security.ts';
 import { CODE_SENDER, CODE_SENDER_IPS, SIGN_IN_CODE_ID } from './sign-in-code.ts';
@@ -131,8 +132,14 @@ h3{font-size:1.0625rem;line-height:1.5rem;margin-top:1.5rem}
 .cx-it h4{margin-top:1.25rem;font:600 0.9375rem/1.375rem var(--font-sans);color:var(--ink)}
 .cx-trouble{margin-top:0.75rem}
 .cx-trouble td{height:auto;padding:0.5rem 0.75rem;vertical-align:top;overflow-wrap:anywhere}
+.cx-desktop-cards{margin:1.5rem 0 0;padding:0;list-style:none;display:grid;gap:0.75rem;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr))}
+.cx-desktop-card{display:flex;flex-direction:column;gap:0.5rem;min-width:0;padding:1rem;border:1px solid var(--border);border-top:3px solid var(--forest);border-radius:var(--radius);background:var(--surface)}
+.cx-desktop-name{margin:0;color:var(--forest);font:600 1.0625rem/1.375rem var(--font-serif)}
+.cx-desktop-meta{margin:0;color:var(--ink-2);font:500 0.8125rem/1.25rem var(--font-sans)}
+.cx-desktop-path{margin:0}
+.cx-desktop-card .cx-note{margin:0;font:400 0.8125rem/1.25rem var(--font-sans)}
 @media (max-width:48rem){.cx-link{padding:1rem}.cx-it>div{padding:0 0.75rem 1rem}}
-@media (forced-colors:active){.cx-link,.cx-it,.cx-card,.cx-kits li{border-color:CanvasText}}`.replace(/\n/g, '');
+@media (forced-colors:active){.cx-link,.cx-it,.cx-card,.cx-desktop-card,.cx-kits li{border-color:CanvasText}}`.replace(/\n/g, '');
 
 /** A main path's steps: the person's own, then whoever turns it on once. connect-panel.test.ts counts both. */
 export interface Steps {
@@ -432,13 +439,8 @@ ${list(OPEN_WEIGHT_STEPS.you)}
 <h4>Personal bearer token (any desktop AI, IDE or CLI)</h4>
 <p>Instead of browser OAuth, open <a href="/connections">Your AI connections</a>, sign in with your room email, and create a personal MCP token (<code>lgl_...</code>). Personal tokens receive standard responses and visual images, and can be revoked anytime.</p>
 <h4>Client configs with a personal token</h4>
-<p><strong>Antigravity</strong> (<code>~/.gemini/antigravity/mcp_config.json</code>):</p>
-<pre class="cx-pre"><code>{"mcpServers":{"legallas":{"serverUrl":"${MCP_RESOURCE}","headers":{"Authorization":"Bearer lgl_YOUR_TOKEN"}}}}</code></pre>
-<p><strong>OpenCode</strong> (<code>~/.config/opencode/opencode.json</code> remote block):</p>
-<pre class="cx-pre"><code>{"mcp":{"legallas":{"type":"remote","url":"${MCP_RESOURCE}","headers":{"Authorization":"Bearer lgl_YOUR_TOKEN"}}}}</code></pre>
-<p><strong>Zed</strong> (<code>settings.json</code> <code>context_servers</code>):</p>
-<pre class="cx-pre"><code>{"context_servers":{"legallas":{"settings":{"url":"${MCP_RESOURCE}","headers":{"Authorization":"Bearer lgl_YOUR_TOKEN"}}}}}</code></pre>
-<p><strong>Goose</strong> (<code>~/.config/goose/config.yaml</code> <code>streamable_http</code>) and <strong>Ollama / CLI</strong>:</p>
+${renderWizardClientConfigs()}
+<p><strong>Ollama / CLI</strong>:</p>
 <pre class="cx-pre"><code>npx mcp-remote ${MCP_RESOURCE} --header "Authorization: Bearer lgl_YOUR_TOKEN"</code></pre>
 <p>Unzip <a href="${SKILL_ZIP_PATH}">the skill folder</a> into <code>~/.agents/skills/</code> for all six kits.</p>
 <h4>Zero-data-retention model hosts</h4>
@@ -565,6 +567,7 @@ ${panel(options)}
 ${KITS_SECTION}
 ${TOOLS.map((tool) => toolSection(tool, options)).join('\n')}
 ${OPEN_WEIGHT}
+${renderDesktopHubSection()}
 ${SIGN_IN}
 ${goodToKnow(options)}
 ${KEEPS_SECTION}
