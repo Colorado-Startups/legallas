@@ -40,6 +40,38 @@ test('only counsel decides, once, before conversion on real SQLite', async () =>
   assert.throws(() => sqlite.prepare("UPDATE directors SET decision = 'remove' WHERE email = ?1").run(IVY), /recorded once/);
 });
 
+test('conversion refuses without an active legal hold, including after a release', async () => {
+  for (const released of [false, true]) {
+    const { db, sqlite } = roomsDb();
+    if (released) {
+      sqlite.prepare('INSERT INTO legal_holds (started_at, started_by) VALUES (?1, ?2)').run(NOW.toISOString(), OWNER);
+      sqlite.prepare('UPDATE legal_holds SET released_at = ?1, released_by = ?2, release_reason = ?3 WHERE id = 1')
+        .run(new Date(NOW.getTime() + 1000).toISOString(), OWNER, 'DOE hold released');
+    }
+    await assert.rejects(convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW),
+      (error: unknown) => error instanceof LitigationError && error.status === 409 && error.code === 'no_active_hold');
+    assert.equal((sqlite.prepare('SELECT count(*) AS n FROM conversions').get() as { n: number }).n, 0);
+    assert.equal((sqlite.prepare('SELECT count(*) AS n FROM room_members WHERE revoked_at IS NOT NULL').get() as { n: number }).n, 0);
+  }
+});
+
+test('a hold released between preflight and batch cannot seal or revoke', async () => {
+  const { db: original, sqlite } = roomsDb();
+  sqlite.prepare('INSERT INTO legal_holds (started_at, started_by) VALUES (?1, ?2)').run(NOW.toISOString(), OWNER);
+  const db = {
+    prepare: original.prepare.bind(original),
+    async batch(statements: D1PreparedStatement[]) {
+      sqlite.prepare('UPDATE legal_holds SET released_at = ?1, released_by = ?2, release_reason = ?3 WHERE id = 1')
+        .run(new Date(NOW.getTime() + 1000).toISOString(), OWNER, 'DOE hold released');
+      return original.batch(statements);
+    },
+  } as D1Database;
+  await assert.rejects(convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW),
+    (error: unknown) => error instanceof LitigationError && error.status === 409 && error.code === 'no_active_hold');
+  assert.equal((sqlite.prepare('SELECT count(*) AS n FROM conversions').get() as { n: number }).n, 0);
+  assert.equal((sqlite.prepare('SELECT count(*) AS n FROM room_members WHERE revoked_at IS NOT NULL').get() as { n: number }).n, 0);
+});
+
 test('atomic conversion seals manifest, preserves kept directors and ends only other deal invites', async () => {
   const { db, sqlite } = roomsDb();
   addRoom(sqlite, MATTER, 'Harbor dispute', ['Deals/Harbor Seed'], 'matter');
@@ -71,6 +103,14 @@ test('atomic conversion seals manifest, preserves kept directors and ends only o
   assert.deepEqual(sqlite.prepare('SELECT actor, action, grant_id, detail_code FROM access_events ORDER BY grant_id').all().map((r) => ({ ...r })),
     [...ended, remove].sort().map((id) => ({ actor: OWNER, action: 'grant_revoked', grant_id: id, detail_code: 'litigation_conversion' })));
 
+  for (const operation of [
+    () => nameDirector(db, OWNER, 'late@fund.example'),
+    () => decideDirector(db, COUNSEL, IVY, 'remove', NOW),
+  ]) {
+    await assert.rejects(operation(), (error: unknown) => error instanceof LitigationError && error.status === 409 && error.code === 'already_converted');
+  }
+  assert.equal((sqlite.prepare("SELECT count(*) AS n FROM directors WHERE email = 'late@fund.example'").get() as { n: number }).n, 0);
+  assert.equal((sqlite.prepare('SELECT decision FROM directors WHERE email = ?1').get(IVY) as { decision: string }).decision, 'keep');
   await assert.rejects(convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW), (e: unknown) => e instanceof LitigationError && e.code === 'already_converted');
 });
 
@@ -81,7 +121,7 @@ test('API permissions and structured status', async (t) => {
     if (error instanceof Error && 'code' in error && error.code === 'ERR_MODULE_NOT_FOUND') return t.skip('Worker npm packages run in CI');
     throw error;
   }
-  const { db } = roomsDb();
+  const { db, sqlite } = roomsDb();
   for (const [role, path, payload] of [
     ['owner', '/api/litigation/directors', { email: IVY }],
     ['counsel', '/api/litigation/directors/decide', { email: IVY, decision: 'keep' }],
@@ -100,4 +140,17 @@ test('API permissions and structured status', async (t) => {
   assert.equal((await route(db, 'counsel', '/api/litigation/directors/decide', { email: IVY, decision: 'remove' })).status, 200);
   assert.deepEqual((await (await route(db, 'counsel', '/api/litigation/status')).json() as { can: object }).can,
     { nameDirector: false, decideDirector: true, convert: false });
+  const withoutHold = await route(db, 'owner', '/api/litigation/convert', { confirm: CONFIRM_PHRASE });
+  assert.equal(withoutHold.status, 409);
+  assert.deepEqual(await withoutHold.json(), { error: 'no_active_hold' });
+  sqlite.prepare('INSERT INTO legal_holds (started_at, started_by) VALUES (?1, ?2)').run(NOW.toISOString(), OWNER);
+  assert.equal((await route(db, 'owner', '/api/litigation/convert', { confirm: CONFIRM_PHRASE })).status, 200);
+  for (const [role, path, payload] of [
+    ['owner', '/api/litigation/directors', { email: 'late@fund.example' }],
+    ['counsel', '/api/litigation/directors/decide', { email: IVY, decision: 'keep' }],
+  ] as const) {
+    const frozen = await route(db, role, path, payload);
+    assert.equal(frozen.status, 409, path);
+    assert.deepEqual(await frozen.json(), { error: 'already_converted' }, path);
+  }
 });

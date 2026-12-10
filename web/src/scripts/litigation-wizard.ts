@@ -37,7 +37,8 @@ async function request(path: string, data?: object): Promise<Status> {
     const problems: Record<string, string> = {
       forbidden: 'Your role cannot record this step.', invalid_confirmation: 'Type the confirmation phrase exactly.',
       unresolved_directors: `Counsel must decide: ${value.emails?.join(', ') ?? 'all named directors'}.`,
-      already_converted: 'This room was already converted.', director_not_pending: 'A decision already exists, or the director was not named.',
+      already_converted: 'This room was already converted.', no_active_hold: 'Start an active legal hold before converting.',
+      director_not_pending: 'A decision already exists, or the director was not named.',
       invalid_email: 'Enter an account email.', invalid_decision: 'Select Keep or Remove.',
     };
     throw new Error(problems[value.error ?? ''] ?? 'The room could not record this step. Try again.');
@@ -84,9 +85,10 @@ function render(state: Status): void {
   }
   form('directors').hidden = !state.can.nameDirector || state.converted;
   form('convert').hidden = !state.can.convert || state.converted;
-  canConvert = state.can.convert && !state.converted && state.unresolvedDirectors.length === 0;
-  say('block', state.converted ? 'The manifest is sealed. No second conversion is permitted.' : state.unresolvedDirectors.length
-    ? `${state.unresolvedDirectors.length} director decisions remain. Counsel must decide before conversion.` : 'All named directors have a decision.');
+  canConvert = state.can.convert && !state.converted && state.hold.active && state.unresolvedDirectors.length === 0;
+  say('block', state.converted ? 'The manifest is sealed. No second conversion is permitted.' : !state.hold.active
+    ? 'Start a legal hold in Step 1 before conversion.' : state.unresolvedDirectors.length
+      ? `${state.unresolvedDirectors.length} director decisions remain. Counsel must decide before conversion.` : 'All named directors have a decision.');
   say('command', state.converted ? 'Invite outside litigation counsel to a Matter Room, then connect their read-only AI for that room.'
     : 'Matter rooms isolate outside counsel’s read-only AI to their shared folders. These workspaces are also available before conversion.');
   updateConfirm();
@@ -124,7 +126,7 @@ form('directors').addEventListener('submit', (event) => {
 });
 form('convert').addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (confirmation.value !== CONFIRM_PHRASE || pending) return;
+  if (confirmation.value !== CONFIRM_PHRASE || pending || !canConvert) return;
   pending = true;
   updateConfirm();
   await change('/api/litigation/convert', { confirm: confirmation.value });
