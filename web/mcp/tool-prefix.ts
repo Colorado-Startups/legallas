@@ -5,10 +5,10 @@
 // instructions, the prompts, a tool's hints and notes), never to case data in a result. With the default prefix it
 // returns its input unchanged, so a server on the default lists exactly what it did before (tool-prefix.test.ts).
 import { DEFAULT_TOOL_PREFIX } from '../worker/room-names.ts';
-import { LAW_TOOL_NAME, PROPOSE_TOOL_NAME, RECORDS_TOOL_NAME, TOOL_NAMES } from './contract.ts';
+import { LAW_TOOL_NAME, PROPOSE_CHECKLIST_TOOL_NAME, PROPOSE_TOOL_NAME, RECORDS_TOOL_NAME, STAGE_SYNC_TOOL_NAME, TOOL_NAMES } from './contract.ts';
 
 /** The part after the prefix of every tool the server can list, longest first so `search_law` wins over `search`. */
-const BASES = [...TOOL_NAMES, LAW_TOOL_NAME, PROPOSE_TOOL_NAME, RECORDS_TOOL_NAME]
+const BASES = [...TOOL_NAMES, LAW_TOOL_NAME, PROPOSE_TOOL_NAME, PROPOSE_CHECKLIST_TOOL_NAME, STAGE_SYNC_TOOL_NAME, RECORDS_TOOL_NAME]
   .map((name) => name.slice(DEFAULT_TOOL_PREFIX.length))
   .sort((a, b) => b.length - a.length);
 /** A whole default tool name; only the prefix is matched, so the replacement keeps the rest of the name. */

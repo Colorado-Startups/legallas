@@ -73,7 +73,15 @@ test('the owner is refused nothing', async () => {
 /** The routes a room adds with a setting: the proposals and the checklist. The walks above see only the core table. */
 const SETTINGS = { PROPOSALS_ENABLED: '1', CHECKLIST_ENABLED: '1' };
 /** Of those, what only the owner may reach: the company's own facts, by the role matrix (setCompany). */
-const OWNER_ONLY_SETTING = new Set(['PUT /api/checklist/company', 'POST /api/proposals/:id/save-to-room']);
+const OWNER_ONLY_SETTING = new Set([
+  'PUT /api/checklist/company',
+  'POST /api/proposals/:id/save-to-room',
+  'GET /api/changesets',
+  'POST /api/changesets/batch',
+  'GET /api/changesets/:id',
+  'POST /api/changesets/:id/approve',
+  'POST /api/changesets/:id/reject',
+]);
 const settingRoutes = () => {
   const core = new Set(roomRoutes().map((route) => `${route.method} ${route.path}`));
   return roomRoutes(SETTINGS).filter((route) => !core.has(`${route.method} ${route.path}`));

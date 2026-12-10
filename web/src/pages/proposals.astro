@@ -22,21 +22,65 @@ import '../styles/proposals.css';
 
     <p class="t-caption prop-status" data-proposals-status role="status"></p>
 
-    <div class="c-table-wrap" data-proposals-list hidden>
-      <table class="c-table prop-table">
-        <caption class="u-vh">Proposals, newest first. Times are in your browser's time zone.</caption>
-        <thead>
-          <tr>
-            <th scope="col">Draft</th>
-            <th scope="col">Proposed by</th>
-            <th scope="col">When</th>
-            <th scope="col">Sources</th>
-            <th scope="col">Status</th>
-          </tr>
-        </thead>
-        <tbody data-proposals-rows></tbody>
-      </table>
+    <div data-proposals-list hidden>
+      <div class="prop-batch" data-proposals-batch hidden>
+        <span class="t-small prop-batch-count" data-proposals-selected-count></span>
+        <button type="button" class="c-button c-button--primary" data-proposals-batch-approve>Approve selected</button>
+        <select class="c-input" data-proposals-batch-reason aria-label="Why reject selected proposals"></select>
+        <button type="button" class="c-button" data-proposals-batch-reject>Reject selected</button>
+        <p class="t-caption prop-note" data-proposals-batch-note role="status"></p>
+      </div>
+      <div class="c-table-wrap">
+        <table class="c-table prop-table">
+          <caption class="u-vh">Proposals, newest first. Times are in your browser's time zone.</caption>
+          <thead>
+            <tr>
+              <th scope="col" class="prop-check-col" data-proposals-check-head hidden>
+                <input type="checkbox" class="prop-check" data-proposals-select-all aria-label="Select all proposals you can decide">
+              </th>
+              <th scope="col">Draft</th>
+              <th scope="col">Proposed by</th>
+              <th scope="col">When</th>
+              <th scope="col">Sources</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody data-proposals-rows></tbody>
+        </table>
+      </div>
     </div>
+
+    <section class="prop-changesets" data-changesets-section hidden aria-labelledby="prop-changesets-title">
+      <h2 id="prop-changesets-title" class="t-h2">Staged changesets</h2>
+      <p class="t-small prop-lede">
+        Structured profile, clause, and checklist updates staged by an AI. Only the room owner approves them.
+      </p>
+      <div class="prop-batch" data-changesets-batch hidden>
+        <span class="t-small prop-batch-count" data-changesets-selected-count></span>
+        <button type="button" class="c-button c-button--primary" data-changesets-batch-approve>Approve selected</button>
+        <select class="c-input" data-changesets-batch-reason aria-label="Why reject selected changesets"></select>
+        <button type="button" class="c-button" data-changesets-batch-reject>Reject selected</button>
+        <p class="t-caption prop-note" data-changesets-batch-note role="status"></p>
+      </div>
+      <div class="c-table-wrap">
+        <table class="c-table prop-table">
+          <caption class="u-vh">Staged changesets, newest first. Times are in your browser's time zone.</caption>
+          <thead>
+            <tr>
+              <th scope="col" class="prop-check-col" data-changesets-check-head hidden>
+                <input type="checkbox" class="prop-check" data-changesets-select-all aria-label="Select all pending changesets">
+              </th>
+              <th scope="col">Changeset</th>
+              <th scope="col">Staged by</th>
+              <th scope="col">When</th>
+              <th scope="col">Updates</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody data-changesets-rows></tbody>
+        </table>
+      </div>
+    </section>
 
     <article class="prop-detail" data-proposals-detail hidden></article>
 

@@ -4,6 +4,7 @@
 // the member whose AI made the proposal. The fixture is invented (Doe v. Harbor Labs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { cleanChangesetMeta, parseChangesetPayload, stageChangeset } from './changesets.ts';
 import type { Env, Member } from './env.ts';
 import { createDraftProposal } from './proposals.ts';
 import { handle } from './room.ts';
@@ -75,6 +76,7 @@ test('off by default: every proposals path answers exactly like a path that does
     const { call } = room(OWNER, enabled);
     const paths: [string, string][] = [
       ['GET', '/api/proposals'],
+      ['POST', '/api/proposals/batch'],
       ['GET', '/api/proposals/abc'],
       ['GET', '/api/proposals/abc/draft'],
       ['GET', '/api/proposals/abc/visual'],
@@ -82,10 +84,15 @@ test('off by default: every proposals path answers exactly like a path that does
       ['POST', '/api/proposals/abc/reject'],
       ['POST', '/api/proposals/abc/save-to-room'],
       ['DELETE', '/api/proposals/abc'],
+      ['GET', '/api/changesets'],
+      ['POST', '/api/changesets/batch'],
+      ['GET', '/api/changesets/abc'],
+      ['POST', '/api/changesets/abc/approve'],
+      ['POST', '/api/changesets/abc/reject'],
     ];
     for (const [method, path] of paths) {
       const got = await snapshot(await call(method, path, method === 'POST' ? {} : undefined));
-      const unknown = await snapshot(await call(method, path.replace('proposals', 'no-such-thing'), method === 'POST' ? {} : undefined));
+      const unknown = await snapshot(await call(method, path.replace(/(?:proposals|changesets)/, 'no-such-thing'), method === 'POST' ? {} : undefined));
       assert.deepEqual(got, unknown, `${enabled} ${method} ${path}`);
       assert.equal(got.status, 404, `${method} ${path}`);
     }
@@ -262,4 +269,113 @@ test('both examples ship with proposals enabled (#106)', () => {
   for (const base of ['wrangler', 'wrangler.mcp'] as const) {
     assert.equal(readWranglerConfig(base, true).config.vars.PROPOSALS_ENABLED, '1', base);
   }
+});
+
+test('POST /api/proposals/batch decides multiple own proposals and rejects non-owned ones per item', async () => {
+  const { env, call, propose, status } = room(OWNER);
+  const counselId = await propose('Counsel draft');
+  const ownOne = await createDraftProposal(
+    env.DB,
+    { member: { email: OWNER, role: 'owner', name: 'Founder' }, via: 'Claude', clientKind: 'claude' },
+    { title: 'Owner draft 1', why: 'Needed.', body: 'Draft 1.', sources: [] },
+    new Date(),
+  );
+  const ownTwo = await createDraftProposal(
+    env.DB,
+    { member: { email: OWNER, role: 'owner', name: 'Founder' }, via: 'Claude', clientKind: 'claude' },
+    { title: 'Owner draft 2', why: 'Needed.', body: 'Draft 2.', sources: [] },
+    new Date(),
+  );
+  assert.ok(ownOne.ok && ownTwo.ok);
+
+  const badAction = await call('POST', '/api/proposals/batch', { action: 'delete', ids: [ownOne.id] });
+  assert.equal(badAction.status, 400);
+  const crossSite = await call('POST', '/api/proposals/batch', { action: 'approve', ids: [ownOne.id] }, { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' });
+  assert.equal(crossSite.status, 403);
+
+  const batch = await call('POST', '/api/proposals/batch', { action: 'approve', ids: [ownOne.id, counselId, ownTwo.id] });
+  assert.equal(batch.status, 200);
+  const result = (await batch.json()) as { approved: number; failed: number; results: { id: string; ok: boolean; error?: string }[] };
+  assert.equal(result.approved, 2);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(result.results, [
+    { id: ownOne.id, ok: true, status: 'approved' },
+    { id: counselId, ok: false, error: 'not_yours' },
+    { id: ownTwo.id, ok: true, status: 'approved' },
+  ]);
+  assert.equal(status(ownOne.id), 'approved');
+  assert.equal(status(counselId), 'pending');
+
+  const counselRoom = room(COUNSEL);
+  const c1 = await counselRoom.propose('Counsel batch reject');
+  const rejected = await counselRoom.call('POST', '/api/proposals/batch', { action: 'reject', reason: 'not_needed', ids: [c1] });
+  assert.equal(rejected.status, 200);
+  assert.equal(((await rejected.json()) as { rejected: number }).rejected, 1);
+  assert.equal(counselRoom.status(c1), 'rejected');
+});
+
+test('/api/changesets routes are owner-only (403 for counsel/stranger) and atomically approve, reject, and batch-decide', async () => {
+  const { env, sqlite, call } = room(OWNER);
+  const meta = cleanChangesetMeta('Sync entity details', 'Recorded from formation filing.');
+  assert.ok(meta);
+  const parsed = parseChangesetPayload(
+    {
+      profile: { companyName: 'Harbor Labs, Inc.', entityType: 'delaware-c-corporation', formationDate: '2026-03-01' },
+      clauses: [{ clauseId: 'vesting', optionKey: 'double_trigger' }],
+    },
+    '2026-04-01',
+  );
+  assert.ok(parsed.ok);
+
+  const s1 = await stageChangeset(env.DB, { member: COUNSEL_MEMBER, via: 'Claude', clientKind: 'claude' }, { ...meta, payload: parsed.value, serialized: parsed.serialized }, new Date());
+  const s2 = await stageChangeset(env.DB, { member: COUNSEL_MEMBER, via: 'Claude', clientKind: 'claude' }, { title: 'Sync 2', summary: 'Second update.', payload: parsed.value, serialized: parsed.serialized }, new Date());
+  assert.ok(s1.ok && s2.ok);
+
+  // Counsel gets 403 on every changeset route even when their own AI staged it.
+  Object.assign(env, { DEV_IDENTITY_EMAIL: COUNSEL });
+  for (const [method, path, body] of [
+    ['GET', '/api/changesets', undefined],
+    ['GET', `/api/changesets/${s1.id}`, undefined],
+    ['POST', `/api/changesets/${s1.id}/approve`, {}],
+    ['POST', `/api/changesets/${s1.id}/reject`, { reason: 'other' }],
+    ['POST', '/api/changesets/batch', { action: 'approve', ids: [s1.id] }],
+  ] as const) {
+    const res = await handle(
+      new Request(`${HOST}${path}`, {
+        method,
+        headers: method === 'GET' ? {} : { Origin: HOST, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    assert.equal(res.status, 403, `counsel ${method} ${path}`);
+  }
+
+  // Owner lists, reads detail, approves s1, rejects s2 via batch.
+  Object.assign(env, { DEV_IDENTITY_EMAIL: OWNER });
+  const listed = (await (await call('GET', '/api/changesets')).json()) as { changesets: { id: string; changes_count: number }[] };
+  assert.equal(listed.changesets.length, 2);
+  assert.equal((await call('GET', '/api/changesets/bad%20id')).status, 404);
+  assert.equal((await call('GET', '/api/changesets/missing-id')).status, 404);
+
+  const detail = await call('GET', `/api/changesets/${s1.id}`);
+  assert.equal(detail.status, 200);
+  const detailBody = (await detail.json()) as { changeset: { status: string; payload: { profile?: { companyName?: string } } } };
+  assert.equal(detailBody.changeset.status, 'pending');
+  assert.equal(detailBody.changeset.payload.profile?.companyName, 'Harbor Labs, Inc.');
+
+  const approved = await call('POST', `/api/changesets/${s1.id}/approve`, {});
+  assert.equal(approved.status, 200);
+  assert.deepEqual(await approved.json(), { status: 'approved' });
+  assert.equal((await call('POST', `/api/changesets/${s1.id}/approve`, {})).status, 409);
+
+  const profileRow = sqlite.prepare('SELECT company_name, entity_type FROM startup_profiles ORDER BY id DESC LIMIT 1').get() as { company_name: string; entity_type: string };
+  assert.deepEqual([profileRow.company_name, profileRow.entity_type], ['Harbor Labs, Inc.', 'delaware-c-corporation']);
+  const clauseRow = sqlite.prepare('SELECT option_key FROM clause_decisions WHERE clause_id = ?').get('vesting') as { option_key: string };
+  assert.equal(clauseRow.option_key, 'double_trigger');
+
+  const batchReject = await call('POST', '/api/changesets/batch', { action: 'reject', reason: 'duplicate', ids: [s2.id] });
+  assert.equal(batchReject.status, 200);
+  assert.equal(((await batchReject.json()) as { rejected: number }).rejected, 1);
 });

@@ -26,6 +26,7 @@ import { routes as entityMatrixRoutes } from './routes/entity-matrix.ts';
 import { routes as fileRoutes } from './routes/files.ts';
 import { routes as holdRoutes } from './routes/hold.ts';
 import { routes as meRoutes } from './routes/me.ts';
+import { routes as changesetRoutes } from './routes/changesets.ts';
 import { routes as proposalRoutes } from './routes/proposals.ts';
 import { routes as profileRoutes } from './routes/profile.ts';
 import { routes as questRoutes } from './routes/quests.ts';
@@ -57,7 +58,7 @@ export const CORE_ROUTES: readonly Route[] = [...meRoutes, ...fileRoutes, ...com
 export function roomRoutes(env?: ProposalSetting & ChecklistSetting): readonly Route[] {
   const routes = [...CORE_ROUTES, ...extensionRoutes()];
   if (env === undefined) return routes;
-  return [...routes, ...(proposalsEnabled(env) ? proposalRoutes : []), ...(checklistEnabled(env) ? checklistRoutes : [])];
+  return [...routes, ...(proposalsEnabled(env) ? [...proposalRoutes, ...changesetRoutes] : []), ...(checklistEnabled(env) ? checklistRoutes : [])];
 }
 
 // A refused person must not load the room's scripts or styles, so these pages use only the front door's public
