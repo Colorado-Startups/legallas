@@ -86,7 +86,8 @@ test('inviteToRoom refuses members and enforces the one role a room kind serves'
   const matter = await createManagedRoom(db, { name: 'Dispute review', kind: 'matter', folders: ['08-Court-Pleadings'] }, NOW, OWNER);
   const counsel = await inviteToRoom(db, matter.id, { email: 'outside@firm.example' }, NOW, OWNER);
   assert.equal(counsel.role, 'counsel');
-  assert.doesNotMatch(counsel.inviteMessage, /Connect your AI first/);
+  assert.match(counsel.inviteMessage, /Connect your AI first/);
+  assert.match(counsel.inviteMessage, /\/connect\?for=counsel/);
   assert.equal(sqlite.prepare('SELECT role FROM room_members WHERE id = ?1').get(counsel.grantId)!.role, 'counsel');
 
   const again = await inviteToRoom(db, ROOM_A, { email: 'new@fund.example', days: 60 }, later, OWNER);
