@@ -87,9 +87,15 @@ import { TIER_SPECS } from '../../scripts/adventure/atelier-model.ts';
           <p class="t-label">Architectural plan</p>
           <h2 id="atl-blueprint-title" class="t-h2">Six-wing Chambers blueprint</h2>
         </div>
-        <span class="c-chip" data-atl-entity-chip>Undecided</span>
+        <div class="atl-arc__chips">
+          <button type="button" class="c-button c-button--quiet" data-atl-view-toggle aria-pressed="false" hidden>
+            2D blueprint
+          </button>
+          <span class="c-chip" data-atl-entity-chip>Undecided</span>
+        </div>
       </div>
 
+      <div class="atl-blueprint-host" data-atl-diorama hidden></div>
       <div class="atl-blueprint-host" data-atl-blueprint>
         <svg class="atelier-blueprint" viewBox="0 0 960 540" role="img" aria-label="Chambers Atelier 6-Wing Architectural Blueprint">
           <rect x="24" y="24" width="912" height="492" rx="6" fill="none" stroke="currentColor" stroke-width="1.5" />
