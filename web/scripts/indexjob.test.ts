@@ -137,6 +137,9 @@ test('without the room\'s record, size still estimates an older iWork file\'s pa
 });
 
 test('an older extractor makes refresh jobs; a changed file does not', () => {
+  assert.ok(EXTRACTOR_VERSION >= 4, 'extractor version bumped past legacy v3');
+  const v3Refresh = indexWork(plan(), manifestAt(3)).jobs;
+  assert.deepEqual(v3Refresh.map((job) => [job.id, job.refresh]).sort(), [['doc-pdf', true], ['doc-png', true]]);
   const refresh = indexWork(plan(), manifestAt(EXTRACTOR_VERSION - 1)).jobs;
   assert.deepEqual(refresh.map((job) => [job.id, job.refresh]).sort(), [['doc-pdf', true], ['doc-png', true]]);
   const changed = indexWork(plan('f'), manifestAt(EXTRACTOR_VERSION)).jobs;
