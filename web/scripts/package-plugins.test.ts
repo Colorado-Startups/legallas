@@ -119,7 +119,7 @@ test('CLI export propagates --mcp-host, --tool-prefix, and --reference-id end to
     const zipMod = await loadModule<{ readZipStore(z: Uint8Array): { name: string; data: Uint8Array }[] }>('mcp/zip.ts');
     const claudeEntries = new Map(zipMod.readZipStore(readFileSync(join(dir, 'claude', 'legallas-claude-plugin.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
     assert.deepEqual(JSON.parse(claudeEntries.get('.mcp.json')!), { mcpServers: { legallas: { type: 'http', url: 'https://mcp.acme.test/mcp' } } });
-    assert.ok(claudeEntries.get('skills/legallas/SKILL.md')!.includes('acme_'), 'Claude skill keeps custom prefix');
+    assert.ok(claudeEntries.get('skills/legallas/references/board.md')!.includes('acme_case_overview'), 'Claude skill references keep custom prefix');
     assert.doesNotMatch(claudeEntries.get('skills/legallas/references/board.md')!, /legallas_[a-z]/);
 
     const codexEntries = new Map(zipMod.readZipStore(readFileSync(join(dir, 'openai-codex', 'legallas-openai-codex.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
