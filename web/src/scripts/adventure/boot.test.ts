@@ -58,3 +58,17 @@ test('boot.ts stays under 4 KB and removes all legacy 3D/Night Citadel reference
   assert.doesNotMatch(src, /night-citadel|stage-3d|quests\.ts|quests-model|three/i);
   assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|style=/i);
 });
+
+test('pure-light 3D diorama loads lazily inside atelier-ui.ts with zero dark-mode or legacy refs', () => {
+  const ui = readFileSync(join(import.meta.dirname, 'atelier-ui.ts'), 'utf8');
+  const diorama = readFileSync(join(import.meta.dirname, 'atelier-3d.ts'), 'utf8');
+  assert.match(ui, /import\('\.\/atelier-3d\.ts'\)/);
+  assert.doesNotMatch(ui, /from\s+['"]three['"]/);
+  assert.match(diorama, /from\s+['"]three['"]/);
+  for (const src of [ui, diorama]) {
+    assert.doesNotMatch(src, /night-citadel|stage-3d|prefers-color-scheme|data-theme=['"]?dark/i);
+    assert.doesNotMatch(src, /innerHTML|insertAdjacentHTML|style=/i);
+    assert.doesNotMatch(src, /—|\u2013|\bcounsel\s+room\b/i);
+    assert.doesNotMatch(src, /[\p{L}\p{N})'"]!(?![=\w])/u);
+  }
+});

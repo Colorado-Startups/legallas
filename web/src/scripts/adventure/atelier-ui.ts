@@ -32,6 +32,7 @@ import {
   type SvgPrimitive,
   type WingId,
 } from './blueprint-svg.ts';
+import type { AtelierDioramaHandle } from './atelier-3d.ts';
 import {
   CLAUSE_DECK,
   evaluateClauseSelection,
@@ -874,14 +875,34 @@ function renderAuditSimulator(root: HTMLElement, state: AtelierState): void {
   if (noticeEl) noticeEl.textContent = report.reviewNotice;
 }
 
+function supportsWebGl(doc: Document): boolean {
+  try {
+    if (typeof WebGLRenderingContext === 'undefined') return false;
+    const canvas = doc.createElement('canvas') as unknown as { getContext?: (id: string, o?: object) => unknown };
+    return typeof canvas?.getContext === 'function' && Boolean(canvas.getContext('webgl2', { antialias: true }) || canvas.getContext('webgl', { antialias: true }));
+  } catch { return false; }
+}
+
 export async function mountAtelier(doc: Document = document): Promise<void> {
   const root = doc.querySelector<HTMLElement>('[data-atelier-root]');
   if (!root) return;
-
   const statusEl = root.querySelector<HTMLElement>('[data-atelier-status]');
-  const setStatus = (text: string) => {
-    if (statusEl) statusEl.textContent = text;
+  const dioramaHost = root.querySelector<HTMLElement>('[data-atl-diorama]');
+  const blueprintHost = root.querySelector<HTMLElement>('[data-atl-blueprint]');
+  const viewToggle = root.querySelector<HTMLButtonElement>('[data-atl-view-toggle]');
+  let diorama: AtelierDioramaHandle | null = null;
+  let show2d = false;
+  const syncBlueprintView = () => {
+    const has3d = diorama !== null;
+    if (dioramaHost) dioramaHost.hidden = !has3d || show2d;
+    if (blueprintHost) blueprintHost.hidden = has3d && !show2d;
+    if (viewToggle) {
+      viewToggle.hidden = !has3d;
+      viewToggle.setAttribute('aria-pressed', String(show2d));
+      viewToggle.textContent = show2d ? '3D diorama' : '2D blueprint';
+    }
   };
+  const setStatus = (text: string) => { if (statusEl) statusEl.textContent = text; };
 
   const todayFallback = new Date().toISOString().slice(0, 10);
   const state: AtelierState = {
@@ -920,6 +941,7 @@ export async function mountAtelier(doc: Document = document): Promise<void> {
       state.selectedWingId = wingId;
       renderAll();
     });
+    diorama?.update(progress, state.selectedWingId);
     renderWingInspector(doc, root, progress, state.selectedWingId);
     hydrateProfileForm(root, state);
     renderClocks(root, progress.clocks);
@@ -1068,8 +1090,20 @@ export async function mountAtelier(doc: Document = document): Promise<void> {
     if (profileStatus) profileStatus.textContent = 'Six starter folders initialized.';
   });
 
-  // Render baseline immediately, then hydrate from live Worker APIs
+  // Render baseline immediately, then lazily mount pure-light 3D diorama and hydrate live Worker APIs
+  viewToggle?.addEventListener('click', () => { show2d = !show2d; syncBlueprintView(); });
   renderAll();
+  if (dioramaHost && supportsWebGl(doc)) {
+    void import('./atelier-3d.ts').then(({ mountAtelierDiorama }) => {
+      diorama = mountAtelierDiorama(dioramaHost, {
+        progress: computeAtelierProgress(state.snapshot, state.today),
+        selectedWingId: state.selectedWingId,
+        onSelectWing: (wingId) => { state.selectedWingId = wingId; renderAll(); },
+        onContextLost: () => { diorama?.dispose(); diorama = null; syncBlueprintView(); },
+      });
+      syncBlueprintView();
+    }).catch(() => { diorama = null; syncBlueprintView(); });
+  }
 
   const [profileRes, starterRes, checklistRes, holdRes, roomsRes, litigationRes] = await Promise.all([
     fetchJsonOptional<ProfileApiResponse>(doc, '/api/profile'),

@@ -24,3 +24,15 @@
   border: var(--hairline) solid var(--rule);
   border-radius: var(--radius);
 }
+
+.company-workspaces { margin-top: var(--space-4); }
+.company-workspaces__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+.company-workspace { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: var(--hairline) solid var(--rule); border-radius: var(--radius); }
+.company-workspace__head, .company-workspace__title-row, .company-workspace__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.company-workspace__head { justify-content: space-between; }
+.company-workspace__icon { flex: none; width: 20px; height: 20px; color: var(--forest); }
+.company-workspace__title, .company-workspace__desc { margin: 0; }
+.company-workspace__desc { color: var(--ink-2); }
+.company-workspace__actions { margin-top: auto; }
+@media (max-width: 56rem) { .company-workspaces__grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); } }
+@media (forced-colors: active) { .company-workspace { border-color: CanvasText; } }
