@@ -1,7 +1,7 @@
 # Use your AI tool with the room
 
-The room has a secure link for AI tools. Add it once, and Claude, Microsoft 365 Copilot, Gemini Enterprise or Harvey
-can search the documents, read pages and cite them back to the room. So can OpenCode with an open-weight model. You keep working in
+The room has a secure link for AI tools. Add it once, and Claude, Microsoft 365 Copilot, Gemini Enterprise, ChatGPT/Codex, Grok Build or Harvey
+can search the documents, read pages and cite them back to the room. So can OpenCode, LM Studio or AnythingLLM with an open-weight model. You keep working in
 the tool you already use. Your AI reads the room live, read-only, signed in as you.
 
 **The setup page:** `https://mcp.room.example.com/connect` (the same steps as these guides, on one public
@@ -26,7 +26,7 @@ already in it.
 
 The invitation links: `https://mcp.room.example.com/connect?for=founder`, `?for=counsel` or `?for=investor`.
 
-For desktop clients and admin setups (Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose, Gemini Enterprise, and Harvey): [desktop-apps.md](desktop-apps.md) and `https://mcp.room.example.com/connect#desktop-apps`.
+For desktop clients and admin setups (Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose, ChatGPT/Codex, Grok Build, LM Studio, AnythingLLM, Gemini Enterprise, and Harvey): [desktop-apps.md](desktop-apps.md) and `https://mcp.room.example.com/connect#desktop-apps`.
 
 ## Ask your AI for a kit
 
@@ -84,6 +84,8 @@ A zero-retention room refuses the apps marked No and holds the rest until the ow
 | Claude apps | 30 days to 5 years; Enterprise: indefinitely | No |
 | Claude Code, zero retention | Nothing | Yes |
 | Microsoft 365 Copilot | Your mailbox | No |
+| ChatGPT / Codex Desktop | Plan retention; API/Enterprise ZDR by agreement | Only under ZDR |
+| Grok Build (ex-Cursor) | Plan retention | Depends on plan |
 | Harvey | Your firm's policy | Partly |
 | OpenCode, open weights | Nothing | Yes |
 

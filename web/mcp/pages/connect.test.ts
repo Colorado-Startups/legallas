@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Zero-dependency unit tests for the 8-app Desktop AI Hub (#desktop-apps on /connect),
+// Zero-dependency unit tests for the 12-app Desktop AI Hub (#desktop-apps on /connect),
 // server-side token-injected config blocks (createdTokenPanel on /connections), and the
 // verified schemas across client-configs.ts, connect.ts, and web/connect/*.md (Closes #189).
 import { test } from 'node:test';
@@ -13,10 +13,23 @@ import { PANEL_ORDER, renderConnectPage } from './connect.ts';
 const CONNECT_DIR = join(import.meta.dirname, '..', '..', 'connect');
 const TOKEN = 'lgl_test_token_1234567890';
 
-test('DESKTOP_APPS defines all 8 desktop and admin apps with verified schemas', () => {
+test('DESKTOP_APPS defines all 12 desktop and admin apps with verified schemas', () => {
   assert.deepEqual(
     DESKTOP_APPS.map((a) => a.id),
-    ['devin', 'claude-desktop', 'copilot-cli', 'antigravity', 'opencode', 'zed', 'goose', 'enterprise-admin'],
+    [
+      'devin',
+      'claude-desktop',
+      'copilot-cli',
+      'antigravity',
+      'opencode',
+      'zed',
+      'goose',
+      'codex',
+      'grok-build',
+      'lmstudio',
+      'anythingllm',
+      'enterprise-admin',
+    ],
   );
 
   const byId = Object.fromEntries(DESKTOP_APPS.map((a) => [a.id, a]));
@@ -74,6 +87,37 @@ test('DESKTOP_APPS defines all 8 desktop and admin apps with verified schemas', 
   assert.ok(goose.includes(`uri: ${MCP_RESOURCE}`));
   assert.ok(goose.includes(`Authorization: "Bearer ${TOKEN}"`));
 
+  const codex = byId.codex!.renderSnippet(TOKEN);
+  assert.equal(byId.codex!.format, 'toml');
+  assert.equal(byId.codex!.configPath, '~/.codex/config.toml or ChatGPT Apps Settings');
+  assert.match(codex, /^\[mcp_servers\.legallas\]\n/);
+  assert.ok(codex.includes(`url = "${MCP_RESOURCE}"`));
+  assert.ok(codex.includes(`Authorization = "Bearer ${TOKEN}"`));
+  assert.equal(byId.codex!.cliCommand, `codex mcp add ${SERVER_NAME} --url ${MCP_RESOURCE}`);
+
+  const grokBuild = byId['grok-build']!.renderSnippet(TOKEN);
+  assert.equal(byId['grok-build']!.format, 'toml');
+  assert.equal(byId['grok-build']!.configPath, '~/.grok/config.toml (fallback: ~/.cursor/mcp.json)');
+  assert.match(grokBuild, /^\[mcp_servers\.legallas\]\n/);
+  assert.ok(grokBuild.includes(`url = "${MCP_RESOURCE}"`));
+  assert.ok(grokBuild.includes(`Authorization = "Bearer ${TOKEN}"`));
+  assert.equal(byId['grok-build']!.cliCommand, `grok mcp add --transport http --header "Authorization: Bearer lgl_YOUR_TOKEN" ${SERVER_NAME} ${MCP_RESOURCE}`);
+
+  const lmstudio = JSON.parse(byId.lmstudio!.renderSnippet(TOKEN));
+  assert.equal(byId.lmstudio!.configPath, '~/.lmstudio/mcp.json');
+  assert.deepEqual(lmstudio.mcpServers[SERVER_NAME], {
+    url: MCP_RESOURCE,
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
+
+  const anythingllm = JSON.parse(byId.anythingllm!.renderSnippet(TOKEN));
+  assert.equal(byId.anythingllm!.configPath, 'anythingllm_mcp_servers.json');
+  assert.deepEqual(anythingllm.mcpServers[SERVER_NAME], {
+    type: 'streamable',
+    url: MCP_RESOURCE,
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
+
   const admin = byId['enterprise-admin']!.renderSnippet(TOKEN);
   assert.ok(admin.includes('Streamable HTTP'));
   assert.ok(admin.includes('OAuth 2.1'));
@@ -83,7 +127,7 @@ test('DESKTOP_APPS defines all 8 desktop and admin apps with verified schemas', 
   assert.ok(admin.includes(GEMINI_ENTERPRISE_CALLBACK));
 });
 
-test('/connect preserves the 5-card .cx-card[data-ai] panel and adds the 8-app #desktop-apps hub with zero scripts', () => {
+test('/connect preserves the 5-card .cx-card[data-ai] panel and adds the 12-app #desktop-apps hub with zero scripts', () => {
   const html = renderConnectPage();
   const panelCards = [...html.matchAll(/<li class="cx-card[^"]*" data-ai="([^"]+)">/g)].map((m) => m[1]);
   assert.deepEqual(panelCards, PANEL_ORDER.counsel);
@@ -133,6 +177,12 @@ test('connect/desktop-apps.md and connect/open-weight.md carry the flat Zed sche
     '~/.copilot/mcp-config.json',
     '~/.config/zed/settings.json',
     '~/.config/goose/config.yaml',
+    '~/.codex/config.toml',
+    '~/.grok/config.toml',
+    '~/.cursor/mcp.json',
+    'grok mcp add --transport http --header',
+    '~/.lmstudio/mcp.json',
+    'anythingllm_mcp_servers.json',
     'streamable_http',
     'OAuth 2.1',
     'case.read',

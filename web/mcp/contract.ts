@@ -30,6 +30,7 @@ export const NOTICE_FIRST = `Read and tick the notice at ${ROOM_ORIGIN}/notice/,
 
 export const SERVER_NAME = STORED_NAME;
 export const SERVER_TITLE = `${instanceName} counsel room`;
+export const SERVER_VERSION = '1.0.0';
 
 /** The one scope a grant carries. Read-only access to what a member sees in the room. */
 export const SCOPE_READ = 'case.read';
@@ -64,14 +65,12 @@ export const CONTROL_PREFIX_FALLBACK = 'DOC';
 export const GEMINI_ENTERPRISE_CALLBACK = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
 
 /**
- * Redirect URIs a client may use. The closed models the room connects are Claude, Microsoft 365 Copilot, Gemini and
- * Harvey (the owner, 2026-12-07; D5 and 2026-10-31 named only Harvey, Microsoft and Claude). Gemini Enterprise's
- * callback for a custom MCP server is an exact default; the consumer Gemini callbacks (gemini.google.com,
- * business.gemini.google, the Gemini CLI loopback) stay off unless MCP_REDIRECT_ALLOW lists them. An entry ending in
- * `/` is a prefix, any other entry is exact. MCP_REDIRECT_ALLOW (comma-separated, same rules) adds entries. Loopback
- * (`http://localhost`, `http://127.0.0.1`, any port and path) is NOT a default: any program on a lawyer's computer
- * could use it, not just Claude Code (security review, 2026-10-02). Add it to MCP_REDIRECT_ALLOW only if the owner
- * wants those connections.
+ * Redirect URIs a client may use. Allowed closed models are Claude, Microsoft 365 Copilot, Gemini Enterprise,
+ * Harvey, OpenAI (ChatGPT/Codex), and SpaceX/xAI (Grok Build, ex-Cursor) (the owner, 2026-12-11, Decision 15).
+ * Meta AI and PRC-hosted AI services remain refused ahead of every list (mcp/redirects.ts). An entry ending in `/`
+ * is a prefix, any other entry is exact. MCP_REDIRECT_ALLOW (comma-separated, same rules) adds entries. Loopback
+ * (`http://localhost`, `http://127.0.0.1`, any port and path) is NOT a default: any program on a member's computer
+ * could use it, so the owner turns it on via /admin/clients or MCP_REDIRECT_ALLOW when needed.
  */
 export const DEFAULT_REDIRECT_ALLOW: readonly string[] = [
   'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect',
@@ -81,14 +80,16 @@ export const DEFAULT_REDIRECT_ALLOW: readonly string[] = [
   GEMINI_ENTERPRISE_CALLBACK,
   'https://harvey.ai/',
   'https://*.harvey.ai/',
+  'https://chatgpt.com/connector_platform_oauth_redirect',
+  'https://chatgpt.com/connector/oauth/',
+  'https://platform.openai.com/apps-manage/oauth',
+  'https://grok.com/oauth/callback',
+  'https://accounts.x.ai/callback',
 ];
 
 /**
- * Origins /mcp accepts without a log line. The three AIs call /mcp server to server and normally send no Origin;
- * a browser page that does is logged (mcp_origin_unlisted, host only) and refused only when MCP_ORIGIN_ENFORCE
- * is "1". An entry starting `*.` matches that host and its subdomains, https only. The views' frames (mcp/apps/views.ts)
- * fetch nothing, but their hosts are listed all the same: Claude's `<hash>.claudemcpcontent.com`, and Copilot's
- * `<hash>.widget-renderer.usercontent.microsoft.com`, which `*.microsoft.com` covers.
+ * Origins /mcp accepts without a log line. Server-to-server callers normally send no Origin; browser pages that
+ * do are logged (mcp_origin_unlisted, host only) and refused only when MCP_ORIGIN_ENFORCE is "1".
  */
 export const ORIGIN_ALLOW: readonly string[] = [
   'https://claude.ai',
@@ -99,6 +100,10 @@ export const ORIGIN_ALLOW: readonly string[] = [
   'https://*.cloud.microsoft',
   'https://*.azure-apim.net',
   'https://*.harvey.ai',
+  'https://chatgpt.com',
+  'https://platform.openai.com',
+  'https://grok.com',
+  'https://accounts.x.ai',
 ];
 
 /** Dynamic registrations expire after this long unused; the library renews an active one (D6's 30 days). */
@@ -163,6 +168,16 @@ export const STAGE_SYNC_TOOL_NAME = 'legallas_stage_sync';
  * (mcp/server.ts listsRecords).
  */
 export const RECORDS_TOOL_NAME = 'legallas_check_public_records';
+
+/** All 14 tools the remote MCP server can register when pro, law, proposals, checklist, and public records are enabled. */
+export const ALL_TOOL_NAMES = [
+  ...TOOL_NAMES,
+  LAW_TOOL_NAME,
+  PROPOSE_TOOL_NAME,
+  PROPOSE_CHECKLIST_TOOL_NAME,
+  STAGE_SYNC_TOOL_NAME,
+  RECORDS_TOOL_NAME,
+] as const;
 
 /**
  * Which AI app a grant belongs to, read from its registered redirect URIs on every call (mcp/server.ts
@@ -424,8 +439,16 @@ export interface ToolDefinition<Schema extends z.ZodObject = z.ZodObject> {
   handler(args: z.infer<Schema>, ctx: ToolContext): Promise<CallToolResult>;
 }
 
+export interface ToolAnnotations {
+  readonly title?: string;
+  readonly readOnlyHint: boolean;
+  readonly destructiveHint: boolean;
+  readonly idempotentHint: boolean;
+  readonly openWorldHint: boolean;
+}
+
 /** Annotations every tool carries: Copilot lists them as read tools and Claude may run them without asking. */
-export const READ_ONLY_ANNOTATIONS = {
+export const READ_ONLY_ANNOTATIONS: ToolAnnotations = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
@@ -437,7 +460,7 @@ export const READ_ONLY_ANNOTATIONS = {
  * lists it as an action. It destroys nothing and reaches nothing outside the room. Every read tool keeps
  * READ_ONLY_ANNOTATIONS.
  */
-export const PROPOSE_ANNOTATIONS = {
+export const PROPOSE_ANNOTATIONS: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,
@@ -448,7 +471,7 @@ export const PROPOSE_ANNOTATIONS = {
  * The public records check's annotations: a propose tool's (it writes a pending request, so Claude asks its user first)
  * that also reaches outside the room, since once the member approves it sends the name to public sites.
  */
-export const RECORDS_ANNOTATIONS = { ...PROPOSE_ANNOTATIONS, openWorldHint: true } as const;
+export const RECORDS_ANNOTATIONS: ToolAnnotations = { ...PROPOSE_ANNOTATIONS, openWorldHint: true } as const;
 
 /** One connection as /connections lists it. */
 export interface ConnectionRow {

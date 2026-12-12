@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Which redirect URIs may receive an authorization code (Claude, Harvey, Microsoft and Gemini Enterprise by default,
-// other Gemini callbacks once configured or allowed by the room owner; Meta AI, Cursor, OpenAI, and xAI remain refused). Checked twice: when a client registers
+// Which redirect URIs may receive an authorization code (Claude, Harvey, Microsoft, Gemini Enterprise, OpenAI ChatGPT/Codex,
+// and SpaceX/xAI Grok Build by default; Meta AI and PRC-hosted AI services remain refused). Checked twice: when a client registers
 // (clientRegistrationCallback) and on every /authorize request, so static and Client ID Metadata Document clients,
 // which never pass through registration, are held to the same list.
 //
@@ -99,16 +99,16 @@ export function isReservedTestHost(host: string): boolean {
 }
 
 /**
- * Hosts of AI apps the room never connects (OpenAI ChatGPT, xAI Grok, Meta AI, and Cursor), each with every
- * subdomain. Refused ahead of every list, so neither MCP_REDIRECT_ALLOW nor the owner's Allow on /admin/clients can
- * let one in. Gemini Enterprise's callback is a default; other Google callbacks and open-weight local apps stay
- * permitted when allowlisted.
+ * Hosts of AI apps the room never connects (Meta AI and PRC-hosted AI services), each with every subdomain.
+ * Refused ahead of every list, so neither MCP_REDIRECT_ALLOW nor the owner's Allow on /admin/clients can let one in.
+ * Per Decision 15 (2026-12-11), OpenAI (openai.com, chatgpt.com, chat.com) and SpaceX/xAI (x.ai, grok.com, x.com,
+ * twitter.com, cursor.com, cursor.sh) are permitted; PRC-hosted data-sovereignty exclusions remain in force.
  */
 export const UNSUPPORTED_AI_HOSTS: readonly string[] = [
-  'openai.com', 'chatgpt.com', 'chat.com',
-  'x.ai', 'grok.com', 'x.com', 'twitter.com',
   'meta.ai', 'meta.com', 'facebook.com', 'instagram.com',
-  'cursor.com', 'cursor.sh',
+  'deepseek.com', 'qwen.ai', 'qwenlm.ai', 'moonshot.cn', 'kimi.ai',
+  'zhipuai.cn', 'bigmodel.cn', 'baichuan-ai.com', 'minimax.chat', 'minimaxi.com',
+  '01.ai', 'lingyiwanwu.com', 'doubao.com', 'volces.com', 'baidu.com', 'aliyun.com', 'aliyuncs.com',
 ];
 
 /** True for a host on UNSUPPORTED_AI_HOSTS or under one. A trailing dot counts the same. */

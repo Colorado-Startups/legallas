@@ -245,18 +245,16 @@ describe('Google: the Gemini Enterprise callback is a default (the owner, 2026-1
 
 test("an unsupported AI's callback is refused whatever MCP_REDIRECT_ALLOW or the owner's Allow says", () => {
   const callbacks = [
-    'https://chatgpt.com/connector_platform_oauth_redirect',
-    'https://chatgpt.com/connector/oauth/abc123',
-    'https://platform.openai.com/apps-manage/oauth',
-    'https://grok.com/oauth/callback',
-    'https://accounts.x.ai/callback',
-    'https://x.com/i/grok/cb',
-    'https://twitter.com/i/grok/cb',
-    'https://chat.com/oauth/callback',
     'https://meta.ai/oauth/callback',
+    'https://meta.com/oauth/callback',
     'https://facebook.com/oauth/callback',
-    'https://cursor.sh/oauth/callback',
-    'https://api.cursor.com/oauth/callback',
+    'https://instagram.com/oauth/callback',
+    'https://deepseek.com/oauth/callback',
+    'https://chat.deepseek.com/oauth/callback',
+    'https://qwen.ai/oauth/callback',
+    'https://kimi.ai/oauth/callback',
+    'https://moonshot.cn/oauth/callback',
+    'https://bigmodel.cn/oauth/callback',
   ];
   const listed = { MCP_REDIRECT_ALLOW: [...callbacks, ...callbacks.map((uri) => `=${uri}`)].join(',') };
   for (const uri of callbacks) assert.equal(isAllowedRedirect(uri, listed), false, uri);
@@ -268,28 +266,50 @@ test("an unsupported AI's callback is refused whatever MCP_REDIRECT_ALLOW or the
   assert.equal(isAllowedRedirect(geminiWeb, { MCP_REDIRECT_ALLOW: `=${geminiWeb}` }), true);
 });
 
+test('Decision 15 (2026-12-11): OpenAI and SpaceX/xAI callbacks are permitted while Meta AI and PRC-hosted AI hosts stay refused', () => {
+  for (const uri of [
+    'https://chatgpt.com/connector_platform_oauth_redirect',
+    'https://chatgpt.com/connector/oauth/abc123',
+    'https://platform.openai.com/apps-manage/oauth',
+    'https://grok.com/oauth/callback',
+    'https://accounts.x.ai/callback',
+  ]) {
+    assert.equal(isAllowedRedirect(uri, none), true, uri);
+  }
+  assert.equal(isAllowedRedirect('https://chatgpt.com/connector/oauth/../evil', none), false);
+  assert.equal(isAllowedRedirect('https://cursor.sh/oauth/callback', { MCP_REDIRECT_ALLOW: 'https://cursor.sh/oauth/callback' }), true);
+});
+
 test('the unsupported hosts cover their subdomains and nothing that merely ends alike', () => {
   for (const host of [
+    'meta.ai',
+    'META.AI.',
+    'meta.com',
+    'facebook.com',
+    'instagram.com',
+    'deepseek.com',
+    'api.deepseek.com',
+    'qwen.ai',
+    'kimi.ai',
+    'moonshot.cn',
+    'zhipuai.cn',
+    'bigmodel.cn',
+  ]) {
+    assert.equal(isUnsupportedAiHost(host), true, host);
+  }
+  for (const host of [
+    'claude.ai',
     'chatgpt.com',
-    'CHATGPT.COM.',
+    'openai.com',
     'chat.com',
     'x.ai',
     'api.x.ai',
     'grok.com',
     'x.com',
     'twitter.com',
-    'meta.ai',
-    'meta.com',
-    'facebook.com',
-    'instagram.com',
     'cursor.com',
     'app.cursor.sh',
-  ]) {
-    assert.equal(isUnsupportedAiHost(host), true, host);
-  }
-  for (const host of [
-    'claude.ai',
-    'notchatgpt.com',
+    'notmeta.ai',
     'max.ai',
     'teams.microsoft.com',
     'app.harvey.ai',
@@ -301,8 +321,10 @@ test('the unsupported hosts cover their subdomains and nothing that merely ends 
   ]) {
     assert.equal(isUnsupportedAiHost(host), false, host);
   }
-  assert.equal(isUnsupportedAiUri('https://chatgpt.com/oauth/client.json'), true);
-  assert.equal(isUnsupportedAiUri('https://cursor.sh/oauth/client.json'), true);
+  assert.equal(isUnsupportedAiUri('https://meta.ai/oauth/client.json'), true);
+  assert.equal(isUnsupportedAiUri('https://deepseek.com/oauth/client.json'), true);
+  assert.equal(isUnsupportedAiUri('https://chatgpt.com/oauth/client.json'), false);
+  assert.equal(isUnsupportedAiUri('https://cursor.sh/oauth/client.json'), false);
   assert.equal(isUnsupportedAiUri('https://vertexaisearch.cloud.google.com/oauth-redirect'), false);
   assert.equal(isUnsupportedAiUri('a-registered-client-id'), false);
   assert.equal(isUnsupportedAiUri(null), false);

@@ -52,7 +52,7 @@ flowchart LR
 
 | Role | Sees | AI |
 |---|---|---|
-| Founder, CEO, exec | Everything (admin) | Claude, Copilot, Harvey or an open-weight model, connected first |
+| Founder, CEO, exec | Everything (admin) | Claude, Copilot, Gemini, ChatGPT/Codex, Grok Build, Harvey or an open-weight model, connected first |
 | Counsel (company or litigation) | Everything | Same |
 | Investor, angel | Most; never privileged | Same |
 
@@ -102,12 +102,10 @@ to a shared data room and a structure it can easily use to review documentation.
 
 | AI | Role |
 |---|---|
-| The member's own AI account: Claude, Microsoft 365 Copilot, Harvey, or an open-weight model on a host they choose | "the heavy question and driving comes from the users OWN account." Connects through the room's remote MCP server |
+| The member's own AI account: Claude, Microsoft 365 Copilot, Gemini Enterprise, ChatGPT/Codex, Grok Build, Harvey, or an open-weight model on a host they choose | "the heavy question and driving comes from the users OWN account." Connects through the room's remote MCP server |
 | gpt-oss-120b on Workers AI in the customer's own Cloudflare (GLM-5.3 Flash until 2026-11-05) | "a simple assister": built-in Ask works out of the box, with cites mapped to documents and checked against the prompt |
 
-Closed models are limited to Claude, Microsoft 365 Copilot, Gemini Enterprise and Harvey (Gemini added 2026-12-07); any
-open-weight model is fine. The default model list never uses a hosted provider run by a Chinese company or hosted in
-China.
+Closed models include Claude, Microsoft 365 Copilot, Gemini Enterprise, Harvey, OpenAI (ChatGPT and Codex, lifted 2026-12-11), and SpaceX/xAI (Grok Build, ex-Cursor, lifted 2026-12-11); any open-weight model is fine. Hosted models run by a Chinese company or hosted in China remain disallowed.
 
 ## Where documents live
 
@@ -146,7 +144,7 @@ What's left of saving back and reading iWork files is on the [Legallas board](ht
  +----------------------------+        | AI Search + Workers AI: search and Ask      |
         |                              | Remote MCP: customer's and firm's own AI    |
  iCloud Drive / OneDrive               +---------------------------------------------+
- (originals stay here)                  Claude, Microsoft 365 Copilot, Harvey (their accounts)
+ (originals stay here)                  Claude, Copilot, Gemini, ChatGPT/Codex, Grok, Harvey (their accounts)
 ```
 
 - **The room** is an Astro site plus a Cloudflare Worker that reaches every service through bindings, so a new instance is a new set of
