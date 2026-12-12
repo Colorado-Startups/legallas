@@ -16,6 +16,7 @@ import {
   saveStartupProfile,
   type StartupProfileInput,
 } from './startup-profile.ts';
+import { isWeekendOrLegalHolidayMs, parseExtraHolidayDays, parseIsoDayMs, section83bDueDate } from './section-83b.ts';
 
 const OWNER = { email: 'founder@example.test' };
 const TODAY = '2026-02-01';
@@ -258,6 +259,22 @@ test('the 83(b) clock derives thirty calendar days from explicit transfer/purcha
     { due: '2026-03-03', daysLeft: 26, status: 'open' },
   );
   assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-20', { transferDate: '2026-01-05' }), { due: '2026-02-20', daysLeft: 19, status: 'open' });
+  // Conservative Federal/D.C. baseline without extraHolidays leaves 2026-06-24 + 30d = 2026-07-24 (Fri) unshifted (#231).
+  assert.deepEqual(await state('2026-06-01', '2026-07-01', false, null, { transferDate: '2026-06-24' }), { due: '2026-07-24', daysLeft: 23, status: 'open' });
+});
+
+test('section83bDueDate keeps Federal/D.C. baseline by default and shifts explicit IRS service-center statewide holidays under 26 CFR 301.7503-1(b) (#231)', () => {
+  assert.equal(section83bDueDate('2026-06-24'), '2026-07-24');
+  // Ogden UT IRS Service Center statewide holiday (Utah Pioneer Day on Fri 2026-07-24) rolls past Sat/Sun to Mon 2026-07-27.
+  assert.equal(section83bDueDate('2026-06-24', { extraHolidays: ['2026-07-24'] }), '2026-07-27');
+
+  const parsed = parseExtraHolidayDays(['2026-07-24', '2026-02-30', 'not-a-date']);
+  const pioneerMs = parseIsoDayMs('2026-07-24');
+  assert.ok(pioneerMs !== null);
+  assert.equal(parsed.size, 1);
+  assert.equal(isWeekendOrLegalHolidayMs(pioneerMs), false);
+  assert.equal(isWeekendOrLegalHolidayMs(pioneerMs, parsed), true);
+  assert.equal(isWeekendOrLegalHolidayMs(pioneerMs, { extraHolidays: ['2026-07-24'] }), true);
 });
 
 test('parseProfileInput rejects printed numbers at the top level and inside nested details', () => {

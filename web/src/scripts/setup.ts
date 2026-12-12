@@ -77,6 +77,7 @@ const previewBodyEl = root.querySelector<HTMLElement>('[data-stp-preview-body]')
 const foundersListEl = root.querySelector<HTMLElement>('[data-stp-founders]');
 const addFounderBtn = root.querySelector<HTMLButtonElement>('[data-stp-add-founder]');
 const equityNoteEl = root.querySelector<HTMLElement>('[data-stp-equity-note]');
+const defaultEquityNote = equityNoteEl?.textContent?.trim() ?? '';
 
 const EMBER_LABELS: Readonly<Record<EmberStatus, string>> = {
   unscheduled: '83(b) unscheduled',
@@ -362,7 +363,7 @@ function hydrateForm(payload: ProfilePayload): void {
     } else if (founderEvent) {
       equityNoteEl.textContent = `Earliest saved date is on founder ${founderEvent.founderName ?? 'entry'} (${founderEvent.key}: ${founderEvent.date}).`;
     } else {
-      equityNoteEl.textContent = 'Starts the 30-day Section 83(b) clock (weekend/holiday moves to next business day).';
+      equityNoteEl.textContent = defaultEquityNote;
     }
   }
 

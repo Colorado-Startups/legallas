@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The matter manifest: what `npm run matter -- build` publishes to R2 (legallas-files, MATTER_KEY) and what
 // GET /api/matter serves. The repo holds only this contract; the manifest itself is matter content built from
-// the client's maps and catalog, outside the repo. Names and enums follow LegallasCore
-// (Sources/LegallasCore/Enums/Enums.swift) so a later Mac-app exporter can write the same file.
+// the client's maps and catalog, outside the repo. Names and enums follow the shared matter contract
+// so external exporters can write the same file.
 // worker/matter.ts (card F2) validates it; scripts/matter/ (card F4) builds it.
 
 export const MATTER_VERSION = 1;
@@ -10,19 +10,19 @@ export const MATTER_VERSION = 1;
 /** The fixed R2 key in the legallas-files bucket. Never in legallas-index, which AI Search reads. */
 export const MATTER_KEY = 'meta/matter.json';
 
-/** LegallasCore EventType without `deadline`: the room shows record facts, never a deadline tracker. */
+/** Shared EventType without `deadline`: the room shows record facts, never a deadline tracker. */
 export const EVENT_TYPES = [
   'filing', 'service', 'pleading', 'discovery', 'meeting', 'communication', 'milestone', 'order', 'custom',
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
-/** LegallasCore ContactRole. */
+/** Shared ContactRole values. */
 export const CONTACT_ROLES = [
   'plaintiff', 'defendant', 'plaintiffCounsel', 'defenseCounsel', 'expert', 'witness', 'courtStaff', 'vendor', 'other',
 ] as const;
 export type ContactRole = (typeof CONTACT_ROLES)[number];
 
-/** LegallasCore ClaimType. */
+/** Shared ClaimType values. */
 export const CLAIM_TYPES = [
   'stateRacketeering', 'civilTheft', 'breachContract', 'breachFiduciaryDuty', 'fraud', 'conversion', 'unjustEnrichment', 'custom',
 ] as const;

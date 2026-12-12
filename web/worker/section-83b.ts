@@ -36,6 +36,11 @@ export interface EquityEventSource {
   founderName?: string;
 }
 
+export interface Section83bHolidayOptions {
+  /** Explicit YYYY-MM-DD statewide legal holidays at the taxpayer's Form 1040/15620 IRS Service Center (26 CFR 301.7503-1(b)). */
+  extraHolidays?: Iterable<string>;
+}
+
 /** Parses a strict YYYY-MM-DD calendar date into UTC midnight milliseconds. */
 export function parseIsoDayMs(day: unknown): number | null {
   if (typeof day !== 'string') return null;
@@ -105,26 +110,43 @@ function legalHolidaysForYear(year: number): Set<number> {
   return holidays;
 }
 
-/** True when UTC midnight `ms` is a Saturday, Sunday, or federal/DC legal holiday under 26 U.S.C. 7503. */
-export function isWeekendOrLegalHolidayMs(ms: number): boolean {
+/** Parses explicit YYYY-MM-DD holiday dates into UTC midnight timestamps for 26 CFR 301.7503-1(b) checks. */
+export function parseExtraHolidayDays(dates?: Iterable<string>): Set<number> {
+  const days = new Set<number>();
+  if (!dates) return days;
+  for (const day of dates) {
+    const ms = parseIsoDayMs(day);
+    if (ms !== null) days.add(ms);
+  }
+  return days;
+}
+
+/** True when UTC midnight `ms` is a weekend, federal/DC legal holiday (26 U.S.C. 7503), or listed service-center holiday (26 CFR 301.7503-1(b)). */
+export function isWeekendOrLegalHolidayMs(ms: number, opts?: Section83bHolidayOptions | Set<number>): boolean {
   const dt = new Date(ms);
   const dow = dt.getUTCDay();
   if (dow === 0 || dow === 6) return true;
   const year = dt.getUTCFullYear();
   if (legalHolidaysForYear(year).has(ms)) return true;
   // Dec 31 can observe next year's Jan 1 New Year's Day when Jan 1 falls on Saturday.
-  return dt.getUTCMonth() === 11 && dt.getUTCDate() === 31 && legalHolidaysForYear(year + 1).has(ms);
+  if (dt.getUTCMonth() === 11 && dt.getUTCDate() === 31 && legalHolidaysForYear(year + 1).has(ms)) return true;
+  if (!opts) return false;
+  const extraDays = opts instanceof Set ? opts : parseExtraHolidayDays(opts.extraHolidays);
+  return extraDays.has(ms);
 }
 
 /**
  * Computes the Section 83(b) postmark deadline: 30 calendar days after `eventDate`, shifted to the next
- * non-weekend, non-legal-holiday business day under 26 U.S.C. 7503 and 26 CFR 301.7503-1.
+ * non-weekend, non-legal-holiday business day under 26 U.S.C. 7503 and 26 CFR 301.7503-1(b) (Federal/D.C.
+ * baseline, plus any explicit `extraHolidays` for the taxpayer's Form 1040/15620 IRS Service Center state).
  */
-export function section83bDueDate(eventDate: string): string | null {
+export function section83bDueDate(eventDate: string, opts?: Section83bHolidayOptions): string | null {
   const startMs = parseIsoDayMs(eventDate);
   if (startMs === null) return null;
+  const extraDays = parseExtraHolidayDays(opts?.extraHolidays);
+  const extraArg = extraDays.size > 0 ? extraDays : undefined;
   let dueMs = startMs + SECTION_83B_DAYS * DAY_MS;
-  while (isWeekendOrLegalHolidayMs(dueMs)) dueMs += DAY_MS;
+  while (isWeekendOrLegalHolidayMs(dueMs, extraArg)) dueMs += DAY_MS;
   return new Date(dueMs).toISOString().slice(0, 10);
 }
 
@@ -186,9 +208,13 @@ export function earliestFounderEquityEvent(details: Readonly<Record<string, unkn
   return best;
 }
 
-/** Stored override when set, otherwise 30 calendar days after earliest equity event shifted per 26 U.S.C. 7503. */
-export function effective83bDue(details: Readonly<Record<string, unknown>> | undefined, override: string | null): string | null {
+/** Stored override when set, otherwise 30 calendar days after earliest equity event shifted per 26 U.S.C. 7503 and 26 CFR 301.7503-1(b). */
+export function effective83bDue(
+  details: Readonly<Record<string, unknown>> | undefined,
+  override: string | null,
+  opts?: Section83bHolidayOptions,
+): string | null {
   if (override) return override;
   const event = earliestEquityEvent(details);
-  return event ? section83bDueDate(event.date) : null;
+  return event ? section83bDueDate(event.date, opts) : null;
 }

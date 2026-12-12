@@ -457,6 +457,8 @@ test('Setup equityEventDate input schedules effective83bDue cleanly without usin
   const setupHtml = readFileSync(path.join(import.meta.dirname, '..', 'pages', 'setup', 'index.astro'), 'utf8');
   assert.match(setupHtml, /name="equityEventDate"/);
   assert.match(setupHtml, /id="equityEventDate"/);
+  assert.match(setupHtml, /Federal\/D\.C\. legal holidays/);
+  assert.match(setupHtml, /26 CFR 301\.7503-1\(b\)/);
 
   const { db } = testDb();
   const owner = { email: 'founder@example.test' };
