@@ -93,15 +93,20 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
   const g = globalThis as Record<string, unknown>;
   if (!options.check) await loadModule('scripts/room-preload.ts');
   if (options.mcpHost?.trim()) g.ROOM_MCP_HOST = options.mcpHost.trim();
-  if (options.toolPrefix?.trim()) g.ROOM_TOOL_PREFIX = options.toolPrefix.trim();
+  const namesMod = await loadModule<RoomNamesMod>('worker/room-names.ts');
+  const resolvedNames = namesMod.roomNames({
+    instanceName: typeof g.ROOM_INSTANCE_NAME === 'string' ? g.ROOM_INSTANCE_NAME : undefined,
+    assistantName: typeof g.ROOM_ASSISTANT_NAME === 'string' ? g.ROOM_ASSISTANT_NAME : undefined,
+    toolPrefix: options.toolPrefix ?? g.ROOM_TOOL_PREFIX,
+  });
+  g.ROOM_TOOL_PREFIX = resolvedNames.toolPrefix;
 
-  const [contract, claude, copilot, zip, configs, namesMod, settings, prefixMod, stored] = await Promise.all([
+  const [contract, claude, copilot, zip, configs, settings, prefixMod, stored] = await Promise.all([
     loadModule<ContractMod>('mcp/contract.ts'),
     loadModule<ClaudePluginMod>('mcp/claude-plugin.ts'),
     loadModule<CopilotPkgMod>('connect/copilot/package.ts'),
     loadModule<ZipMod>('mcp/zip.ts'),
     loadModule<ClientConfigsMod>('mcp/pages/client-configs.ts'),
-    loadModule<RoomNamesMod>('worker/room-names.ts'),
     loadModule<RoomSettingsMod>('worker/room-settings.ts'),
     loadModule<ToolPrefixMod>('mcp/tool-prefix.ts'),
     loadModule<StoredNameMod>('worker/stored-name.ts'),
@@ -112,7 +117,7 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
   const names = namesMod.roomNames({
     instanceName: settings.instanceName,
     assistantName: typeof g.ROOM_ASSISTANT_NAME === 'string' ? g.ROOM_ASSISTANT_NAME : undefined,
-    toolPrefix: options.toolPrefix ?? settings.toolPrefix,
+    toolPrefix: resolvedNames.toolPrefix,
   });
   const appById = new Map(configs.DESKTOP_APPS.map((app) => [app.id, app]));
   const snippet = (id: string): string => {
@@ -277,11 +282,12 @@ export async function validatePluginBundle(
   serverJsonPath = join(REPO_ROOT, 'server.json'),
   options: ValidateOptions = {},
 ): Promise<string[]> {
-  const [contract, claude, copilot, zip, settings, prefixMod, stored, skillData] = await Promise.all([
+  const [contract, claude, copilot, zip, namesMod, settings, prefixMod, stored, skillData] = await Promise.all([
     loadModule<ContractMod>('mcp/contract.ts'),
     loadModule<ClaudePluginMod>('mcp/claude-plugin.ts'),
     loadModule<CopilotPkgMod>('connect/copilot/package.ts'),
     loadModule<ZipMod>('mcp/zip.ts'),
+    loadModule<RoomNamesMod>('worker/room-names.ts'),
     loadModule<RoomSettingsMod>('worker/room-settings.ts'),
     loadModule<ToolPrefixMod>('mcp/tool-prefix.ts'),
     loadModule<StoredNameMod>('worker/stored-name.ts'),
@@ -289,7 +295,7 @@ export async function validatePluginBundle(
   ]);
   const problems: string[] = [];
   const casePatterns = localCasePatterns();
-  const effectivePrefix = options.toolPrefix ?? settings.toolPrefix;
+  const effectivePrefix = namesMod.roomNames({ toolPrefix: options.toolPrefix ?? settings.toolPrefix }).toolPrefix;
 
   const checkText = (label: string, text: string) => {
     if (text.includes(EM_DASH) || text.includes(SPACED_EN_DASH)) problems.push(`${label}: contains em or spaced en dash`);
@@ -386,8 +392,14 @@ async function main(argv: readonly string[]): Promise<number> {
   if (!check) await loadModule('scripts/room-preload.ts');
   const mcpHost = argValue(argv, '--mcp-host')?.trim();
   if (mcpHost) g.ROOM_MCP_HOST = mcpHost;
-  const toolPrefix = argValue(argv, '--tool-prefix')?.trim();
-  if (toolPrefix) g.ROOM_TOOL_PREFIX = toolPrefix;
+  const namesMod = await loadModule<RoomNamesMod>('worker/room-names.ts');
+  const rawPrefix = argValue(argv, '--tool-prefix')?.trim();
+  const resolvedNames = namesMod.roomNames({
+    instanceName: typeof g.ROOM_INSTANCE_NAME === 'string' ? g.ROOM_INSTANCE_NAME : undefined,
+    assistantName: typeof g.ROOM_ASSISTANT_NAME === 'string' ? g.ROOM_ASSISTANT_NAME : undefined,
+    toolPrefix: rawPrefix ?? g.ROOM_TOOL_PREFIX,
+  });
+  g.ROOM_TOOL_PREFIX = resolvedNames.toolPrefix;
 
   const settings = await loadModule<RoomSettingsMod>('worker/room-settings.ts');
   if (!check && !template && isPlaceholderHost(settings.mcpHost)) {
@@ -399,12 +411,12 @@ async function main(argv: readonly string[]): Promise<number> {
   const bundle = await buildPluginBundle({
     check,
     ...(mcpHost ? { mcpHost } : {}),
-    ...(toolPrefix ? { toolPrefix } : {}),
+    toolPrefix: resolvedNames.toolPrefix,
     ...(referenceId.trim() ? { referenceId: referenceId.trim() } : {}),
   });
   const problems = await validatePluginBundle(bundle, join(REPO_ROOT, 'server.json'), {
     requireCopilot: check,
-    ...(toolPrefix ? { toolPrefix } : {}),
+    toolPrefix: resolvedNames.toolPrefix,
   });
   if (problems.length > 0) {
     console.error(`Plugin packaging failed:\n- ${problems.join('\n- ')}`);

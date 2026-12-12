@@ -137,6 +137,16 @@ test('CLI export propagates --mcp-host, --tool-prefix, and --reference-id end to
 
     const grokToml = readFileSync(join(dir, 'grok-build', 'config.toml'), 'utf8');
     assert.ok(grokToml.includes('url = "https://mcp.acme.test/mcp"'));
+
+    // Malformed --tool-prefix (missing trailing underscore) falls back consistently to legallas_* across all outputs.
+    execFileSync(
+      process.execPath,
+      ['scripts/package-plugins.ts', '--out', dir, '--mcp-host', 'mcp.acme.test', '--tool-prefix', 'acme', '--reference-id', 'ref-acme-123'],
+      { cwd: WEB_DIR },
+    );
+    const fallbackCopilot = new Map(zipMod.readZipStore(readFileSync(join(dir, 'copilot', 'legallas-copilot-agent.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
+    const fallbackTools = JSON.parse(fallbackCopilot.get('mcp-tools.json')!) as { tools: { name: string }[] };
+    assert.ok(fallbackTools.tools.every((t) => t.name.startsWith('legallas_')), 'malformed prefix falls back to legallas_');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
