@@ -231,12 +231,13 @@ export async function directTextPages(file: string, name: string, visualText?: V
 }
 
 /**
- * Version of the text LegallasExtract produces. Bump it whenever a change to Sources/LegallasExtraction or
- * Sources/LegallasExtract alters the text for the same file (OCR reading order, retries), so cached text is
+ * Version of the extracted text format and OCR pipeline. Bump it whenever a change to platformExtractor in
+ * extract-windows.ts alters the text for the same file (OCR engine, DPI, reading rules), so cached text is
  * extracted again. 2: tables read row by row, skipped lines re-read, 400 dpi retry. 3: pages whose text layer is
  * thin for the ink on them, or garbage, are OCRed too, and OCR replaces the layer when it reads clearly more.
+ * 4: macOS extraction uses pdfjs-dist text layers with JXA Apple Vision OCR (macosExtractor) instead of LegallasExtract.
  */
-export const EXTRACTOR_VERSION = 3;
+export const EXTRACTOR_VERSION = 4;
 
 /** The version recorded in a cache entry, or null when the entry is not valid JSON (a truncated write heals). */
 function cachedVersion(entry: string): unknown {

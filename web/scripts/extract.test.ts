@@ -3,11 +3,11 @@
 // document paths are synthetic and never read; the fake binary ignores its argument.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { checkIndex, failureCode, formatIndexCheck } from './checkindex.ts';
-import { cachedExtractor, EXTRACT_TIMEOUT_MS, ExtractorUnavailable, legallasExtractor } from './extract.ts';
+import { cachedExtractor, EXTRACT_TIMEOUT_MS, EXTRACTOR_VERSION, ExtractorUnavailable, legallasExtractor } from './extract.ts';
 import { buildIndex, type IndexJob } from './indexjob.ts';
 
 const TIMEOUT_MS = 300;
@@ -105,5 +105,33 @@ test('sync skips a timed-out document for a retry and --check-index counts it as
     await rm(repo, { recursive: true, force: true });
     await rm(cache, { recursive: true, force: true });
     await rm(work, { recursive: true, force: true });
+  }
+});
+
+test('EXTRACTOR_VERSION is at least 4 and cachedExtractor invalidates stale version 3 entries', async () => {
+  assert.ok(EXTRACTOR_VERSION >= 4, 'C4 switched macOS to JXA Vision OCR after version 3');
+  const cache = await mkdtemp(path.join(tmpdir(), 'legallas-cache-v3-'));
+  try {
+    const entryPath = path.join(cache, 'text', `${SHA}.json`);
+    await mkdir(path.dirname(entryPath), { recursive: true });
+    await writeFile(entryPath, JSON.stringify({ version: 3, sha256: SHA, pages: [{ n: 1, text: 'stale v3 text', ocr: true }] }));
+
+    let calls = 0;
+    const extract = cachedExtractor(async () => {
+      calls += 1;
+      return [{ n: 1, text: 'fresh v4 vision text', ocr: true }];
+    }, cache);
+
+    assert.deepEqual(await extract(FILE, SHA), [{ n: 1, text: 'fresh v4 vision text', ocr: true }]);
+    assert.equal(calls, 1, 'stale v3 cache entry must trigger re-extraction');
+    assert.deepEqual(await extract(FILE, SHA), [{ n: 1, text: 'fresh v4 vision text', ocr: true }]);
+    assert.equal(calls, 1, 'rewritten entry is reused on the next call');
+
+    const stored = JSON.parse(await readFile(entryPath, 'utf8')) as { version: number; sha256: string; pages: unknown[] };
+    assert.equal(stored.version, EXTRACTOR_VERSION);
+    assert.equal(stored.sha256, SHA);
+    assert.deepEqual(stored.pages, [{ n: 1, text: 'fresh v4 vision text', ocr: true }]);
+  } finally {
+    await rm(cache, { recursive: true, force: true });
   }
 });
