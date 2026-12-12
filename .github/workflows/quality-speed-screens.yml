@@ -9,7 +9,7 @@
 # request's own code, so it holds no secret and no write scope.
 #
 # A pull request that changes only page folders shoots those pages, the home page and the pages that draw other pages'
-# scores; anything else, and a manual run, shoots every route (.github/scripts/screens_routes.py says how).
+# scores; anything else, and a manual run, shoots every route (.github/scripts/screens-routes.ts says how).
 name: Quality and Speed screens
 
 on:
@@ -39,7 +39,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/home"
           echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
-      # Depth 2: the pull request's merge and its base parent, which is all screens_routes.py diffs.
+      # Depth 2: the pull request's merge and its base parent, which is all screens-routes.ts diffs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -68,7 +68,7 @@ jobs:
           : > "$RUNNER_TEMP/site/favicon.ico"
           python3 -m http.server 3200 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" &
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:3200/favicon.ico
-          routes="$(python3 .github/scripts/screens_routes.py "$RUNNER_TEMP/site")"
+          routes="$(node .github/scripts/screens-routes.ts "$RUNNER_TEMP/site")"
           # shellcheck disable=SC2086
           node web/scripts/dev-shoot.ts --port 3200 --out "$RUNNER_TEMP/shots" --widths 1440,390,375 --variants light,dark \
             --chrome "$(command -v google-chrome)" --strict $routes

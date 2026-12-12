@@ -1,6 +1,6 @@
 # iWork test files
 
-Saved by the real apps from invented text. Rebuild with `make-fixtures.py`, on a Mac with the apps.
+Saved by the real apps from invented text. Rebuild with `make-fixtures.ts`, on a Mac with the apps.
 
 Never commit a file made from one of Apple's templates, or one holding an image: Apple's licence, clause 2.F ([why](../../../docs/design/iwork-reading.md#apples-licence-terms)).
 
