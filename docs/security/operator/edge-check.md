@@ -1,6 +1,6 @@
 # Edge settings record
 
-Template. The settings are in `web/README.md`, "Edge rules: Cloudflare WAF, Free plan", [access management](../access.md)
+Template. The settings are in `web/README.md`, "Edge rules: Cloudflare WAF (Free plan for custom rules; Pro plan for managed rulesets)", [access management](../access.md)
 and [data and network security](../data-and-network.md), which win. Run `npm run harden -- --check` from `web/`; it
 reads the settings and changes nothing. Copy each row's result here: `pass`, `drift`, `warn` or `error`.
 

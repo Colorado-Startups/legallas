@@ -35,8 +35,7 @@ Once the room's owner has turned on desktop apps (next section):
 
 ## What the room's owner does once
 
-1. Allow desktop apps: add `http://127.0.0.1` to `MCP_REDIRECT_ALLOW` in the room's MCP settings (`web/wrangler.mcp.jsonc`),
-   then deploy. Any program on a member's computer can then start a sign-in, so leave it out until a member needs it.
+1. Allow desktop loopback OAuth: on `/admin/clients`, choose **Enable loopback OAuth** (`LOOPBACK_KV_KEY`, which enables both `http://localhost` and `http://127.0.0.1` without redeploying). Or add `http://localhost` (Claude Code's loopback host) to `MCP_REDIRECT_ALLOW` in `web/wrangler.mcp.jsonc` and deploy. Loopback entries in `web/mcp/redirects.ts` match any port and path on that exact host (`http://127.0.0.1` does not cover `http://localhost`). Any program on a member's computer can then start a sign-in, so leave loopback off until a member needs it.
 2. In a room set to zero retention only (`AI_POLICY` set to `"zdr"`, `mcp/retention.ts`): check with the member that steps 1 to 4
    above are done, then add their Claude Code client ID (listed on `/admin/clients` after their first sign-in) to
    `AI_ZDR_CLIENTS` as `member@example.com client-id`, which confirms it for that member only, and deploy. Until then the room refuses it: "the room owner hasn't confirmed this app keeps nothing".
