@@ -126,7 +126,7 @@ jobs:
           node-version: 24
       # A drill measures nothing: an event lanes.ts doesn't name takes no lanes. The jobs against the sample room cost
       # money, so they take the scheduled run and a manual one on main, never a merge or a drill. On main, the lanes that
-      # read with the App's token move to `collect-app` (.github/scripts/app_lanes.py).
+      # read with the App's token move to `collect-app` (.github/scripts/app-lanes.ts).
       - name: Lanes
         id: lanes
         env:
@@ -135,7 +135,7 @@ jobs:
           ONLY_PAGE: ${{ inputs.page }}
         run: |
           node quality-speed/core/lanes.ts --event "$EVENT_NAME" --weekday "$(date -u +%u)" --page "$ONLY_PAGE" > "$RUNNER_TEMP/lanes.txt"
-          python3 .github/scripts/app_lanes.py "$RUNNER_TEMP/lanes.txt" "$ON_MAIN" >> "$GITHUB_OUTPUT"
+          node .github/scripts/app-lanes.ts "$RUNNER_TEMP/lanes.txt" "$ON_MAIN" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_REF" = refs/heads/main ] && { [ "$EVENT_NAME" = schedule ] || [ "$EVENT_NAME" = workflow_dispatch ]; }; then
             echo "live-tests=true" >> "$GITHUB_OUTPUT"
           fi
@@ -620,7 +620,7 @@ jobs:
 
   # The Settings, Projects and GitHub App lanes, which read what the job's own token can't: with an installation token of
   # the org's Legallas Automation App, read levels only, made per lane and revoked when the job ends. Its key is in
-  # environment `settings`, which only main reaches, so this job runs on main only (off main, app_lanes.py leaves those
+  # environment `settings`, which only main reaches, so this job runs on main only (off main, app-lanes.ts leaves those
   # lanes in `collect` and `collect-hosted`). GitHub-hosted, because it holds a secret. The token reaches only its lane's
   # Collect step, never a log. Permissions: quality-speed/pages/github-app/expected.json.
   collect-app:

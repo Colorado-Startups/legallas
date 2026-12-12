@@ -237,12 +237,16 @@ jobs:
       - name: Inputs passed tests
         if: steps.changed.outputs.workflows == 'true'
         run: python3 .github/scripts/inputs_passed_test.py
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changed.outputs.web == 'true' || steps.changed.outputs.quality_speed == 'true' || steps.changed.outputs.workflows == 'true'
+        with:
+          node-version: 24
       - name: App lanes tests
         if: steps.changed.outputs.workflows == 'true'
-        run: python3 .github/scripts/app_lanes_test.py
+        run: node --test .github/scripts/app-lanes.test.ts
       - name: Screens routes tests
         if: steps.changed.outputs.workflows == 'true'
-        run: python3 .github/scripts/screens_routes_test.py
+        run: node --test .github/scripts/screens-routes.test.ts
       - name: CI concurrency tests
         if: steps.changed.outputs.workflows == 'true'
         run: python3 .github/scripts/ci_concurrency_test.py
@@ -255,10 +259,6 @@ jobs:
       - name: Claude settings tests
         if: steps.changed.outputs.workflows == 'true'
         run: .github/scripts/claude-settings-test.sh
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.changed.outputs.web == 'true' || steps.changed.outputs.quality_speed == 'true'
-        with:
-          node-version: 24
       # The Quality and Speed site (quality-speed/). Its tests and folder check
       # import only node: built-ins, so they run with no install; the type check
       # installs TypeScript alone, from its own lockfile, with no install scripts.

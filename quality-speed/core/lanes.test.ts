@@ -223,7 +223,7 @@ test('the real plan holds no private page, no private lane and no lane that take
   for (const row of rows) assert.ok(isPublicLane(row.slug, row.lane), `${row.slug}/${row.lane}`);
   assert.deepEqual(PRIVATE_LANES, ['security/keys']);
   assert.equal(rows.some((row) => row.slug === 'security' && row.lane === 'keys'), false);
-  // quality-speed.yml's admin-read runs only for an admin lane outside the App's pages (.github/scripts/app_lanes.py).
+  // quality-speed.yml's admin-read runs only for an admin lane outside the App's pages (.github/scripts/app-lanes.ts).
   assert.deepEqual(rows.filter((row) => row.admin && !['settings', 'projects', 'github-app'].includes(row.slug)), []);
   // Fail closed: a page is public only by being named, so every page is one or the other.
   assert.equal(PUBLIC_PAGES.length, 30);
