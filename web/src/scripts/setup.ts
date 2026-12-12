@@ -609,9 +609,7 @@ export function readFormPayload(
         : undefined;
   if (founders !== undefined) {
     detailsOut.founders = founders;
-    if (baseline && typeof rawFounders !== 'string' && founders.some((f) => f.previousIndex !== undefined)) {
-      out.founderBaseline = baseline.founderBaseline;
-    }
+    if (baseline) out.founderBaseline = baseline.founderBaseline;
   }
   if (Object.keys(detailsOut).length > 0) out.details = detailsOut;
   return out;

@@ -765,12 +765,18 @@ function matchUniqueByKey(
   return existing.findIndex((candidate, j) => !used.has(j) && founderMergeKey(candidate) === key);
 }
 
+function storedFounderEntries(details: StartupProfileDetails): unknown[] {
+  const raw: unknown = details.founders ?? details.founderNames;
+  if (typeof raw === 'string') return raw.split(',').map((name) => name.trim()).filter(Boolean);
+  return Array.isArray(raw) ? raw : [];
+}
+
 function mergeFounders(existing: unknown, incoming: unknown, founderBaseline?: readonly string[]): unknown {
   if (!Array.isArray(incoming)) return incoming;
   const cleaned = incoming.map(stripFounderMeta);
   const metaList = incoming.map(founderMatchMeta);
   const existingList = Array.isArray(existing) ? existing : [];
-  if (founderBaseline !== undefined && metaList.some((m) => m.previousIndex !== null) && !founderKeySequenceMatch(existingList, founderBaseline)) {
+  if (founderBaseline !== undefined && !founderKeySequenceMatch(existingList, founderBaseline)) {
     throw new ProfileSaveError('stale_founders', 409);
   }
   if (existingList.length === 0) return cleaned;
@@ -843,7 +849,7 @@ function mergedDetails(current: StartupProfileDetails, incoming: StartupProfileD
   if (incoming === undefined) return current;
   const next: StartupProfileDetails = { ...current, ...definedEntries(incoming) };
   if (incoming.founders !== undefined) {
-    next.founders = mergeFounders(current.founders, incoming.founders, founderBaseline) as StartupFounder[];
+    next.founders = mergeFounders(storedFounderEntries(current), incoming.founders, founderBaseline) as StartupFounder[];
   }
   return next;
 }

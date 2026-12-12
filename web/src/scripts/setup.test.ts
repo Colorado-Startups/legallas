@@ -201,21 +201,22 @@ test('readFormPayload preserves founder attributes on row edit and creates fresh
   ]);
 
   // Replacing Maya Chen with Mark Chen or Remove + Add same name must never inherit the removed founder's fields.
-  const mayaBase = await saveStartupProfile(
-    db,
-    owner,
-    { details: { founders: [{ name: 'Maya Chen', email: 'maya@example.test', transferDate: '2026-01-10' }] } },
-    new Date('2026-01-22T00:00:00.000Z'),
-  );
-  for (const [payload, expectedName] of [
-    [readFormPayload(fd({}), false, mayaBase, undefined, [{ name: 'Mark Chen' }]), 'Mark Chen'],
-    [readFormPayload(fd({ founders: 'Mark Chen' }), false, mayaBase), 'Mark Chen'],
-    [readFormPayload(fd({}), false, mayaBase, undefined, [{ name: 'Maya Chen' }]), 'Maya Chen'],
+  for (const [buildPayload, expectedName] of [
+    [(b: StartupProfileView) => readFormPayload(fd({}), false, b, undefined, [{ name: 'Mark Chen' }]), 'Mark Chen'],
+    [(b: StartupProfileView) => readFormPayload(fd({ founders: 'Mark Chen' }), false, b), 'Mark Chen'],
+    [(b: StartupProfileView) => readFormPayload(fd({}), false, b, undefined, [{ name: 'Maya Chen' }]), 'Maya Chen'],
   ] as const) {
-    const parsedReplace = parseProfileInput(payload, '2026-01-23');
+    const mayaDb = testDb().db;
+    const mayaBase = await saveStartupProfile(
+      mayaDb,
+      owner,
+      { details: { founders: [{ name: 'Maya Chen', email: 'maya@example.test', transferDate: '2026-01-10' }] } },
+      new Date('2026-01-22T00:00:00.000Z'),
+    );
+    const parsedReplace = parseProfileInput(buildPayload(mayaBase), '2026-01-23');
     assert.equal(parsedReplace.ok, true);
     if (!parsedReplace.ok) throw new Error('expected valid replace payload');
-    const replaced = await saveStartupProfile(db, owner, parsedReplace.value, new Date('2026-01-23T00:00:00.000Z'));
+    const replaced = await saveStartupProfile(mayaDb, owner, parsedReplace.value, new Date('2026-01-23T00:00:00.000Z'));
     assert.deepEqual(replaced.details.founders, [{ name: expectedName }]);
     assert.equal(replaced.election83bDue, null);
   }
@@ -228,7 +229,10 @@ test('readFormPayload preserves founder attributes on row edit and creates fresh
     new Date('2026-01-24T00:00:00.000Z'),
   );
   const addSame = readFormPayload(fd({}), false, oneAlex, undefined, [...founderRowsFromProfile(oneAlex), { name: 'Alex Kim' }]);
-  assert.deepEqual(addSame, { details: { founders: [{ name: 'Alex Kim' }, { name: 'Alex Kim', isNew: true }] } });
+  assert.deepEqual(addSame, {
+    founderBaseline: ['Alex Kim'],
+    details: { founders: [{ name: 'Alex Kim' }, { name: 'Alex Kim', isNew: true }] },
+  });
   const parsedAddSame = parseProfileInput(addSame, '2026-01-25');
   assert.equal(parsedAddSame.ok, true);
   if (!parsedAddSame.ok) throw new Error('expected valid second same-name payload');
@@ -237,6 +241,59 @@ test('readFormPayload preserves founder attributes on row edit and creates fresh
     { name: 'Alex Kim', email: 'alex1@example.test', transferDate: '2026-01-12' },
     { name: 'Alex Kim' },
   ]);
+
+  // Add-only isNew save (zero positional hints) emits founderBaseline and returns 409 without erasing an out-of-tab proposal's equity date.
+  const singleFounderDb = testDb().db;
+  const averyOnly = await saveStartupProfile(
+    singleFounderDb,
+    owner,
+    { details: { founders: [{ name: 'Avery Founder', email: 'avery@example.test' }] } },
+    new Date('2026-01-25T00:00:00.000Z'),
+  );
+  const staleAddOnly = readFormPayload(fd({}), false, averyOnly, undefined, [...founderRowsFromProfile(averyOnly), { name: 'Sam Lee' }]);
+  assert.deepEqual(staleAddOnly, {
+    founderBaseline: ['Avery Founder'],
+    details: { founders: [{ name: 'Avery Founder' }, { name: 'Sam Lee', isNew: true }] },
+  });
+  await saveStartupProfile(
+    singleFounderDb,
+    owner,
+    {
+      details: {
+        founders: [
+          { name: 'Avery Founder', email: 'avery@example.test' },
+          { name: 'Sam Lee', transferDate: '2026-01-10' },
+        ],
+      },
+    },
+    new Date('2026-01-25T06:00:00.000Z'),
+  );
+  const parsedStaleSame = parseProfileInput(staleAddOnly, '2026-01-25');
+  assert.equal(parsedStaleSame.ok, true);
+  if (!parsedStaleSame.ok) throw new Error('expected valid stale add payload');
+  await assert.rejects(
+    saveStartupProfile(singleFounderDb, owner, parsedStaleSame.value, new Date('2026-01-25T12:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
+  const afterStale = await readStartupProfile(singleFounderDb, '2026-01-25');
+  assert.equal((afterStale.details.founders?.[1] as Record<string, unknown>)?.transferDate, '2026-01-10');
+  assert.equal(afterStale.election83bDue, '2026-02-09');
+
+  // Legacy comma-separated details.founders and details.founderNames normalize cleanly on rename.
+  for (const legacy of [
+    { founders: 'Avry Founder, Jordan Founder' as unknown as StartupProfileView['details']['founders'] },
+    { founderNames: 'Avry Founder, Jordan Founder' },
+  ]) {
+    const legacyDb = testDb().db;
+    const seededLegacy = await saveStartupProfile(legacyDb, owner, { details: legacy }, new Date('2026-01-25T00:00:00.000Z'));
+    const legacyRows = founderRowsFromProfile(seededLegacy);
+    legacyRows[0]!.name = 'Avery Founder';
+    const legacyParsed = parseProfileInput(readFormPayload(fd({}), false, seededLegacy, undefined, legacyRows), '2026-01-26');
+    assert.equal(legacyParsed.ok, true);
+    if (!legacyParsed.ok) throw new Error('expected valid legacy rename');
+    const savedLegacy = await saveStartupProfile(legacyDb, owner, legacyParsed.value, new Date('2026-01-26T00:00:00.000Z'));
+    assert.deepEqual(savedLegacy.details.founders, [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }]);
+  }
 
   // Unrelated field saves preserve unnamed hidden founder records instead of marking founders dirty (#218/#219).
   const hiddenFounder = await saveStartupProfile(
@@ -275,6 +332,7 @@ test('duplicate founder names keep row identity, reject flat ambiguity and stale
   // Flat FormData string with duplicate Alex Kim must emit no positional hints and reject ambiguously.
   const flatPayload = readFormPayload(fd({ founders: 'Sam Lee, Alex A. Kim, Alex Kim' }), false, seeded);
   assert.deepEqual(flatPayload, {
+    founderBaseline: ['Alex Kim', 'Alex Kim'],
     details: {
       founders: [{ name: 'Sam Lee' }, { name: 'Alex A. Kim' }, { name: 'Alex Kim' }],
     },
