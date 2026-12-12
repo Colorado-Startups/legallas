@@ -15,7 +15,18 @@ export interface ManifestRow {
   removed_at: string | null;
 }
 
-const MANIFEST_SQL = 'SELECT id, control_seq, sha256, etag, size, source, removed_at FROM documents ORDER BY control_seq, id';
+const SNAPSHOT_EXPR =
+  "(SELECT count(*) || ':' || COALESCE(max(rowid), 0) || ':' || COALESCE(sum(rowid), 0) || ':' || " +
+  "COALESCE(sum(COALESCE(control_seq, -1)), 0) || ':' || COALESCE(max(COALESCE(control_seq, -1)), -1) || ':' || " +
+  "COALESCE(sum(size), 0) || ':' || count(removed_at) || ':' || COALESCE(max(removed_at), '') || ':' || " +
+  "COALESCE(max(updated_at), '') || ':' || count(sha256) || ':' || COALESCE(max(sha256), '') || ':' || " +
+  "COALESCE(min(sha256), '') || ':' || count(etag) || ':' || COALESCE(max(etag), '') || ':' || " +
+  "COALESCE(sum(length(id) + COALESCE(length(sha256), 0) * 3 + COALESCE(length(etag), 0) * 7 + " +
+  'length(source) * 11 + COALESCE(length(removed_at), 0) * 13 + COALESCE(unicode(substr(sha256, 1, 1)), 0) * 17 + ' +
+  'COALESCE(unicode(substr(sha256, 32, 1)), 0) * 41 + COALESCE(unicode(substr(sha256, length(sha256), 1)), 0) * 19 + ' +
+  'COALESCE(unicode(substr(etag, 1, 1)), 0) * 23 + COALESCE(unicode(substr(source, 1, 1)), 0) * 29 + ' +
+  'COALESCE(unicode(substr(id, 1, 1)), 0) * 31 + COALESCE(unicode(substr(id, length(id), 1)), 0) * 37), 0) FROM documents)';
+const MANIFEST_SQL = `SELECT id, control_seq, sha256, etag, size, source, removed_at, ${SNAPSHOT_EXPR} AS _snap FROM documents ORDER BY control_seq, id`;
 const LIVE = "role = 'investor' AND revoked_at IS NULL AND room_id IN (SELECT id FROM rooms WHERE kind = 'deal') AND email NOT IN (SELECT email FROM directors WHERE decision = 'keep')";
 const EVENTS = '(SELECT count(*) FROM access_events) + (SELECT count(*) FROM audit_log)';
 const UNRESOLVED = 'EXISTS (SELECT 1 FROM directors WHERE decision IS NULL)';
@@ -32,6 +43,10 @@ export class LitigationError extends Error {
     this.status = status;
     this.emails = emails;
   }
+}
+
+interface SnapshotRow extends ManifestRow {
+  _snap: string;
 }
 
 export async function manifestHashWeb(rows: readonly ManifestRow[]): Promise<string> {
@@ -126,22 +141,26 @@ export async function convertToLitigationRoom(db: D1Database, actorEmail: string
   const id = status.conversion?.id ?? crypto.randomUUID();
   const actor = status.conversion?.actor ?? actorEmail;
   const at = now.toISOString();
-  const { results: manifest } = await db.prepare(MANIFEST_SQL).all<ManifestRow>();
+  const { results: manifest } = await db.prepare(MANIFEST_SQL).all<SnapshotRow>();
   const hash = await manifestHashWeb(manifest);
+  const snapshot = manifest[0]?._snap ?? null;
+  const snapshotMatches = snapshot === null ? '(SELECT count(*) FROM documents) = 0' : `(SELECT count(*) FROM documents) = ?5 AND ${SNAPSHOT_EXPR} = ?6`;
   const open = 'EXISTS (SELECT 1 FROM conversions WHERE id = ?1 AND finished_at IS NULL)';
   const endedNoEvent = "role = 'investor' AND room_id IN (SELECT id FROM rooms WHERE kind = 'deal') AND revoked_by = ?2 AND revoked_at >= (SELECT started_at FROM conversions WHERE id = ?1) AND NOT EXISTS (SELECT 1 FROM access_events e WHERE e.grant_id = room_members.id AND e.action = 'grant_revoked')";
+  const insertStmt = db.prepare(`INSERT INTO conversions (id, actor, started_at, manifest_sha256, documents, comments, invitations, events_before) SELECT ?1, ?2, ?3, ?4, ?5, (SELECT count(*) FROM comments), (SELECT count(*) FROM room_members), ${EVENTS} WHERE NOT EXISTS (SELECT 1 FROM conversions) AND NOT ${UNRESOLVED} AND ${ACTIVE_HOLD} AND ${snapshotMatches}`);
   const [insert] = await db.batch([
-    db.prepare(`INSERT INTO conversions (id, actor, started_at, manifest_sha256, documents, comments, invitations, events_before) SELECT ?1, ?2, ?3, ?4, (SELECT count(*) FROM documents), (SELECT count(*) FROM comments), (SELECT count(*) FROM room_members), ${EVENTS} WHERE NOT EXISTS (SELECT 1 FROM conversions) AND NOT ${UNRESOLVED} AND ${ACTIVE_HOLD}`).bind(id, actor, at, hash),
+    snapshot === null ? insertStmt.bind(id, actor, at, hash, 0) : insertStmt.bind(id, actor, at, hash, manifest.length, snapshot),
     db.prepare(`UPDATE room_members SET revoked_at = ?3, revoked_by = ?2 WHERE ${LIVE} AND ${open} AND NOT ${UNRESOLVED} AND ${ACTIVE_HOLD}`).bind(id, actor, at),
     db.prepare(`INSERT INTO access_events (actor, action, room_id, grant_id, subject_email, detail_code) SELECT ?2, 'grant_revoked', room_id, id, email, '${CONVERSION_CODE}' FROM room_members WHERE ${endedNoEvent} AND ${open} AND ${ACTIVE_HOLD}`).bind(id, actor),
     db.prepare(`UPDATE conversions SET finished_at = ?3, events_after = ${EVENTS}, investors_out = (SELECT count(*) FROM access_events WHERE action = 'grant_revoked' AND detail_code = '${CONVERSION_CODE}') WHERE id = ?1 AND finished_at IS NULL AND NOT ${UNRESOLVED} AND ${ACTIVE_HOLD} AND NOT EXISTS (SELECT 1 FROM room_members WHERE ${LIVE}) AND NOT EXISTS (SELECT 1 FROM room_members WHERE ${endedNoEvent})`).bind(id, actor, at),
   ]);
   const done = await readLitigationStatus(db);
-  // A hold released after preflight makes every statement a no-op; never claim the act completed.
+  // A hold released or document write after preflight makes every statement a no-op; never claim the act completed.
   if (!status.conversion && !insert?.meta.changes) {
     if (!done.hold.active) throw new LitigationError('no_active_hold', 409);
     if (done.unresolvedDirectors.length) throw new LitigationError('unresolved_directors', 409, done.unresolvedDirectors);
-    throw new LitigationError('already_converted', 409);
+    if (done.conversion) throw new LitigationError(done.converted ? 'already_converted' : 'conversion_incomplete', 409);
+    throw new LitigationError('manifest_changed', 409);
   }
   if (done.unresolvedDirectors.length) throw new LitigationError('unresolved_directors', 409, done.unresolvedDirectors);
   if (!done.converted && !done.hold.active) throw new LitigationError('no_active_hold', 409);

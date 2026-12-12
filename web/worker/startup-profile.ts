@@ -610,6 +610,50 @@ function storedFromCompany(company: CompanyRecord): StoredProfile {
   };
 }
 
+function founderMergeKey(entry: unknown): string {
+  if (typeof entry === 'string') return entry.trim().toLowerCase();
+  if (typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string') {
+    return entry.name.trim().toLowerCase();
+  }
+  return '';
+}
+
+function definedEntries(record: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+function mergeFounders(existing: unknown, incoming: unknown): unknown {
+  if (!Array.isArray(incoming) || !Array.isArray(existing) || existing.length === 0) return incoming;
+  const used = new Set<number>();
+  return incoming.map((entry) => {
+    const key = founderMergeKey(entry);
+    if (!key) return entry;
+    const idx = existing.findIndex((candidate, i) => !used.has(i) && founderMergeKey(candidate) === key);
+    if (idx < 0) return entry;
+    used.add(idx);
+    const prev = existing[idx];
+    if (typeof prev !== 'object' || prev === null || Array.isArray(prev)) return entry;
+    if (typeof entry === 'string') return { ...prev, name: entry.trim() };
+    if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
+      return { ...prev, ...definedEntries(entry as Record<string, unknown>) };
+    }
+    return entry;
+  });
+}
+
+function mergedDetails(current: StartupProfileDetails, incoming: StartupProfileDetails | undefined): StartupProfileDetails {
+  if (incoming === undefined) return current;
+  const next: StartupProfileDetails = { ...current, ...definedEntries(incoming) };
+  if (incoming.founders !== undefined) {
+    next.founders = mergeFounders(current.founders, incoming.founders) as StartupFounder[];
+  }
+  return next;
+}
+
 function mergedProfile(current: StoredProfile, input: StartupProfileInput): StoredProfile {
   return {
     companyName: input.companyName !== undefined ? input.companyName : current.companyName,
@@ -625,7 +669,7 @@ function mergedProfile(current: StoredProfile, input: StartupProfileInput): Stor
     einStatus: input.einStatus !== undefined ? input.einStatus : current.einStatus,
     election83bDue: input.election83bDue !== undefined ? input.election83bDue : current.election83bDue,
     election83bFiled: input.election83bFiled !== undefined ? input.election83bFiled : current.election83bFiled,
-    details: input.details === undefined ? current.details : { ...current.details, ...input.details },
+    details: mergedDetails(current.details, input.details),
   };
 }
 

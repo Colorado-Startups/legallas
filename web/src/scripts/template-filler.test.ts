@@ -68,9 +68,9 @@ test('extractOptionGroups and fillTemplateText substitute chosen options and lea
   assert.equal(filled.totalKeys, 3);
 });
 
-test('resolveFieldDefaults maps profileFieldMap and common template aliases', () => {
+test('resolveFieldDefaults maps profileFieldMap and formation filing alias without stamping event dates (#212)', () => {
   const defaults = resolveFieldDefaults(
-    ['COMPANY_NAME', 'COMPANY_ADDRESS', 'STATE_OF_INCORPORATION', 'VALUATION_CAP', 'SIGNING_DATE'],
+    ['COMPANY_NAME', 'COMPANY_ADDRESS', 'STATE_OF_INCORPORATION', 'VALUATION_CAP', 'FILING_DATE', 'TRANSFER_DATE', 'PURCHASE_DATE', 'SIGNING_DATE', 'SIGN_DATE', 'EFFECTIVE_DATE', 'ADOPTION_DATE', 'AGREEMENT_DATE'],
     {
       COMPANY_NAME: 'Harbor Labs, Inc.',
       PRINCIPAL_OFFICE_STREET_ADDRESS: '200 Market Street, Denver, CO 80202',
@@ -84,10 +84,41 @@ test('resolveFieldDefaults maps profileFieldMap and common template aliases', ()
     COMPANY_ADDRESS: '200 Market Street, Denver, CO 80202',
     STATE_OF_INCORPORATION: 'Delaware',
     VALUATION_CAP: '8000000',
-    SIGNING_DATE: '2026-01-15',
+    FILING_DATE: '2026-01-15',
   });
   assert.equal(fieldLabel('COMPANY_NAME'), 'Company name');
   assert.equal(fieldLabel('TARGET_RAISE_USD'), 'Target raise USD');
+});
+
+test('Section 83(b) and Founder Stock Purchase leave transfer, purchase, and signing dates as placeholders when only formationDate is set (#212)', () => {
+  const fieldMap = {
+    COMPANY_NAME: 'Harbor Labs, Inc.',
+    GOVERNING_STATE: 'Delaware',
+    FOUNDER_NAMES: 'Avery Founder',
+    FORMATION_DATE: '2026-01-15',
+  };
+
+  for (const rel of ['founders/section-83b-election.md', 'founders/founder-stock-purchase.md']) {
+    const raw = readFileSync(path.join(TEMPLATES_DIR, rel), 'utf8');
+    const declared = parseFrontMatterList(raw, 'fields');
+    const fillable = extractFillableBody(raw);
+    const keys = extractPlaceholders(fillable.text, declared);
+    const filled = fillTemplateText(fillable.text, resolveFieldDefaults(keys, fieldMap));
+    assert.doesNotMatch(filled.markdown, /2026-01-15/, `${rel} must not stamp formationDate`);
+    assert.ok(filled.remainingKeys.includes('SIGNING_DATE'), `${rel} keeps SIGNING_DATE`);
+    assert.ok(
+      filled.remainingKeys.includes(rel.includes('83b') ? 'TRANSFER_DATE' : 'PURCHASE_DATE'),
+      `${rel} keeps event date placeholder`,
+    );
+  }
+
+  const explicit = resolveFieldDefaults(['TRANSFER_DATE', 'PURCHASE_DATE', 'SIGNING_DATE'], {
+    ...fieldMap,
+    TRANSFER_DATE: '2026-02-01',
+    PURCHASE_DATE: '2026-02-01',
+    SIGNING_DATE: '2026-02-02',
+  });
+  assert.deepEqual(explicit, { TRANSFER_DATE: '2026-02-01', PURCHASE_DATE: '2026-02-01', SIGNING_DATE: '2026-02-02' });
 });
 
 test('packetEntriesForEntity bridges delaware-c-corporation and assigns starter folders', () => {
