@@ -12,7 +12,14 @@
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://mcp.room.example.com/mcp",
+      "url": "https://{mcp_host}/mcp",
+      "variables": {
+        "mcp_host": {
+          "description": "Hostname of your deployed Legallas room MCP Worker (without https://).",
+          "isRequired": true,
+          "format": "string"
+        }
+      },
       "headers": [
         {
           "name": "Authorization",

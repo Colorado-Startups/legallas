@@ -203,22 +203,19 @@ export const DESKTOP_APPS: readonly DesktopAppConfig[] = [
   {
     id: 'grok-build',
     name: 'Grok Build (ex-Cursor)',
-    auth: 'Bearer token or CLI',
-    configPath: '~/.cursor/mcp.json or ~/.grok/mcp.json',
-    format: 'json',
+    auth: 'Bearer token, TOML, or CLI',
+    configPath: '~/.grok/config.toml (fallback: ~/.cursor/mcp.json)',
+    format: 'toml',
     usesToken: true,
     matchTerms: ['grok', 'cursor', 'xai'],
-    notes: 'Streamable HTTP mcpServers.<name>.{url, headers} for Grok Build and Cursor MCP.',
-    cliCommand: `grok mcp add --transport http ${SERVER_NAME} ${MCP_RESOURCE}`,
+    notes: 'TOML [mcp_servers.<name>] in ~/.grok/config.toml (or JSON mcpServers in ~/.cursor/mcp.json).',
+    cliCommand: `grok mcp add --transport http --header "Authorization: Bearer ${PLACEHOLDER_TOKEN}" ${SERVER_NAME} ${MCP_RESOURCE}`,
     renderSnippet: (token) =>
-      json({
-        mcpServers: {
-          [SERVER_NAME]: {
-            url: MCP_RESOURCE,
-            headers: { Authorization: `Bearer ${token}` },
-          },
-        },
-      }),
+      [
+        `[mcp_servers.${SERVER_NAME}]`,
+        `url = ${JSON.stringify(MCP_RESOURCE)}`,
+        `http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+      ].join('\n'),
   },
   {
     id: 'lmstudio',

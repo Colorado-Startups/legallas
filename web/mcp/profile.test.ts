@@ -25,6 +25,11 @@ test('clientKindOf reads the app from its redirect hosts', () => {
   assert.equal(clientKindOf(['https://a.vertexaisearch.cloud.google.com/oauth-redirect', 'https://gemini.google.com/cb', 'https://aistudio.google.com/cb']), 'gemini');
   assert.equal(clientKindOf(['https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect']), 'microsoft');
   assert.equal(clientKindOf(['https://global.consent.azure-apim.net/redirect/legallas']), 'microsoft');
+  assert.equal(clientKindOf(['https://chatgpt.com/connector_platform_oauth_redirect']), 'desktop');
+  assert.equal(clientKindOf(['https://platform.openai.com/apps-manage/oauth']), 'desktop');
+  assert.equal(clientKindOf(['https://grok.com/oauth/callback']), 'desktop');
+  assert.equal(clientKindOf(['https://accounts.x.ai/callback']), 'desktop');
+  assert.equal(clientKindOf(['https://cursor.sh/oauth/callback']), 'desktop');
 });
 
 test('clientKindOf falls back to unknown for anything mixed, plain http non-loopback, foreign or empty', () => {
@@ -310,8 +315,8 @@ test("a client registered with an unsupported AI's callback is refused on /mcp, 
   t.mock.method(console, 'warn', () => {});
   clearClientKindCache();
   const calls: string[] = [];
-  const env = { ...providerReturning(['https://chatgpt.com/connector_platform_oauth_redirect'], calls), TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
-  const props = { email: 'counsel@example.test', role: 'counsel', clientId: 'client-gpt', clientName: 'ChatGPT' } as const;
+  const env = { ...providerReturning(['https://meta.ai/oauth/callback'], calls), TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const props = { email: 'counsel@example.test', role: 'counsel', clientId: 'client-meta', clientName: 'Meta AI' } as const;
   const call = () => new Request('https://mcp.example.test/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
@@ -322,7 +327,7 @@ test("a client registered with an unsupported AI's callback is refused on /mcp, 
     assert.equal(response.status, 403, 'refused on every call, cached or not');
     assert.deepEqual(await response.json(), { error: 'app_not_allowed' });
   }
-  assert.deepEqual(calls, ['client-gpt']);
+  assert.deepEqual(calls, ['client-meta']);
 });
 
 test("a metadata-document client on an unsupported AI's host is refused on /mcp without a fetch, so a failed one can't serve the call", async (t) => {
@@ -330,7 +335,7 @@ test("a metadata-document client on an unsupported AI's host is refused on /mcp 
   clearClientKindCache();
   let fetched = 0;
   const env = { OAUTH_PROVIDER: { lookupClient: async () => { fetched++; throw new Error('fetch failed'); } }, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
-  const props = { email: 'counsel@example.test', role: 'counsel', clientId: 'https://chatgpt.com/oauth/client.json', clientName: 'ChatGPT' } as const;
+  const props = { email: 'counsel@example.test', role: 'counsel', clientId: 'https://meta.ai/oauth/client.json', clientName: 'Meta AI' } as const;
   const response = await serveMcp(new Request('https://mcp.example.test/mcp', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },

@@ -121,9 +121,9 @@ test('a refused URI is kept 14 days with its time, and the owner gets one email 
 test("an unsupported AI's callback is never kept for the owner or emailed", async (t: TestContext) => {
   t.mock.method(console, 'warn', () => {});
   const { env: e, kv: k, sent } = env();
-  await recordRefusedRedirect(e, 'https://chatgpt.com/connector_platform_oauth_redirect', NOW);
   await recordRefusedRedirect(e, 'https://meta.ai/oauth/callback', NOW);
-  await recordRefusedRedirect(e, 'https://cursor.sh/oauth/callback', NOW);
+  await recordRefusedRedirect(e, 'https://deepseek.com/oauth/callback', NOW);
+  await recordRefusedRedirect(e, 'https://qwen.ai/oauth/callback', NOW);
   assert.deepEqual(k.puts, []);
   assert.equal(sent.length, 0);
 });
@@ -322,12 +322,12 @@ test('setLoopbackAllowed toggles http://localhost and http://127.0.0.1 cleanly i
   assert.equal(await loadAllowedRedirects(e), '');
 });
 
-test('Gemini callbacks wait for owner approval, while Meta and Cursor callbacks are never captured', async (t: TestContext) => {
+test('Gemini callbacks wait for owner approval, while Meta and PRC-hosted AI callbacks are never captured', async (t: TestContext) => {
   const warn = t.mock.method(console, 'warn', () => {});
   const { env: e, kv: k, sent } = env();
   await recordRefusedRedirect(e, 'https://vertexaisearch.cloud.google.com/oauth-redirect', NOW);
   await recordRefusedRedirect(e, 'https://meta.ai/oauth/callback', NOW);
-  await recordRefusedRedirect(e, 'https://cursor.sh/oauth/callback', NOW);
+  await recordRefusedRedirect(e, 'https://deepseek.com/oauth/callback', NOW);
   assert.equal((await refusedRedirects(e)).map((r) => r.uri).length, 1);
   assert.equal(sent.length, 1);
   assert.equal(k.store.has(refusedKey('https://vertexaisearch.cloud.google.com/oauth-redirect')), true);

@@ -39,4 +39,4 @@ jobs:
         working-directory: web
         run: |
           node scripts/package-plugins.ts --check
-          node --test scripts/package-plugins.test.ts mcp/pages/connect.test.ts
+          node --test scripts/package-plugins.test.ts mcp/pages/connect.test.ts mcp/pages/connect-keeps.test.ts

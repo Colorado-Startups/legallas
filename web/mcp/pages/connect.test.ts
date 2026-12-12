@@ -95,13 +95,13 @@ test('DESKTOP_APPS defines all 12 desktop and admin apps with verified schemas',
   assert.ok(codex.includes(`Authorization = "Bearer ${TOKEN}"`));
   assert.equal(byId.codex!.cliCommand, `codex mcp add ${SERVER_NAME} --url ${MCP_RESOURCE}`);
 
-  const grokBuild = JSON.parse(byId['grok-build']!.renderSnippet(TOKEN));
-  assert.equal(byId['grok-build']!.configPath, '~/.cursor/mcp.json or ~/.grok/mcp.json');
-  assert.deepEqual(grokBuild.mcpServers[SERVER_NAME], {
-    url: MCP_RESOURCE,
-    headers: { Authorization: `Bearer ${TOKEN}` },
-  });
-  assert.equal(byId['grok-build']!.cliCommand, `grok mcp add --transport http ${SERVER_NAME} ${MCP_RESOURCE}`);
+  const grokBuild = byId['grok-build']!.renderSnippet(TOKEN);
+  assert.equal(byId['grok-build']!.format, 'toml');
+  assert.equal(byId['grok-build']!.configPath, '~/.grok/config.toml (fallback: ~/.cursor/mcp.json)');
+  assert.match(grokBuild, /^\[mcp_servers\.legallas\]\n/);
+  assert.ok(grokBuild.includes(`url = "${MCP_RESOURCE}"`));
+  assert.ok(grokBuild.includes(`Authorization = "Bearer ${TOKEN}"`));
+  assert.equal(byId['grok-build']!.cliCommand, `grok mcp add --transport http --header "Authorization: Bearer lgl_YOUR_TOKEN" ${SERVER_NAME} ${MCP_RESOURCE}`);
 
   const lmstudio = JSON.parse(byId.lmstudio!.renderSnippet(TOKEN));
   assert.equal(byId.lmstudio!.configPath, '~/.lmstudio/mcp.json');
@@ -178,8 +178,9 @@ test('connect/desktop-apps.md and connect/open-weight.md carry the flat Zed sche
     '~/.config/zed/settings.json',
     '~/.config/goose/config.yaml',
     '~/.codex/config.toml',
+    '~/.grok/config.toml',
     '~/.cursor/mcp.json',
-    'grok mcp add --transport http legallas',
+    'grok mcp add --transport http --header',
     '~/.lmstudio/mcp.json',
     'anythingllm_mcp_servers.json',
     'streamable_http',

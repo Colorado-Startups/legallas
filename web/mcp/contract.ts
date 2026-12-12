@@ -65,14 +65,12 @@ export const CONTROL_PREFIX_FALLBACK = 'DOC';
 export const GEMINI_ENTERPRISE_CALLBACK = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
 
 /**
- * Redirect URIs a client may use. The closed models the room connects are Claude, Microsoft 365 Copilot, Gemini and
- * Harvey (the owner, 2026-12-07; D5 and 2026-10-31 named only Harvey, Microsoft and Claude). Gemini Enterprise's
- * callback for a custom MCP server is an exact default; the consumer Gemini callbacks (gemini.google.com,
- * business.gemini.google, the Gemini CLI loopback) stay off unless MCP_REDIRECT_ALLOW lists them. An entry ending in
- * `/` is a prefix, any other entry is exact. MCP_REDIRECT_ALLOW (comma-separated, same rules) adds entries. Loopback
- * (`http://localhost`, `http://127.0.0.1`, any port and path) is NOT a default: any program on a lawyer's computer
- * could use it, not just Claude Code (security review, 2026-10-02). Add it to MCP_REDIRECT_ALLOW only if the owner
- * wants those connections.
+ * Redirect URIs a client may use. Allowed closed models are Claude, Microsoft 365 Copilot, Gemini Enterprise,
+ * Harvey, OpenAI (ChatGPT/Codex), and SpaceX/xAI (Grok Build, ex-Cursor) (the owner, 2026-12-11, Decision 15).
+ * Meta AI and PRC-hosted AI services remain refused ahead of every list (mcp/redirects.ts). An entry ending in `/`
+ * is a prefix, any other entry is exact. MCP_REDIRECT_ALLOW (comma-separated, same rules) adds entries. Loopback
+ * (`http://localhost`, `http://127.0.0.1`, any port and path) is NOT a default: any program on a member's computer
+ * could use it, so the owner turns it on via /admin/clients or MCP_REDIRECT_ALLOW when needed.
  */
 export const DEFAULT_REDIRECT_ALLOW: readonly string[] = [
   'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect',
@@ -82,14 +80,16 @@ export const DEFAULT_REDIRECT_ALLOW: readonly string[] = [
   GEMINI_ENTERPRISE_CALLBACK,
   'https://harvey.ai/',
   'https://*.harvey.ai/',
+  'https://chatgpt.com/connector_platform_oauth_redirect',
+  'https://chatgpt.com/connector/oauth/',
+  'https://platform.openai.com/apps-manage/oauth',
+  'https://grok.com/oauth/callback',
+  'https://accounts.x.ai/callback',
 ];
 
 /**
- * Origins /mcp accepts without a log line. The three AIs call /mcp server to server and normally send no Origin;
- * a browser page that does is logged (mcp_origin_unlisted, host only) and refused only when MCP_ORIGIN_ENFORCE
- * is "1". An entry starting `*.` matches that host and its subdomains, https only. The views' frames (mcp/apps/views.ts)
- * fetch nothing, but their hosts are listed all the same: Claude's `<hash>.claudemcpcontent.com`, and Copilot's
- * `<hash>.widget-renderer.usercontent.microsoft.com`, which `*.microsoft.com` covers.
+ * Origins /mcp accepts without a log line. Server-to-server callers normally send no Origin; browser pages that
+ * do are logged (mcp_origin_unlisted, host only) and refused only when MCP_ORIGIN_ENFORCE is "1".
  */
 export const ORIGIN_ALLOW: readonly string[] = [
   'https://claude.ai',
@@ -100,6 +100,10 @@ export const ORIGIN_ALLOW: readonly string[] = [
   'https://*.cloud.microsoft',
   'https://*.azure-apim.net',
   'https://*.harvey.ai',
+  'https://chatgpt.com',
+  'https://platform.openai.com',
+  'https://grok.com',
+  'https://accounts.x.ai',
 ];
 
 /** Dynamic registrations expire after this long unused; the library renews an active one (D6's 30 days). */

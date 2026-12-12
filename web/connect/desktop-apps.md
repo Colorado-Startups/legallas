@@ -156,21 +156,14 @@ http_headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
 
 ## 9. Grok Build (ex-Cursor)
 
-- **Config file**: `~/.cursor/mcp.json` or `~/.grok/mcp.json`
-- **CLI command**: `grok mcp add --transport http legallas https://mcp.room.example.com/mcp`
-- **Schema**: `mcpServers.<name>.{url, headers}`
+- **Config file**: `~/.grok/config.toml` (fallback: `~/.cursor/mcp.json`)
+- **CLI command**: `grok mcp add --transport http --header "Authorization: Bearer lgl_YOUR_TOKEN" legallas https://mcp.room.example.com/mcp`
+- **Schema**: TOML `[mcp_servers.<name>]` in `~/.grok/config.toml` (or JSON `mcpServers.<name>.{url, headers}` in `~/.cursor/mcp.json`)
 
-```json
-{
-  "mcpServers": {
-    "legallas": {
-      "url": "https://mcp.room.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer lgl_YOUR_TOKEN"
-      }
-    }
-  }
-}
+```toml
+[mcp_servers.legallas]
+url = "https://mcp.room.example.com/mcp"
+http_headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
 ```
 
 ## 10. LM Studio

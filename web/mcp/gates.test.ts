@@ -148,6 +148,10 @@ test('ORIGIN_ALLOW: exact entries and host-plus-subdomain entries, https only', 
     'https://global.consent.azure-apim.net',
     'https://app.harvey.ai',
     'https://harvey.ai',
+    'https://chatgpt.com',
+    'https://platform.openai.com',
+    'https://grok.com',
+    'https://accounts.x.ai',
   ]) {
     assert.equal(isAllowedOrigin(origin), true, origin);
   }
