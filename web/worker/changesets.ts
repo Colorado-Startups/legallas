@@ -18,11 +18,12 @@ import {
 } from './proposals.ts';
 import { addressesModel } from './quarantine.ts';
 import {
-  buildProfileWriteStatements,
   parseClauseInput,
   parseProfileInput,
+  prepareProfileWrite,
   ProfileSaveError,
   type ClauseDecisionInput,
+  type PreparedProfileWrite,
   type StartupProfileInput,
 } from './startup-profile.ts';
 
@@ -473,19 +474,6 @@ export async function approveChangeset(
     binds: [id, decision] as const,
   });
 
-  let profileStatements: D1PreparedStatement[] = [];
-  if (parsed.value.profile) {
-    try {
-      profileStatements = await buildProfileWriteStatements(db, approver, parsed.value.profile, now, guard);
-    } catch (error) {
-      if (error instanceof ProfileSaveError) {
-        await eventStatement(db, { id, ts: at, action: 'apply_failed', actor: approver.email, detail: error.code, client }).run();
-        return { ok: false, error: 'invalid_payload' };
-      }
-      throw error;
-    }
-  }
-
   const clauseStatements = (parsed.value.clauses ?? []).map((clause) =>
     db
       .prepare(
@@ -499,23 +487,50 @@ export async function approveChangeset(
     ? checklistStatements(db, parsed.value.checklist, approver.email, at, id, decision)
     : [];
 
-  await db.batch([
-    db
-      .prepare(
-        "UPDATE mcp_changesets SET status = 'approved', decided_by = ?2, decided_at = ?3, decision_id = ?4 " +
-          "WHERE id = ?1 AND status = 'pending' AND expires_at > ?3",
-      )
-      .bind(id, approver.email, at, decision),
-    eventStatement(db, { id, ts: at, action: 'approved', actor: approver.email, detail: null, client }, decision),
-    ...profileStatements,
-    ...clauseStatements,
-    ...checkStatements,
-  ]);
+  let initialFounderRevision: string | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let prepared: PreparedProfileWrite | null = null;
+    if (parsed.value.profile) {
+      try {
+        prepared = await prepareProfileWrite(db, approver, parsed.value.profile, now, guard);
+        if (initialFounderRevision === null) {
+          initialFounderRevision = prepared.currentFounderRevision;
+        } else if (
+          (parsed.value.profile.details?.founders !== undefined ||
+            parsed.value.profile.details?.founderNames !== undefined ||
+            parsed.value.profile.founderBaseline !== undefined) &&
+          prepared.currentFounderRevision !== initialFounderRevision
+        ) {
+          throw new ProfileSaveError('stale_founders', 409);
+        }
+      } catch (error) {
+        if (error instanceof ProfileSaveError) {
+          await eventStatement(db, { id, ts: at, action: 'apply_failed', actor: approver.email, detail: error.code, client }).run();
+          return { ok: false, error: 'invalid_payload' };
+        }
+        throw error;
+      }
+    }
 
-  if (await tookEffect(db, id, decision)) return { ok: true, status: 'approved' };
-  if (row.status !== 'pending') return { ok: false, error: 'not_pending' };
-  if (row.expires_at <= at) return { ok: false, error: 'expired' };
-  return { ok: false, error: 'not_pending' };
+    const updateWhere = prepared
+      ? "id = ?1 AND status = 'pending' AND expires_at > ?3 AND COALESCE((SELECT MAX(id) FROM startup_profiles), 0) = ?5"
+      : "id = ?1 AND status = 'pending' AND expires_at > ?3";
+    const updateBinds = prepared ? [id, approver.email, at, decision, prepared.expectedLatestId] : [id, approver.email, at, decision];
+    await db.batch([
+      db.prepare(`UPDATE mcp_changesets SET status = 'approved', decided_by = ?2, decided_at = ?3, decision_id = ?4 WHERE ${updateWhere}`).bind(...updateBinds),
+      eventStatement(db, { id, ts: at, action: 'approved', actor: approver.email, detail: null, client }, decision),
+      ...(prepared?.statements ?? []),
+      ...clauseStatements,
+      ...checkStatements,
+    ]);
+
+    if (await tookEffect(db, id, decision)) return { ok: true, status: 'approved' };
+    const current = await db.prepare('SELECT status, expires_at FROM mcp_changesets WHERE id = ?1').bind(id).first<Pick<ChangesetRow, 'status' | 'expires_at'>>();
+    if (!current || current.status !== 'pending') return { ok: false, error: 'not_pending' };
+    if (current.expires_at <= at) return { ok: false, error: 'expired' };
+  }
+  await eventStatement(db, { id, ts: at, action: 'apply_failed', actor: approver.email, detail: 'stale_founders', client }).run();
+  return { ok: false, error: 'invalid_payload' };
 }
 
 /** Rejects a pending (or expired pending) changeset as the room owner. */

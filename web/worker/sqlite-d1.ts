@@ -39,9 +39,13 @@ class Statement {
     return { results: rows.map((row) => ({ ...row }) as T), success: true, meta: {} };
   }
 
-  async run(): Promise<{ success: true; meta: { changes: number; last_row_id: number } }> {
+  runSync(): { success: true; meta: { changes: number; last_row_id: number } } {
     const result = this.db.prepare(this.sql).run(...(this.args as SQLInputValue[]));
     return { success: true, meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+  }
+
+  async run(): Promise<{ success: true; meta: { changes: number; last_row_id: number } }> {
+    return this.runSync();
   }
 }
 
@@ -59,12 +63,11 @@ export function testDb(): TestDb {
   tickEveryMember(sqlite);
   const db = {
     prepare: (sql: string) => new Statement(sqlite, sql),
-    // D1 runs a batch as one transaction.
+    // D1 runs a batch as one atomic transaction without yielding mid-transaction.
     async batch(statements: Statement[]) {
       sqlite.exec('BEGIN');
       try {
-        const out = [];
-        for (const statement of statements) out.push(await statement.run());
+        const out = statements.map((statement) => statement.runSync());
         sqlite.exec('COMMIT');
         return out;
       } catch (error) {

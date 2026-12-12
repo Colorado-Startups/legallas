@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure TypeScript domain model for the Chambers Atelier progression arc and statutory clocks.
 // Zero DOM, network, or Node built-in dependencies so unit tests and browser bundles share one source of truth.
+import {
+  SECTION_83B_DAYS,
+  addCalendarDays,
+  earliestEquityEvent,
+  parseIsoDayMs,
+  section83bDueDate,
+} from '../../../worker/section-83b.ts';
+
+export { SECTION_83B_DAYS, addCalendarDays, parseIsoDayMs };
 
 export const ENTITY_TYPES = [
   'colorado-llc',
@@ -211,35 +220,12 @@ export const ENTITY_LABELS: Readonly<Record<StartupEntityType, string>> = {
 };
 
 const DAY_MS = 86_400_000;
-const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-export const SECTION_83B_DAYS = 30;
 export const FORM_D_DAYS = 15;
 export const ENDOWED_STEP_LABEL = 'Private room active';
 
 const DEADLINE_NOTICE =
   'AI can miss or misread a deadline. Check the date and how it is counted yourself, and have your own lawyer review before you rely on it.';
-
-/** Parses a strict YYYY-MM-DD calendar date into UTC midnight milliseconds. */
-export function parseIsoDayMs(day: string | null | undefined): number | null {
-  if (typeof day !== 'string') return null;
-  const match = ISO_DAY.exec(day);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  const ms = Date.UTC(year, month - 1, date);
-  const check = new Date(ms);
-  return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === date
-    ? ms
-    : null;
-}
-
-/** Adds calendar days to an ISO YYYY-MM-DD string. */
-export function addCalendarDays(day: string, days: number): string | null {
-  const ms = parseIsoDayMs(day);
-  return ms === null ? null : new Date(ms + days * DAY_MS).toISOString().slice(0, 10);
-}
 
 /** Computes whole calendar days from today until dueDate (negative when overdue). */
 export function diffCalendarDays(dueDate: string | null, today: string | null | undefined): number | null {
@@ -333,7 +319,11 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
   const isProfitsInterest = clauses['irs-83b-election'] === 'llc-profits-interest';
   const has83bItem = isItemInPlace(checklistItems, 'founders.section-83b-election');
   const filed83b = Boolean(profile.election83bFiled || has83bItem);
-  const due83b = profile.election83bDue ?? (profile.formationDate ? addCalendarDays(profile.formationDate, SECTION_83B_DAYS) : null);
+  const equityEvent = earliestEquityEvent(profile.details);
+  const overrideDue = parseIsoDayMs(profile.election83bDue) !== null ? (profile.election83bDue as string) : null;
+  const eventAdjustedDue = equityEvent ? section83bDueDate(equityEvent.date) : null;
+  const eventRawDue = equityEvent ? addCalendarDays(equityEvent.date, SECTION_83B_DAYS) : null;
+  const due83b = overrideDue ?? eventAdjustedDue;
   const days83b = diffCalendarDays(due83b, today);
   let state83b: StatutoryClockState;
   if (isProfitsInterest && (entity === 'colorado-llc' || entity === 'delaware-llc')) {
@@ -341,18 +331,31 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
   } else {
     state83b = classifyCountdown(filed83b, due83b, today, 10);
   }
+  const matchesEventDue = Boolean(equityEvent && due83b && (due83b === eventAdjustedDue || due83b === eventRawDue));
+  let basis83b: string;
+  if (matchesEventDue && equityEvent) {
+    basis83b =
+      due83b === eventAdjustedDue && eventRawDue && eventAdjustedDue !== eventRawDue
+        ? `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date}, shifted from ${eventRawDue} to the next business day under 26 U.S.C. 7503 (IRS Form 15620 mail postmark).`
+        : `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date} (IRS Form 15620 mail postmark).`;
+  } else if (due83b) {
+    basis83b = equityEvent
+      ? `Using explicit Section 83(b) due date override ${due83b} (${equityEvent.label} date ${equityEvent.date}; IRS Form 15620 mail postmark).`
+      : `Using explicit Section 83(b) due date override ${due83b} (IRS Form 15620 mail postmark).`;
+  } else {
+    basis83b =
+      'Waiting on an equity transfer, purchase, or issuance date (or explicit 83(b) due date). Formation date alone does not start the 30-day clock.';
+  }
   clocks.push({
     id: 'section-83b',
     title: 'IRS Section 83(b) Election',
     statute: '26 U.S.C. 83(b); 26 CFR 1.83-2',
     state: state83b,
-    triggerDate: profile.formationDate,
+    triggerDate: equityEvent?.date ?? null,
     dueDate: due83b,
     ruleDays: SECTION_83B_DAYS,
     daysRemaining: days83b,
-    basis: profile.formationDate
-      ? `Worked out as 30 calendar days after transfer/formation date ${profile.formationDate} (IRS Form 15620 mail postmark).`
-      : 'Waiting on restricted stock transfer or formation date.',
+    basis: basis83b,
     notice: DEADLINE_NOTICE,
   });
 

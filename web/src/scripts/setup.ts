@@ -4,6 +4,12 @@
 // filled drafts to Data Room starter folders via POST /api/setup/packet.
 import { TEMPLATES, type TemplateEntry } from '../../worker/templates.generated.ts';
 import type { EmberStatus, StartupEntityType, StartupFounder, StartupProfileView } from '../../worker/startup-profile.ts';
+import {
+  EQUITY_EVENT_DATE_KEYS,
+  earliestFounderEquityEvent,
+  earliestProfileEquityEvent,
+  section83bDueDate,
+} from '../../worker/section-83b.ts';
 import { el } from './dom-el.ts';
 import { sanitizeInto } from './safe-html.ts';
 import { ROOM_FETCH_HEADERS, showSessionEnded } from './session-ended.ts';
@@ -70,6 +76,7 @@ const previewMetaEl = root.querySelector<HTMLElement>('[data-stp-preview-meta]')
 const previewBodyEl = root.querySelector<HTMLElement>('[data-stp-preview-body]')!;
 const foundersListEl = root.querySelector<HTMLElement>('[data-stp-founders]');
 const addFounderBtn = root.querySelector<HTMLButtonElement>('[data-stp-add-founder]');
+const equityNoteEl = root.querySelector<HTMLElement>('[data-stp-equity-note]');
 
 const EMBER_LABELS: Readonly<Record<EmberStatus, string>> = {
   unscheduled: '83(b) unscheduled',
@@ -113,6 +120,8 @@ export interface FormBaseline {
   foundersText: string;
   renderedFounders: Array<{ name: string; previousIndex: number }>;
   founderBaseline: string[];
+  founderRevision?: string;
+  equityEventKey: string;
 }
 
 const FIELD_SPECS = [
@@ -126,6 +135,7 @@ const FIELD_SPECS = [
   { key: 'principalMailing', section: 'top', parse: normalizeText },
   { key: 'incorporatorName', section: 'details', parse: normalizeText },
   { key: 'governingState', section: 'details', parse: normalizeText },
+  { key: 'equityEventDate', section: 'details', parse: normalizeText },
   { key: 'vestingYears', section: 'details', parse: normalizeNum },
   { key: 'cliffMonths', section: 'details', parse: normalizeNum },
   { key: 'optionPoolPct', section: 'details', parse: normalizeNum },
@@ -179,8 +189,10 @@ export function baselineFromProfile(profile: StartupProfileView): FormBaseline {
   const details: Record<string, string | number | null> = {};
   const rawProfile = profile as unknown as Record<string, unknown>;
   const rawDetails = profile.details ?? {};
+  const profileEvent = earliestProfileEquityEvent(rawDetails);
   for (const spec of FIELD_SPECS) {
     if (spec.section === 'top') fields[spec.key] = spec.parse(rawProfile[spec.key]);
+    else if (spec.key === 'equityEventDate') details[spec.key] = profileEvent ? profileEvent.date : null;
     else details[spec.key] = spec.parse(rawDetails[spec.key]);
   }
   const rawFounders: unknown = profile.details?.founders ?? profile.details?.founderNames;
@@ -204,6 +216,8 @@ export function baselineFromProfile(profile: StartupProfileView): FormBaseline {
     foundersText: founderNamesText(profile),
     renderedFounders,
     founderBaseline,
+    ...(typeof profile.founderRevision === 'string' ? { founderRevision: profile.founderRevision } : {}),
+    equityEventKey: profileEvent?.key ?? 'equityEventDate',
   };
 }
 
@@ -222,34 +236,13 @@ function captureFormBaseline(profile: StartupProfileView, filedBox: HTMLInputEle
   return baseline;
 }
 
-const FOUNDER_DATE_KEYS = [
-  'equityTransferDate',
-  'equity_transfer_date',
-  'transferDate',
-  'transfer_date',
-  'stockPurchaseDate',
-  'stock_purchase_date',
-  'founderStockPurchaseDate',
-  'founder_stock_purchase_date',
-  'purchaseDate',
-  'purchase_date',
-  'equityIssuanceDate',
-  'equity_issuance_date',
-  'stockIssuanceDate',
-  'stock_issuance_date',
-  'issuanceDate',
-  'issuance_date',
-  'issueDate',
-  'issue_date',
-] as const;
-
 function founderMetaHint(entry: unknown): string {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return '';
   const record = entry as Record<string, unknown>;
   const parts: string[] = [];
   if (typeof record.email === 'string' && record.email.trim()) parts.push(record.email.trim());
   if (typeof record.mailingAddress === 'string' && record.mailingAddress.trim()) parts.push(record.mailingAddress.trim());
-  for (const key of FOUNDER_DATE_KEYS) {
+  for (const key of EQUITY_EVENT_DATE_KEYS) {
     const val = record[key];
     if (typeof val === 'string' && val.trim()) {
       parts.push(`equity ${val.trim()}`);
@@ -344,13 +337,34 @@ function hydrateForm(payload: ProfilePayload): void {
   setVal('registeredAgentStreet', profile.registeredAgentStreet);
   setVal('principalStreet', profile.principalStreet);
   setVal('principalMailing', profile.principalMailing);
+  const profileEvent = earliestProfileEquityEvent(profile.details);
+  const founderEvent = earliestFounderEquityEvent(profile.details);
   setVal('incorporatorName', profile.details.incorporatorName as string | null | undefined);
   setVal('governingState', profile.details.governingState as string | null | undefined);
+  setVal('equityEventDate', profileEvent?.date ?? null);
   setVal('vestingYears', profile.details.vestingYears as number | string | null | undefined);
   setVal('cliffMonths', profile.details.cliffMonths as number | string | null | undefined);
   setVal('optionPoolPct', profile.details.optionPoolPct as number | string | null | undefined);
   setVal('targetRaiseUsd', profile.details.targetRaiseUsd as number | string | null | undefined);
   setVal('valuationCapUsd', profile.details.valuationCapUsd as number | string | null | undefined);
+
+  if (equityNoteEl) {
+    const earliest = profileEvent && (!founderEvent || profileEvent.date <= founderEvent.date) ? profileEvent : founderEvent;
+    const derived = earliest ? section83bDueDate(earliest.date) : null;
+    if (profile.election83bDue && profile.election83bDue !== derived) {
+      equityNoteEl.textContent = `Explicit 83(b) override due ${profile.election83bDue} is active.`;
+    } else if (profileEvent) {
+      const founderLead =
+        founderEvent && founderEvent.date < profileEvent.date
+          ? ` Earliest clock uses founder ${founderEvent.founderName ?? 'entry'} (${founderEvent.key}: ${founderEvent.date}).`
+          : '';
+      equityNoteEl.textContent = `Loaded saved ${profileEvent.label} (${profileEvent.key}: ${profileEvent.date}); editing updates that field.${founderLead}`;
+    } else if (founderEvent) {
+      equityNoteEl.textContent = `Earliest saved date is on founder ${founderEvent.founderName ?? 'entry'} (${founderEvent.key}: ${founderEvent.date}).`;
+    } else {
+      equityNoteEl.textContent = 'Starts the 30-day Section 83(b) clock (weekend/holiday moves to next business day).';
+    }
+  }
 
   const filedBox = formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null;
   if (filedBox) filedBox.checked = profile.election83bFiled;
@@ -593,7 +607,7 @@ export function readFormPayload(
     const baseVal = spec.section === 'top' ? baseline?.fields[spec.key] : baseline?.details[spec.key];
     if (!baseline || val !== baseVal) {
       if (spec.section === 'top') out[spec.key] = val;
-      else detailsOut[spec.key] = val;
+      else detailsOut[spec.key === 'equityEventDate' ? (baseline?.equityEventKey ?? 'equityEventDate') : spec.key] = val;
     }
   }
   const filed = Boolean(election83bFiled);
@@ -609,7 +623,10 @@ export function readFormPayload(
         : undefined;
   if (founders !== undefined) {
     detailsOut.founders = founders;
-    if (baseline) out.founderBaseline = baseline.founderBaseline;
+    if (baseline) {
+      out.founderBaseline = baseline.founderBaseline;
+      if (baseline.founderRevision !== undefined) out.founderRevision = baseline.founderRevision;
+    }
   }
   if (Object.keys(detailsOut).length > 0) out.details = detailsOut;
   return out;

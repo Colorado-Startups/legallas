@@ -4,10 +4,11 @@
 // company checklist's three facts stay in sync: atomic profile writes and newer checklist saves.
 import { readCompany, type CompanyDb, type CompanyRecord } from './company-settings.ts';
 import { holdsPrintedNumber } from './printed-number.ts';
+import { SECTION_83B_DAYS, effective83bDue, parseIsoDayMs } from './section-83b.ts';
 
 export const STARTUP_ENTITY_TYPES = ['delaware-c-corporation', 'colorado-llc', 'colorado-corporation', 'delaware-llc', 'undecided'] as const;
 export const EIN_STATUSES = ['not_applied', 'applied', 'received'] as const;
-export const SECTION_83B_DAYS = 30;
+export { SECTION_83B_DAYS };
 
 export type StartupEntityType = (typeof STARTUP_ENTITY_TYPES)[number];
 export type EinStatus = (typeof EIN_STATUSES)[number];
@@ -71,6 +72,7 @@ export interface StartupProfileView {
   daysLeft: number | null;
   emberStatus: EmberStatus;
   details: StartupProfileDetails;
+  founderRevision?: string;
   updatedBy: string | null;
   updatedAt: string | null;
 }
@@ -100,6 +102,7 @@ export interface StartupProfileInput {
   election83bDue?: string | null;
   election83bFiled?: boolean;
   founderBaseline?: string[];
+  founderRevision?: string;
   details?: StartupProfileDetails;
 }
 
@@ -152,11 +155,12 @@ interface ClauseRow {
 }
 
 const DAY_MS = 86_400_000;
-const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CLAUSE_ID = /^[a-z0-9][a-z0-9-]{1,79}$/;
 const OPTION_KEY = /^[a-zA-Z0-9_-]{1,40}$/;
 const DETAIL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 const MAX_DETAILS_CHARS = 16_384;
+const FOUNDER_REVISION_KEY = '_founderRevision';
+const FOUNDER_REVISION = /^[A-Za-z0-9_-]{1,64}$/;
 
 const ENTITY_LABELS: Readonly<Record<StartupEntityType, string>> = {
   'delaware-c-corporation': 'Delaware C corporation',
@@ -166,35 +170,19 @@ const ENTITY_LABELS: Readonly<Record<StartupEntityType, string>> = {
   undecided: 'Undecided',
 };
 
-function parseUtcDayMs(day: string): number | null {
-  const match = ISO_DAY.exec(day);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  const ms = Date.UTC(year, month - 1, date);
-  const check = new Date(ms);
-  return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === date ? ms : null;
-}
-
 function isDay(value: unknown): value is string {
-  return typeof value === 'string' && parseUtcDayMs(value) !== null;
-}
-
-function addCalendarDays(day: string, days: number): string | null {
-  const ms = parseUtcDayMs(day);
-  return ms === null ? null : new Date(ms + days * DAY_MS).toISOString().slice(0, 10);
+  return typeof value === 'string' && parseIsoDayMs(value) !== null;
 }
 
 function nextDay(day: string): string {
-  const ms = parseUtcDayMs(day);
+  const ms = parseIsoDayMs(day);
   return ms === null ? day : new Date(ms + DAY_MS).toISOString().slice(0, 10);
 }
 
 function daysRemaining(dueDate: string | null, today: string): number | null {
   if (!dueDate) return null;
-  const due = parseUtcDayMs(dueDate);
-  const now = parseUtcDayMs(today);
+  const due = parseIsoDayMs(dueDate);
+  const now = parseIsoDayMs(today);
   return due === null || now === null ? null : Math.round((due - now) / DAY_MS);
 }
 
@@ -225,56 +213,19 @@ function detailsFromJson(text: string): StartupProfileDetails {
   }
 }
 
-const EQUITY_EVENT_DATE_KEYS = [
-  'equityTransferDate',
-  'equity_transfer_date',
-  'transferDate',
-  'transfer_date',
-  'stockPurchaseDate',
-  'stock_purchase_date',
-  'founderStockPurchaseDate',
-  'founder_stock_purchase_date',
-  'purchaseDate',
-  'purchase_date',
-  'equityIssuanceDate',
-  'equity_issuance_date',
-  'stockIssuanceDate',
-  'stock_issuance_date',
-  'issuanceDate',
-  'issuance_date',
-  'issueDate',
-  'issue_date',
-] as const;
-
-function recordEventDate(record: Record<string, unknown>): string | null {
-  let earliest: string | null = null;
-  for (const key of EQUITY_EVENT_DATE_KEYS) {
-    const value = record[key];
-    if (isDay(value) && (earliest === null || value < earliest)) earliest = value;
+function splitProfileJson(text: string): { details: StartupProfileDetails; founderRevision: string } {
+  const parsed = detailsFromJson(text);
+  const rawRev = (parsed as Record<string, unknown>)[FOUNDER_REVISION_KEY];
+  const founderRevision = typeof rawRev === 'string' && FOUNDER_REVISION.test(rawRev) ? rawRev : '0';
+  if (FOUNDER_REVISION_KEY in parsed) {
+    delete (parsed as Record<string, unknown>)[FOUNDER_REVISION_KEY];
   }
-  return earliest;
+  return { details: parsed, founderRevision };
 }
 
-function equityEventDate(details: StartupProfileDetails): string | null {
-  const dates: string[] = [];
-  const profileDate = recordEventDate(details as Record<string, unknown>);
-  if (profileDate) dates.push(profileDate);
-  if (Array.isArray(details.founders)) {
-    for (const founder of details.founders) {
-      if (typeof founder !== 'object' || founder === null || Array.isArray(founder)) continue;
-      const founderDate = recordEventDate(founder as Record<string, unknown>);
-      if (founderDate) dates.push(founderDate);
-    }
-  }
-  if (dates.length === 0) return null;
-  dates.sort();
-  return dates[0]!;
-}
-
-function effective83bDue(details: StartupProfileDetails, override: string | null): string | null {
-  if (override) return override;
-  const eventDate = equityEventDate(details);
-  return eventDate ? addCalendarDays(eventDate, SECTION_83B_DAYS) : null;
+function nextFounderRevision(current: string): string {
+  const n = /^(?:0|[1-9]\d{0,15})$/.test(current) ? Number(current) : 0;
+  return Number.isSafeInteger(n) ? String(n + 1) : '1';
 }
 
 function profileWithCompany(row: ProfileRow, company: CompanyRecord): ProfileRow {
@@ -289,7 +240,7 @@ function profileWithCompany(row: ProfileRow, company: CompanyRecord): ProfileRow
 
 function toProfile(row: ProfileRow, today: string): StartupProfileView {
   const formationDate = row.formation_date;
-  const details = detailsFromJson(row.profile_json);
+  const { details, founderRevision } = splitProfileJson(row.profile_json);
   const due = effective83bDue(details, row.election_83b_due);
   const daysLeft = daysRemaining(due, today);
   return {
@@ -309,6 +260,7 @@ function toProfile(row: ProfileRow, today: string): StartupProfileView {
     daysLeft,
     emberStatus: countdownStatus(daysLeft, row.election_83b_filed === 1),
     details,
+    founderRevision,
     updatedBy: row.updated_by,
     updatedAt: row.updated_at,
   };
@@ -334,6 +286,7 @@ function fallbackProfile(company: CompanyRecord, today: string): StartupProfileV
     daysLeft,
     emberStatus: countdownStatus(daysLeft, false),
     details: {},
+    founderRevision: '0',
     updatedBy: company.setBy,
     updatedAt: company.setAt,
   };
@@ -489,6 +442,7 @@ const COLUMN_KEYS = new Set([
   'election83bDue', 'election_83b_due',
   'election83bFiled', 'election_83b_filed',
   'founderBaseline', 'founder_baseline',
+  'founderRevision', 'founder_revision',
   'details', 'profileJson', 'profile_json',
 ]);
 
@@ -587,6 +541,14 @@ export function parseProfileInput(raw: Record<string, unknown>, today: string): 
     input.founderBaseline = base.value.map((v) => v.trim());
   }
 
+  const rev = sent(raw, 'founderRevision', 'founder_revision');
+  if (rev.present) {
+    if (typeof rev.value !== 'string') return invalid('founderRevision');
+    const trimmed = rev.value.trim();
+    if (!FOUNDER_REVISION.test(trimmed)) return invalid('founderRevision');
+    input.founderRevision = trimmed;
+  }
+
   const details: StartupProfileDetails = {};
   let detailsTouched = false;
   for (const container of ['profileJson', 'details'] as const) {
@@ -645,9 +607,11 @@ interface StoredProfile {
   election83bDue: string | null;
   election83bFiled: boolean;
   details: StartupProfileDetails;
+  founderRevision: string;
 }
 
 function storedFromRow(row: ProfileRow): StoredProfile {
+  const { details, founderRevision } = splitProfileJson(row.profile_json);
   return {
     companyName: row.company_name,
     entityType: entityType(row.entity_type),
@@ -662,7 +626,8 @@ function storedFromRow(row: ProfileRow): StoredProfile {
     einStatus: einStatus(row.ein_status),
     election83bDue: row.election_83b_due,
     election83bFiled: row.election_83b_filed === 1,
-    details: detailsFromJson(row.profile_json),
+    details,
+    founderRevision,
   };
 }
 
@@ -682,6 +647,7 @@ function storedFromCompany(company: CompanyRecord): StoredProfile {
     election83bDue: null,
     election83bFiled: false,
     details: {},
+    founderRevision: '0',
   };
 }
 
@@ -775,14 +741,36 @@ function storedFounderEntries(details: StartupProfileDetails): unknown[] {
   return Array.isArray(raw) ? raw : [];
 }
 
-function mergeFounders(existing: unknown, incoming: unknown, founderBaseline?: readonly string[]): unknown {
-  if (!Array.isArray(incoming)) return incoming;
-  const cleaned = incoming.map(stripFounderMeta);
-  const metaList = incoming.map(founderMatchMeta);
+function didFoundersChange(existing: readonly unknown[], incoming: unknown, merged: unknown): boolean {
+  if (!Array.isArray(merged) || !Array.isArray(incoming)) {
+    return JSON.stringify(existing) !== JSON.stringify(merged);
+  }
+  if (existing.length !== merged.length) return true;
+  for (let i = 0; i < incoming.length; i += 1) {
+    const meta = founderMatchMeta(incoming[i]);
+    if (meta.isNew) return true;
+    if (meta.previousIndex !== null && meta.previousIndex !== i) return true;
+    if (meta.previousName && meta.previousName !== founderMergeKey(merged[i])) return true;
+  }
+  return JSON.stringify(existing) !== JSON.stringify(merged);
+}
+
+function mergeFounders(
+  existing: unknown,
+  incoming: unknown,
+  founderBaseline?: readonly string[],
+  founderRevision?: { expected?: string; current: string },
+): unknown {
   const existingList = Array.isArray(existing) ? existing : [];
+  if (founderRevision?.expected !== undefined && founderRevision.expected !== founderRevision.current) {
+    throw new ProfileSaveError('stale_founders', 409);
+  }
   if (founderBaseline !== undefined && !founderKeySequenceMatch(existingList, founderBaseline)) {
     throw new ProfileSaveError('stale_founders', 409);
   }
+  if (!Array.isArray(incoming)) return incoming;
+  const cleaned = incoming.map(stripFounderMeta);
+  const metaList = incoming.map(founderMatchMeta);
   if (existingList.length === 0) return cleaned;
 
   const { counts: existingCounts, attrs: existingAttrs } = countFounderKeys(existingList);
@@ -849,16 +837,36 @@ function mergeFounders(existing: unknown, incoming: unknown, founderBaseline?: r
   });
 }
 
-function mergedDetails(current: StartupProfileDetails, incoming: StartupProfileDetails | undefined, founderBaseline?: readonly string[]): StartupProfileDetails {
-  if (incoming === undefined) return current;
-  const next: StartupProfileDetails = { ...current, ...definedEntries(incoming) };
-  if (incoming.founders !== undefined) {
-    next.founders = mergeFounders(storedFounderEntries(current), incoming.founders, founderBaseline) as StartupFounder[];
+function mergedDetailsAndRevision(
+  current: StoredProfile,
+  input: StartupProfileInput,
+): { details: StartupProfileDetails; founderRevision: string } {
+  if (input.founderRevision !== undefined && input.founderRevision !== current.founderRevision) {
+    throw new ProfileSaveError('stale_founders', 409);
   }
-  return next;
+  const incoming = input.details;
+  if (incoming === undefined) return { details: current.details, founderRevision: current.founderRevision };
+  const next: StartupProfileDetails = { ...current.details, ...definedEntries(incoming) };
+  let foundersMutated = false;
+  if (incoming.founders !== undefined) {
+    const existingList = storedFounderEntries(current.details);
+    const merged = mergeFounders(existingList, incoming.founders, input.founderBaseline, {
+      expected: input.founderRevision,
+      current: current.founderRevision,
+    });
+    next.founders = merged as StartupFounder[];
+    foundersMutated = didFoundersChange(existingList, incoming.founders, merged);
+  } else if (incoming.founderNames !== undefined) {
+    foundersMutated = JSON.stringify(storedFounderEntries(current.details)) !== JSON.stringify(storedFounderEntries(next));
+  }
+  return {
+    details: next,
+    founderRevision: foundersMutated ? nextFounderRevision(current.founderRevision) : current.founderRevision,
+  };
 }
 
 function mergedProfile(current: StoredProfile, input: StartupProfileInput): StoredProfile {
+  const { details, founderRevision } = mergedDetailsAndRevision(current, input);
   return {
     companyName: input.companyName !== undefined ? input.companyName : current.companyName,
     entityType: input.entityType !== undefined ? input.entityType : current.entityType,
@@ -873,25 +881,34 @@ function mergedProfile(current: StoredProfile, input: StartupProfileInput): Stor
     einStatus: input.einStatus !== undefined ? input.einStatus : current.einStatus,
     election83bDue: input.election83bDue !== undefined ? input.election83bDue : current.election83bDue,
     election83bFiled: input.election83bFiled !== undefined ? input.election83bFiled : current.election83bFiled,
-    details: mergedDetails(current.details, input.details, input.founderBaseline),
+    details,
+    founderRevision,
   };
 }
 
 /** Optional SQL WHERE clause factory appended to profile/company writes (e.g. changeset decision guard). */
 export type ProfileWriteGuard = (paramStart: number) => { where: string; binds: readonly unknown[] };
 
+export interface PreparedProfileWrite {
+  statements: D1PreparedStatement[];
+  profileIndex: number;
+  expectedLatestId: number;
+  currentFounderRevision: string;
+}
+
 /**
- * Builds the append-only INSERT statements for a merged startup profile and, when entityType, formationDate or
- * reportMonth changes, the matching company_settings row so /checklist/ keeps one answer.
+ * Prepares the conditional append-only INSERT statements for a merged startup profile (guarded on the latest
+ * startup_profiles row id) and, when entityType, formationDate or reportMonth changes, the matching company_settings row.
  */
-export async function buildProfileWriteStatements(
+export async function prepareProfileWrite(
   db: D1Database,
   member: { email: string },
   input: StartupProfileInput,
   now: Date,
   guard?: ProfileWriteGuard,
-): Promise<D1PreparedStatement[]> {
+): Promise<PreparedProfileWrite> {
   const [row, currentCompany] = await Promise.all([latestProfileRow(db), readCompanySafe(db)]);
+  const expectedLatestId = row?.id ?? 0;
   const current = row ? storedFromRow(profileWithCompany(row, currentCompany)) : storedFromCompany(currentCompany);
   const syncCompany = input.entityType !== undefined || input.formationDate !== undefined || input.reportMonth !== undefined;
   const company = {
@@ -907,8 +924,24 @@ export async function buildProfileWriteStatements(
     reportMonth: company.reportMonth,
   } : merged;
   const at = now.toISOString();
-  const detailsJson = JSON.stringify(next.details ?? {});
+  const storedDetails = next.founderRevision !== '0'
+    ? { ...(next.details ?? {}), [FOUNDER_REVISION_KEY]: next.founderRevision }
+    : (next.details ?? {});
+  const detailsJson = JSON.stringify(storedDetails);
   if (detailsJson.length > MAX_DETAILS_CHARS) throw new ProfileSaveError('details_too_large', 400);
+  const latestPredicate = 'COALESCE((SELECT MAX(id) FROM startup_profiles), 0)';
+  const statements: D1PreparedStatement[] = [];
+  if (syncCompany && (currentCompany.setBy === null ||
+    company.entityType !== currentCompany.entityType ||
+    company.formationDate !== currentCompany.formationDate ||
+    company.reportMonth !== currentCompany.reportMonth)) {
+    const companyArgs: unknown[] = [company.entityType, company.formationDate, company.reportMonth, member.email, at];
+    const companyGuard = guard?.(7);
+    const where = `${latestPredicate} = ?6${companyGuard ? ` AND (${companyGuard.where})` : ''}`;
+    statements.push(db
+      .prepare(`INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ${where}`)
+      .bind(...companyArgs, expectedLatestId, ...(companyGuard?.binds ?? [])));
+  }
   const profileArgs: unknown[] = [
     next.companyName,
     next.entityType,
@@ -932,30 +965,27 @@ export async function buildProfileWriteStatements(
     'registered_agent_name, registered_agent_street, registered_agent_mailing, ' +
     'principal_street, principal_mailing, authorized_shares, ein_status, ' +
     'election_83b_due, election_83b_filed, profile_json, updated_by, updated_at';
-  const profileGuard = guard?.(17);
-  const profileStatement = db
-    .prepare(
-      profileGuard
-        ? `INSERT INTO startup_profiles (${profileCols}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16 WHERE ${profileGuard.where}`
-        : `INSERT INTO startup_profiles (${profileCols}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
-    )
-    .bind(...profileArgs, ...(profileGuard?.binds ?? []));
-  const statements = [profileStatement];
-  if (syncCompany && (currentCompany.setBy === null ||
-    company.entityType !== currentCompany.entityType ||
-    company.formationDate !== currentCompany.formationDate ||
-    company.reportMonth !== currentCompany.reportMonth)) {
-    const companyArgs: unknown[] = [company.entityType, company.formationDate, company.reportMonth, member.email, at];
-    const companyGuard = guard?.(6);
-    statements.push(db
-      .prepare(
-        companyGuard
-          ? `INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ${companyGuard.where}`
-          : 'INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) VALUES (?1, ?2, ?3, ?4, ?5)',
-      )
-      .bind(...companyArgs, ...(companyGuard?.binds ?? [])));
-  }
-  return statements;
+  const profileGuard = guard?.(18);
+  const profileWhere = `${latestPredicate} = ?17${profileGuard ? ` AND (${profileGuard.where})` : ''}`;
+  const profileIndex = statements.length;
+  statements.push(db
+    .prepare(`INSERT INTO startup_profiles (${profileCols}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16 WHERE ${profileWhere}`)
+    .bind(...profileArgs, expectedLatestId, ...(profileGuard?.binds ?? [])));
+  return { statements, profileIndex, expectedLatestId, currentFounderRevision: current.founderRevision };
+}
+
+/**
+ * Builds the append-only INSERT statements for a merged startup profile and, when entityType, formationDate or
+ * reportMonth changes, the matching company_settings row so /checklist/ keeps one answer.
+ */
+export async function buildProfileWriteStatements(
+  db: D1Database,
+  member: { email: string },
+  input: StartupProfileInput,
+  now: Date,
+  guard?: ProfileWriteGuard,
+): Promise<D1PreparedStatement[]> {
+  return (await prepareProfileWrite(db, member, input, now, guard)).statements;
 }
 
 /**
@@ -963,12 +993,25 @@ export async function buildProfileWriteStatements(
  * facts go to company_settings too, so /checklist/ keeps one answer. `entityType: undecided` is stored there as unset.
  */
 export async function saveStartupProfile(db: D1Database, member: { email: string }, input: StartupProfileInput, now: Date): Promise<StartupProfileView> {
-  const statements = await buildProfileWriteStatements(db, member, input, now);
-  await db.batch(statements);
-
-  const saved = await latestProfileRow(db);
-  if (!saved) throw new Error('startup_profile_write_missing');
-  return toProfile(saved, now.toISOString().slice(0, 10));
+  let initialFounderRevision: string | null = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const prepared = await prepareProfileWrite(db, member, input, now);
+    if (initialFounderRevision === null) {
+      initialFounderRevision = prepared.currentFounderRevision;
+    } else if (
+      (input.details?.founders !== undefined || input.details?.founderNames !== undefined || input.founderBaseline !== undefined) &&
+      prepared.currentFounderRevision !== initialFounderRevision
+    ) {
+      throw new ProfileSaveError('stale_founders', 409);
+    }
+    const results = await db.batch(prepared.statements);
+    if ((results[prepared.profileIndex]?.meta?.changes ?? 0) > 0) {
+      const saved = await latestProfileRow(db);
+      if (!saved) throw new Error('startup_profile_write_missing');
+      return toProfile(saved, now.toISOString().slice(0, 10));
+    }
+  }
+  throw new ProfileSaveError('stale_founders', 409);
 }
 
 /** Appends one clause decision and answers it. Newer rows for the same clause win on read. */

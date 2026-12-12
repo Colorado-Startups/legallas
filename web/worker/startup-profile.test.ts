@@ -196,10 +196,45 @@ test('the 83(b) clock derives thirty calendar days from explicit transfer/purcha
   // Option grants alone never start an 83(b) clock and never mask a later share transfer.
   assert.deepEqual(await state('2025-12-15', '2026-02-05', false, null, { grantDate: '2026-01-01', optionGrantDate: '2026-01-02', equityGrantDate: '2026-01-03' }), { due: null, daysLeft: null, status: 'unscheduled' });
   assert.deepEqual(await state('2025-12-15', '2026-02-20', false, null, { grantDate: '2026-02-01', transferDate: '2026-02-15' }), { due: '2026-03-17', daysLeft: 25, status: 'open' });
-  assert.deepEqual(await state('2025-12-15', '2026-01-21', false, null, { transferDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 10, status: 'urgent' });
-  assert.deepEqual(await state('2025-12-15', '2026-01-20', false, null, { purchaseDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 11, status: 'open' });
-  assert.deepEqual(await state('2025-12-15', '2026-02-01', false, null, { issuanceDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'overdue' });
-  assert.deepEqual(await state('2025-12-15', '2026-02-01', true, null, { issueDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'filed' });
+  // Weekday 30th day (2026-01-04 + 30d = 2026-02-03 Tue) stays on day 30.
+  assert.deepEqual(await state('2025-12-15', '2026-01-24', false, null, { transferDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: 10, status: 'urgent' });
+  assert.deepEqual(await state('2025-12-15', '2026-01-23', false, null, { purchaseDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: 11, status: 'open' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-04', false, null, { issuanceDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: -1, status: 'overdue' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-04', true, null, { issueDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: -1, status: 'filed' });
+  // 26 U.S.C. 7503 shifts weekend and legal-holiday deadlines to the next business day, while leaving explicit overrides untouched.
+  // 2026-01-01 + 30d = 2026-01-31 (Sat) -> Mon 2026-02-02; 2026-11-26 + 30d = 2026-12-26 (Sat) -> Mon 2026-12-28.
+  assert.deepEqual(await state('2025-12-15', '2026-01-21', false, null, { transferDate: '2026-01-01' }), { due: '2026-02-02', daysLeft: 12, status: 'open' });
+  assert.deepEqual(await state('2025-12-15', '2026-12-15', false, null, { transferDate: '2026-11-26' }), { due: '2026-12-28', daysLeft: 13, status: 'open' });
+  // 2026-04-23 + 30d = 2026-05-23 (Sat), Sun 2026-05-24, Mon 2026-05-25 (Memorial Day) -> Tue 2026-05-26.
+  assert.deepEqual(await state('2025-12-15', '2026-05-15', false, null, { transferDate: '2026-04-23' }), { due: '2026-05-26', daysLeft: 11, status: 'open' });
+  // 2026-06-03 + 30d = 2026-07-03 (Fri observed Independence Day), Sat Jul 4, Sun Jul 5 -> Mon 2026-07-06.
+  assert.deepEqual(await state('2025-12-15', '2026-06-20', false, null, { transferDate: '2026-06-03' }), { due: '2026-07-06', daysLeft: 16, status: 'open' });
+  // Explicit election83bDue override is preserved even if it falls on a weekend (2026-02-22 Sun).
+  assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-22', { transferDate: '2026-01-05' }), { due: '2026-02-22', daysLeft: 21, status: 'open' });
+  // Historical holiday effective-year boundaries under 26 U.S.C. 7503 / D.C. Code 28-2701:
+  // Juneteenth (eff. 2021): 2019-05-20 + 30d = Wed 2019-06-19 stays 2019-06-19; 2021-05-19 -> observed Fri 2021-06-18 shifts to Mon 2021-06-21; 2024-05-20 -> Thu 2024-06-20.
+  assert.deepEqual(await state('2019-05-01', '2019-06-01', false, null, { transferDate: '2019-05-20' }), { due: '2019-06-19', daysLeft: 18, status: 'open' });
+  assert.deepEqual(await state('2021-05-01', '2021-06-01', false, null, { transferDate: '2021-05-19' }), { due: '2021-06-21', daysLeft: 20, status: 'open' });
+  assert.deepEqual(await state('2024-05-01', '2024-06-01', false, null, { transferDate: '2024-05-20' }), { due: '2024-06-20', daysLeft: 19, status: 'open' });
+  // D.C. Emancipation Day (D.C. Law 16-91, eff. Apr 7, 2006): 2005-03-16 (Fri Apr 15) stays unshifted; 2006-03-18 (observed Mon Apr 17), 2007-03-17 (Mon Apr 16), and 2016-03-16 (observed Fri Apr 15) shift.
+  assert.deepEqual(await state('2005-03-01', '2005-04-01', false, null, { transferDate: '2005-03-16' }), { due: '2005-04-15', daysLeft: 14, status: 'open' });
+  assert.deepEqual(await state('2006-03-01', '2006-04-01', false, null, { transferDate: '2006-03-18' }), { due: '2006-04-18', daysLeft: 17, status: 'open' });
+  assert.deepEqual(await state('2007-03-01', '2007-04-01', false, null, { transferDate: '2007-03-17' }), { due: '2007-04-17', daysLeft: 16, status: 'open' });
+  assert.deepEqual(await state('2016-03-01', '2016-04-01', false, null, { transferDate: '2016-03-16' }), { due: '2016-04-18', daysLeft: 17, status: 'open' });
+  // MLK Jr. Day: unshifted pre-1976 (1975-01-15), Sunday-only rule 1976-1982 (1976-12-15 -> Fri 1977-01-14 stays, 1980-01-15 -> 1980-01-16 shifts, 1982-01-18 stays), Sat->Fri from D.C. Law 4-77 (1982-12-15 -> Fri 1983-01-14 shifts to Mon 1983-01-17), 3rd Mon Jan from 1986 (1986-01-20 -> 1986-01-21); 1985-01-20 Sun Inauguration Day observes Mon 1985-01-21 -> Tue 1985-01-22.
+  assert.deepEqual(await state('1974-12-01', '1975-01-01', false, null, { transferDate: '1974-12-16' }), { due: '1975-01-15', daysLeft: 14, status: 'open' });
+  assert.deepEqual(await state('1976-12-01', '1977-01-01', false, null, { transferDate: '1976-12-15' }), { due: '1977-01-14', daysLeft: 13, status: 'open' });
+  assert.deepEqual(await state('1979-12-01', '1980-01-01', false, null, { transferDate: '1979-12-16' }), { due: '1980-01-16', daysLeft: 15, status: 'open' });
+  assert.deepEqual(await state('1981-12-01', '1982-01-01', false, null, { transferDate: '1981-12-19' }), { due: '1982-01-18', daysLeft: 17, status: 'open' });
+  assert.deepEqual(await state('1982-12-01', '1983-01-01', false, null, { transferDate: '1982-12-15' }), { due: '1983-01-17', daysLeft: 16, status: 'open' });
+  assert.deepEqual(await state('1984-12-01', '1985-01-01', false, null, { transferDate: '1984-12-22' }), { due: '1985-01-22', daysLeft: 21, status: 'open' });
+  assert.deepEqual(await state('1985-12-01', '1986-01-01', false, null, { transferDate: '1985-12-21' }), { due: '1986-01-21', daysLeft: 20, status: 'open' });
+  // Uniform Monday Holiday Act (1971) & Veterans Day (4th Mon Oct 1971-1977, Nov 11 otherwise) & Inauguration Day (2017-01-20 -> 2017-01-23).
+  assert.deepEqual(await state('1970-09-01', '1970-10-01', false, null, { transferDate: '1970-09-12' }), { due: '1970-10-12', daysLeft: 11, status: 'open' });
+  assert.deepEqual(await state('1975-09-01', '1975-10-10', false, null, { transferDate: '1975-09-27' }), { due: '1975-10-28', daysLeft: 18, status: 'open' });
+  assert.deepEqual(await state('1975-10-01', '1975-10-25', false, null, { transferDate: '1975-10-12' }), { due: '1975-11-11', daysLeft: 17, status: 'open' });
+  assert.deepEqual(await state('1978-09-01', '1978-10-10', false, null, { transferDate: '1978-09-23' }), { due: '1978-10-23', daysLeft: 13, status: 'open' });
+  assert.deepEqual(await state('2016-12-01', '2017-01-05', false, null, { transferDate: '2016-12-21' }), { due: '2017-01-23', daysLeft: 18, status: 'open' });
   // Earliest date across profile-level details and all founder entries (with option grants ignored).
   assert.deepEqual(
     await state('2025-12-15', '2026-02-05', false, null, {
@@ -505,4 +540,89 @@ test('mergeFounders preserves attributes on rename via previousName/previousInde
     ),
     (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
   );
+});
+
+test('founderRevision rotates on founder mutations, ignores unrelated edits, and rejects stale same-name remove+re-add (#228)', async () => {
+  const { db } = testDb();
+  const initial = await saveStartupProfile(db, OWNER, input({
+    companyName: 'Harbor Labs, Inc.',
+    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', transferDate: '2026-01-10' }, { name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }] },
+  }), NOW);
+  assert.equal(initial.founderRevision, '1');
+
+  const unrelated = await saveStartupProfile(db, OWNER, input({ companyName: 'Harbor Labs, Corp.', details: { vestingYears: 4 } }), new Date('2026-02-02T00:00:00.000Z'));
+  assert.equal(unrelated.founderRevision, '1');
+  assert.deepEqual(parseProfileInput({ founderRevision: '' }, TODAY), { ok: false, error: 'invalid_request', field: 'founderRevision' });
+  assert.deepEqual(parseProfileInput({ founderRevision: 123 }, TODAY), { ok: false, error: 'invalid_request', field: 'founderRevision' });
+  assert.deepEqual(parseProfileInput({ details: { _founderRevision: '99' } }, TODAY), { ok: false, error: 'invalid_request', field: 'details._founderRevision' });
+
+  // Tab B removes first Alex Kim and adds new Alex Kim at end; ordered names stay ['Alex Kim', 'Alex Kim'].
+  const replaced = await saveStartupProfile(db, OWNER, input({
+    founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: initial.founderRevision,
+    details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Alex Kim', isNew: true }] },
+  }), new Date('2026-02-03T00:00:00.000Z'));
+  assert.equal(replaced.founderRevision, '2');
+  assert.deepEqual(replaced.details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }, { name: 'Alex Kim' }]);
+
+  // Tab A submits stale rename for original index 0 -> 409 stale_founders despite matching name array.
+  await assert.rejects(
+    saveStartupProfile(db, OWNER, input({
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: initial.founderRevision,
+      details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }] },
+    }), new Date('2026-02-04T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
+  assert.deepEqual((await readStartupProfile(db, TODAY)).details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }, { name: 'Alex Kim' }]);
+
+  // Bare same-name entries without extra attributes also rotate founderRevision on single-save remove + re-add.
+  const bareDb = testDb().db;
+  const bareSeed = await saveStartupProfile(bareDb, OWNER, input({ details: { founders: [{ name: 'Alex Kim' }, { name: 'Alex Kim' }] } }), NOW);
+  const bareReplaced = await saveStartupProfile(bareDb, OWNER, input({
+    founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: bareSeed.founderRevision,
+    details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Alex Kim', isNew: true }] },
+  }), new Date('2026-02-03T00:00:00.000Z'));
+  assert.notEqual(bareReplaced.founderRevision, bareSeed.founderRevision);
+  await assert.rejects(
+    saveStartupProfile(bareDb, OWNER, input({
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: bareSeed.founderRevision,
+      details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }] },
+    }), new Date('2026-02-04T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
+});
+
+test('overlapping concurrent founder saves cannot both succeed or leave orphan company_settings (#228)', async () => {
+  const { db, sqlite } = testDb();
+  const seed = await saveStartupProfile(db, OWNER, input({
+    entityType: 'delaware-c-corporation',
+    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test' }, { name: 'Alex Kim', email: 'alex2@example.test' }] },
+  }), NOW);
+
+  const [resB, resA] = await Promise.allSettled([
+    saveStartupProfile(db, OWNER, input({
+      entityType: 'colorado-corporation',
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: seed.founderRevision,
+      details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Alex Kim', isNew: true }] },
+    }), new Date('2026-02-02T00:00:00.000Z')),
+    saveStartupProfile(db, OWNER, input({
+      entityType: 'colorado-llc',
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: seed.founderRevision,
+      details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }] },
+    }), new Date('2026-02-02T00:00:01.000Z')),
+  ]);
+
+  const fulfilled = [resB, resA].filter((r) => r.status === 'fulfilled');
+  const rejected = [resB, resA].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.ok(rejected[0]!.reason instanceof ProfileSaveError && rejected[0]!.reason.code === 'stale_founders' && rejected[0]!.reason.status === 409);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 2);
+  assert.equal((await readStartupProfile(db, TODAY)).founderRevision, '2');
 });

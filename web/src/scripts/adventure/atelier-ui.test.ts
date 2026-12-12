@@ -291,9 +291,11 @@ test('mountAtelier hydrates live APIs, aligns SVG ring math, unwraps POST /api/d
       return jsonRes({ profile: currentProfile, clauses: currentClauses, editable: true });
     }
     if (url === '/api/profile' && method === 'PUT') {
+      const patch = body as Record<string, unknown> & { details?: Record<string, unknown> };
       currentProfile = {
         ...currentProfile,
-        ...(body as Record<string, unknown>),
+        ...patch,
+        details: { ...currentProfile.details, ...(patch.details ?? {}) },
       };
       return jsonRes({ profile: currentProfile, clauses: currentClauses, editable: true });
     }
@@ -383,8 +385,27 @@ test('mountAtelier hydrates live APIs, aligns SVG ring math, unwraps POST /api/d
     assert.equal(doc.querySelector('[data-atl-entity-chip]')?.textContent, 'Delaware C corporation');
     const clock83b = doc.querySelector('[data-clock-id="section-83b"]');
     assert.ok(clock83b, 'Section 83(b) clock rendered');
-    assert.match(clock83b.textContent, /2026-12-01/);
+    // Formation date alone leaves Section 83(b) unscheduled until an equity transfer/purchase/issuance date or override is set (#229).
+    assert.equal(clock83b.getAttribute('data-clock-state'), 'unscheduled');
+    assert.doesNotMatch(clock83b.textContent, /2026-12-01/);
+    assert.match(clock83b.textContent, /Waiting on an equity transfer, purchase, or issuance date/);
     assert.ok(doc.querySelector('[data-clock-id="de-corp-franchise-tax"]'), 'Delaware Corp franchise tax clock rendered');
+
+    // When profile includes an explicit equity transfer date, Section 83(b) clock shows its deadline and equity event basis.
+    currentProfile = {
+      ...currentProfile,
+      formationDate: '2026-10-15',
+      election83bDue: '2026-12-01',
+      details: { ...currentProfile.details, transferDate: '2026-11-01' },
+    };
+    setField('formationDate', '2026-10-15');
+    await form.dispatchEvent('submit');
+    const scheduledClock83b = doc.querySelector('[data-clock-id="section-83b"]');
+    assert.ok(scheduledClock83b);
+    assert.equal(scheduledClock83b.getAttribute('data-clock-state'), 'open');
+    assert.match(scheduledClock83b.textContent, /2026-12-01/);
+    assert.match(scheduledClock83b.textContent, /equity transfer date 2026-11-01/);
+    assert.doesNotMatch(scheduledClock83b.textContent, /2026-10-15/);
 
     // Verify PUT /api/profile/clauses/:id persists choice and updates deck count
     const clauseDetail = doc.querySelector('[data-atl-clause-detail]');

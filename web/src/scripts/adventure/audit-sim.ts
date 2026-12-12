@@ -266,10 +266,10 @@ export function runSeedVcDiligenceAudit(
       category: 'Tax Clock',
       title: 'IRS Section 83(b) election tracking',
       stamp: 'GAP',
-      detail: 'Transfer or formation date is not set to verify the 30-day Section 83(b) window.',
+      detail: 'Equity transfer, purchase, or issuance date (or explicit 83(b) due date) is not set to verify the 30-day Section 83(b) window.',
       statuteOrBasis: clock83b.statute,
       fixRoute: '/setup/',
-      fixLabel: 'Enter formation date',
+      fixLabel: 'Record equity date',
     });
   } else {
     items.push({
