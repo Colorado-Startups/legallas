@@ -242,30 +242,30 @@ const EQUITY_EVENT_DATE_KEYS = [
   'issuance_date',
   'issueDate',
   'issue_date',
-  'equityGrantDate',
-  'equity_grant_date',
-  'grantDate',
-  'grant_date',
 ] as const;
 
-function equityEventDate(details: StartupProfileDetails): string | null {
+function recordEventDate(record: Record<string, unknown>): string | null {
   for (const key of EQUITY_EVENT_DATE_KEYS) {
-    const value = details[key];
+    const value = record[key];
     if (isDay(value)) return value;
   }
-  if (!Array.isArray(details.founders)) return null;
-  const founderDates: string[] = [];
-  for (const founder of details.founders) {
-    if (typeof founder !== 'object' || founder === null || Array.isArray(founder)) continue;
-    const record = founder as Record<string, unknown>;
-    for (const key of EQUITY_EVENT_DATE_KEYS) {
-      const value = record[key];
-      if (isDay(value)) founderDates.push(value);
+  return null;
+}
+
+function equityEventDate(details: StartupProfileDetails): string | null {
+  const dates: string[] = [];
+  const profileDate = recordEventDate(details as Record<string, unknown>);
+  if (profileDate) dates.push(profileDate);
+  if (Array.isArray(details.founders)) {
+    for (const founder of details.founders) {
+      if (typeof founder !== 'object' || founder === null || Array.isArray(founder)) continue;
+      const founderDate = recordEventDate(founder as Record<string, unknown>);
+      if (founderDate) dates.push(founderDate);
     }
   }
-  if (founderDates.length === 0) return null;
-  founderDates.sort();
-  return founderDates[0]!;
+  if (dates.length === 0) return null;
+  dates.sort();
+  return dates[0]!;
 }
 
 function effective83bDue(details: StartupProfileDetails, override: string | null): string | null {
@@ -763,6 +763,9 @@ function mergeFounders(existing: unknown, incoming: unknown): unknown {
         matchedIdx[i] = meta.previousIndex;
         used.add(meta.previousIndex);
         continue;
+      }
+      if (existingAttrs.get(meta.previousName) && (existingCounts.get(meta.previousName) ?? 0) > 1 && isNameOnlyFounder(cleaned[i])) {
+        throw new ProfileSaveError('ambiguous_founders', 400);
       }
     }
     if (meta.previousName) {

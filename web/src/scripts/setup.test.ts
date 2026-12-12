@@ -7,13 +7,14 @@ import { test } from 'node:test';
 import {
   parseProfileInput,
   profileFieldMap,
+  ProfileSaveError,
   readStartupProfile,
   saveStartupProfile,
   type StartupProfileView,
 } from '../../worker/startup-profile.ts';
 import { testDb } from '../../worker/sqlite-d1.ts';
 import { TEMPLATES } from '../../worker/templates.generated.ts';
-import { baselineFromProfile, fillEntry, founderNamesText, readFormPayload } from './setup.ts';
+import { baselineFromProfile, fillEntry, founderNamesText, founderRowsFromProfile, readFormPayload } from './setup.ts';
 
 const TEMPLATES_DIR = path.join(import.meta.dirname, '..', '..', '..', 'templates');
 const makeProfile = (details: StartupProfileView['details'] = {}): StartupProfileView => ({
@@ -152,7 +153,7 @@ test('readFormPayload sends only dirty fields so concurrent saves are not overwr
   assert.deepEqual(latest.details.founders, [{ name: 'Avery Founder', email: 'avery.updated@example.test', mailingAddress: '100 Pine St' }]);
 });
 
-test('readFormPayload carries rename metadata for founder spelling fixes and preserves attributes in SQLite (#219)', async () => {
+test('readFormPayload preserves founder attributes on row edit and creates fresh records on Remove + Add or flat replacement (#219)', async () => {
   const { db } = testDb();
   const owner = { email: 'founder@example.test' };
   const initial = await saveStartupProfile(
@@ -162,7 +163,7 @@ test('readFormPayload carries rename metadata for founder spelling fixes and pre
       companyName: 'Harbor Labs, Inc.',
       details: {
         founders: [
-          { name: 'Avry Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' },
+          { name: 'Avry Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO', transferDate: '2026-01-10' },
           { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' },
         ],
       },
@@ -170,12 +171,14 @@ test('readFormPayload carries rename metadata for founder spelling fixes and pre
     new Date('2026-01-20T00:00:00.000Z'),
   );
 
-  // Correct spelling of first founder while adding a third founder.
-  const renamePayload = readFormPayload(
-    fd({ founders: 'Avery Founder, Jordan Founder, Sam Founder' }),
-    false,
-    initial,
-  );
+  // Edit first row spelling and append a new row.
+  const rows = founderRowsFromProfile(initial);
+  assert.match(rows[0]?.metaHint ?? '', /avery@example\.test/);
+  assert.match(rows[0]?.metaHint ?? '', /equity 2026-01-10/);
+  rows[0]!.name = 'Avery Founder';
+  rows.push({ name: 'Sam Founder' });
+
+  const renamePayload = readFormPayload(fd({}), false, initial, undefined, rows);
   assert.deepEqual(renamePayload, {
     details: {
       founders: [
@@ -191,28 +194,85 @@ test('readFormPayload carries rename metadata for founder spelling fixes and pre
   if (!parsed.ok) throw new Error('expected valid payload');
   const saved = await saveStartupProfile(db, owner, parsed.value, new Date('2026-01-21T00:00:00.000Z'));
   assert.deepEqual(saved.details.founders, [
-    { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' },
+    { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO', transferDate: '2026-01-10' },
     { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' },
     { name: 'Sam Founder' },
   ]);
 
-  // Accent fix, initial expansion, and reorder preserve saved attributes; replacing with a different person does not.
-  const accentBase = makeProfile({
-    founders: [
-      { name: 'Jose Garcia', email: 'jose@example.test' },
-      { name: 'J. Doe', email: 'jane@example.test' },
-    ],
-  });
-  const accentEdit = readFormPayload(fd({ founders: 'Jane Doe, José García' }), false, accentBase);
-  assert.deepEqual((accentEdit.details as Record<string, unknown>).founders, [
-    { name: 'Jane Doe', previousName: 'J. Doe', previousIndex: 1 },
-    { name: 'José García', previousName: 'Jose Garcia', previousIndex: 0 },
-  ]);
+  // Replacing Maya Chen with Mark Chen (via Remove + Add or flat string) must never inherit Maya's email or 83(b) date.
+  const mayaBase = await saveStartupProfile(
+    db,
+    owner,
+    { details: { founders: [{ name: 'Maya Chen', email: 'maya@example.test', transferDate: '2026-01-10' }] } },
+    new Date('2026-01-22T00:00:00.000Z'),
+  );
+  const removeAddPayload = readFormPayload(fd({}), false, mayaBase, undefined, [{ name: 'Mark Chen' }]);
+  const flatReplacePayload = readFormPayload(fd({ founders: 'Mark Chen' }), false, mayaBase);
+  for (const payload of [removeAddPayload, flatReplacePayload]) {
+    assert.deepEqual(payload, { details: { founders: [{ name: 'Mark Chen' }] } });
+    const parsedReplace = parseProfileInput(payload, '2026-01-23');
+    assert.equal(parsedReplace.ok, true);
+    if (!parsedReplace.ok) throw new Error('expected valid replace payload');
+    const replaced = await saveStartupProfile(db, owner, parsedReplace.value, new Date('2026-01-23T00:00:00.000Z'));
+    assert.deepEqual(replaced.details.founders, [{ name: 'Mark Chen' }]);
+    assert.equal(replaced.election83bDue, null);
+  }
+});
 
-  const replaced = readFormPayload(fd({ founders: 'Sam Founder, Jordan Founder' }), false, saved);
-  assert.deepEqual((replaced.details as Record<string, unknown>).founders, [
-    { name: 'Sam Founder' },
-    { name: 'Jordan Founder' },
+test('duplicate founder names keep row identity on prepend and reject ambiguous flat edits cleanly (#219)', async () => {
+  const { db } = testDb();
+  const owner = { email: 'founder@example.test' };
+  const seeded = await saveStartupProfile(
+    db,
+    owner,
+    {
+      details: {
+        founders: [
+          { name: 'Alex Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' },
+          { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' },
+        ],
+      },
+    },
+    new Date('2026-01-20T00:00:00.000Z'),
+  );
+
+  // Flat FormData string with duplicate Alex Kim must emit no positional hints and reject ambiguously.
+  const flatPayload = readFormPayload(fd({ founders: 'Sam Lee, Alex A. Kim, Alex Kim' }), false, seeded);
+  assert.deepEqual(flatPayload, {
+    details: {
+      founders: [{ name: 'Sam Lee' }, { name: 'Alex A. Kim' }, { name: 'Alex Kim' }],
+    },
+  });
+  const parsedFlat = parseProfileInput(flatPayload, '2026-01-21');
+  assert.equal(parsedFlat.ok, true);
+  if (!parsedFlat.ok) throw new Error('expected valid flat payload');
+  await assert.rejects(
+    saveStartupProfile(db, owner, parsedFlat.value, new Date('2026-01-21T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400,
+  );
+
+  // Prepending Sam Lee and renaming only the first Alex Kim via row identity never swaps attributes.
+  const rows = founderRowsFromProfile(seeded);
+  rows[0]!.name = 'Alex A. Kim';
+  const prependedRows = [{ name: 'Sam Lee' }, ...rows];
+  const rowPayload = readFormPayload(fd({}), false, seeded, undefined, prependedRows);
+  assert.deepEqual(rowPayload, {
+    details: {
+      founders: [
+        { name: 'Sam Lee' },
+        { name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 },
+        { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 },
+      ],
+    },
+  });
+  const parsedRows = parseProfileInput(rowPayload, '2026-01-22');
+  assert.equal(parsedRows.ok, true);
+  if (!parsedRows.ok) throw new Error('expected valid row payload');
+  const savedRows = await saveStartupProfile(db, owner, parsedRows.value, new Date('2026-01-22T00:00:00.000Z'));
+  assert.deepEqual(savedRows.details.founders, [
+    { name: 'Sam Lee' },
+    { name: 'Alex A. Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' },
+    { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' },
   ]);
 });
 

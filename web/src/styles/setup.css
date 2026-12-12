@@ -90,6 +90,37 @@
   grid-column: 1 / -1;
 }
 
+.stp-founders__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stp-founders {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.stp-founder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+}
+
+.stp-founder__meta {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.stp-founders__hint {
+  margin: 0;
+  color: var(--ink-2);
+}
+
 .stp-check {
   display: flex;
   gap: var(--space-2);

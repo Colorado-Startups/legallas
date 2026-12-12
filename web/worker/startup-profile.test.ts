@@ -178,7 +178,7 @@ test('profile and checklist rows commit atomically; unchanged company facts avoi
   assert.equal((await readCompany(db)).entityType, 'colorado-llc');
 });
 
-test('the 83(b) clock derives thirty calendar days from explicit equity dates, never formationDate, and respects overrides (#217)', async () => {
+test('the 83(b) clock derives thirty calendar days from explicit transfer/purchase/issuance dates, ignores formationDate and grants, picks earliest across profile and founders, and respects overrides (#217)', async () => {
   const state = async (
     formationDate: string | null,
     today: string,
@@ -193,15 +193,27 @@ test('the 83(b) clock derives thirty calendar days from explicit equity dates, n
   assert.deepEqual(await state(null, '2026-02-01'), { due: null, daysLeft: null, status: 'unscheduled' });
   assert.deepEqual(await state('2026-01-01', '2026-01-21'), { due: null, daysLeft: null, status: 'unscheduled' });
   assert.deepEqual(await state('2026-01-01', '2026-01-21', true), { due: null, daysLeft: null, status: 'filed' });
+  // Option grants alone never start an 83(b) clock and never mask a later share transfer.
+  assert.deepEqual(await state('2025-12-15', '2026-02-05', false, null, { grantDate: '2026-01-01', optionGrantDate: '2026-01-02', equityGrantDate: '2026-01-03' }), { due: null, daysLeft: null, status: 'unscheduled' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-20', false, null, { grantDate: '2026-02-01', transferDate: '2026-02-15' }), { due: '2026-03-17', daysLeft: 25, status: 'open' });
   assert.deepEqual(await state('2025-12-15', '2026-01-21', false, null, { transferDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 10, status: 'urgent' });
   assert.deepEqual(await state('2025-12-15', '2026-01-20', false, null, { purchaseDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 11, status: 'open' });
   assert.deepEqual(await state('2025-12-15', '2026-02-01', false, null, { issuanceDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'overdue' });
   assert.deepEqual(await state('2025-12-15', '2026-02-01', true, null, { issueDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'filed' });
+  // Earliest date across profile-level details and all founder entries (with option grants ignored).
   assert.deepEqual(
-    await state('2025-12-15', '2026-01-20', false, null, {
-      founders: [{ name: 'Avery Founder', purchaseDate: '2026-01-10' }, { name: 'Jordan Founder', transferDate: '2026-01-05' }],
+    await state('2025-12-15', '2026-02-05', false, null, {
+      transferDate: '2026-02-15',
+      founders: [{ name: 'Avery Founder', optionGrantDate: '2026-01-05', purchaseDate: '2026-02-01' }, { name: 'Jordan Founder', transferDate: '2026-02-10' }],
     }),
-    { due: '2026-02-04', daysLeft: 15, status: 'open' },
+    { due: '2026-03-03', daysLeft: 26, status: 'open' },
+  );
+  assert.deepEqual(
+    await state('2025-12-15', '2026-02-05', false, null, {
+      transferDate: '2026-02-01',
+      founders: [{ name: 'Avery Founder', purchaseDate: '2026-02-20' }],
+    }),
+    { due: '2026-03-03', daysLeft: 26, status: 'open' },
   );
   assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-20', { transferDate: '2026-01-05' }), { due: '2026-02-20', daysLeft: 19, status: 'open' });
 });
@@ -436,4 +448,29 @@ test('mergeFounders preserves attributes on rename via previousName/previousInde
     { name: 'Alex A. Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' },
     { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' },
   ]);
+
+  // Concurrent prepend makes a stale previousIndex miss its target across duplicate names: reject cleanly instead of picking arbitrarily.
+  await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      details: {
+        founders: [
+          { name: 'Sam Lee', email: 'sam@example.test' },
+          { name: 'Alex Kim', email: 'alex1@example.test' },
+          { name: 'Alex Kim', email: 'alex2@example.test' },
+        ],
+      },
+    }),
+    new Date('2026-02-09T12:00:00.000Z'),
+  );
+  await assert.rejects(
+    saveStartupProfile(
+      db,
+      OWNER,
+      input({ details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }] } }),
+      new Date('2026-02-10T12:00:00.000Z'),
+    ),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400,
+  );
 });

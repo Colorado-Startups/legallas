@@ -68,6 +68,8 @@ const previewEl = root.querySelector<HTMLElement>('[data-stp-preview]')!;
 const previewTitleEl = root.querySelector<HTMLElement>('[data-stp-preview-title]')!;
 const previewMetaEl = root.querySelector<HTMLElement>('[data-stp-preview-meta]')!;
 const previewBodyEl = root.querySelector<HTMLElement>('[data-stp-preview-body]')!;
+const foundersListEl = root.querySelector<HTMLElement>('[data-stp-founders]');
+const addFounderBtn = root.querySelector<HTMLButtonElement>('[data-stp-add-founder]');
 
 const EMBER_LABELS: Readonly<Record<EmberStatus, string>> = {
   unscheduled: '83(b) unscheduled',
@@ -79,6 +81,7 @@ const EMBER_LABELS: Readonly<Record<EmberStatus, string>> = {
 
 let currentPayload: ProfilePayload | null = null;
 let formBaseline: FormBaseline | null = null;
+let activeFounderRows: FounderRowState[] | null = null;
 let currentTier: TierFilter = 'recommended';
 let searchQuery = '';
 const selectedPaths = new Set<string>();
@@ -94,6 +97,13 @@ function setMeter(pipsHost: HTMLElement, labelHost: HTMLElement, filled: number,
     ),
   );
   labelHost.textContent = `${filled} of ${total} ${suffix}`;
+}
+
+export interface FounderRowState {
+  name: string;
+  previousName?: string;
+  previousIndex?: number;
+  metaHint?: string;
 }
 
 export interface FormBaseline {
@@ -196,6 +206,114 @@ function captureFormBaseline(profile: StartupProfileView, filedBox: HTMLInputEle
   return baseline;
 }
 
+const FOUNDER_DATE_KEYS = [
+  'equityTransferDate',
+  'equity_transfer_date',
+  'transferDate',
+  'transfer_date',
+  'stockPurchaseDate',
+  'stock_purchase_date',
+  'founderStockPurchaseDate',
+  'founder_stock_purchase_date',
+  'purchaseDate',
+  'purchase_date',
+  'equityIssuanceDate',
+  'equity_issuance_date',
+  'stockIssuanceDate',
+  'stock_issuance_date',
+  'issuanceDate',
+  'issuance_date',
+  'issueDate',
+  'issue_date',
+] as const;
+
+function founderMetaHint(entry: unknown): string {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return '';
+  const record = entry as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof record.email === 'string' && record.email.trim()) parts.push(record.email.trim());
+  if (typeof record.mailingAddress === 'string' && record.mailingAddress.trim()) parts.push(record.mailingAddress.trim());
+  for (const key of FOUNDER_DATE_KEYS) {
+    const val = record[key];
+    if (typeof val === 'string' && val.trim()) {
+      parts.push(`equity ${val.trim()}`);
+      break;
+    }
+  }
+  if (parts.length > 0) return parts.join(' · ');
+  const hasExtra = Object.entries(record).some(([k, v]) => k !== 'name' && v !== undefined && v !== null && v !== '');
+  return hasExtra ? 'Saved details attached' : '';
+}
+
+export function founderRowsFromProfile(profile: StartupProfileView): FounderRowState[] {
+  const raw: unknown = profile.details?.founders ?? profile.details?.founderNames;
+  if (typeof raw === 'string') {
+    return raw
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean)
+      .map((name, i) => ({ name, previousName: name, previousIndex: i }));
+  }
+  if (!Array.isArray(raw)) return [];
+  const rows: FounderRowState[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    const name =
+      typeof entry === 'string'
+        ? entry.trim()
+        : typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string'
+          ? entry.name.trim()
+          : '';
+    if (!name) continue;
+    const metaHint = founderMetaHint(entry);
+    rows.push({ name, previousName: name, previousIndex: i, ...(metaHint ? { metaHint } : {}) });
+  }
+  return rows;
+}
+
+function renderFounderRows(editable = Boolean(currentPayload?.editable)): void {
+  if (!foundersListEl) return;
+  const rows = activeFounderRows ?? [];
+  if (rows.length === 0) {
+    foundersListEl.replaceChildren(el('p', { class: 't-caption stp-founders__hint' }, 'No founders added yet.'));
+    return;
+  }
+  foundersListEl.replaceChildren(
+    ...rows.map((row, index) => {
+      const input = el('input', {
+        class: 'c-input',
+        type: 'text',
+        maxlength: '160',
+        placeholder: 'Avery Founder',
+        'aria-label': `Founder ${index + 1} name`,
+        'data-stp-founder-name': String(index),
+      });
+      input.value = row.name;
+      input.disabled = !editable;
+      input.addEventListener('input', () => {
+        row.name = input.value;
+      });
+
+      const removeBtn = el(
+        'button',
+        { type: 'button', class: 'c-button c-button--quiet', 'data-stp-founder-remove': String(index) },
+        'Remove',
+      );
+      removeBtn.disabled = !editable;
+      removeBtn.addEventListener('click', () => {
+        activeFounderRows?.splice(index, 1);
+        renderFounderRows(editable);
+      });
+
+      const children: HTMLElement[] = [input, removeBtn];
+      if (row.metaHint) {
+        children.push(el('p', { class: 't-caption stp-founder__meta' }, row.metaHint));
+      }
+      return el('div', { class: 'stp-founder', 'data-stp-founder-row': String(index) }, ...children);
+    }),
+  );
+}
+
 function hydrateForm(payload: ProfilePayload): void {
   const { profile, editable } = payload;
   const setVal = (name: string, value: string | number | null | undefined) => {
@@ -212,7 +330,6 @@ function hydrateForm(payload: ProfilePayload): void {
   setVal('principalMailing', profile.principalMailing);
   setVal('incorporatorName', profile.details.incorporatorName as string | null | undefined);
   setVal('governingState', profile.details.governingState as string | null | undefined);
-  setVal('founders', founderNamesText(profile));
   setVal('vestingYears', profile.details.vestingYears as number | string | null | undefined);
   setVal('cliffMonths', profile.details.cliffMonths as number | string | null | undefined);
   setVal('optionPoolPct', profile.details.optionPoolPct as number | string | null | undefined);
@@ -221,6 +338,9 @@ function hydrateForm(payload: ProfilePayload): void {
 
   const filedBox = formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null;
   if (filedBox) filedBox.checked = profile.election83bFiled;
+  activeFounderRows = founderRowsFromProfile(profile);
+  renderFounderRows(editable);
+  if (addFounderBtn) addFounderBtn.disabled = !editable;
   formBaseline = captureFormBaseline(profile, filedBox);
 
   emberEl.setAttribute('data-ember', profile.emberStatus);
@@ -382,99 +502,34 @@ function renderList(): void {
   );
 }
 
-function normalizeNameTokens(raw: string): string[] {
-  return raw
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
-}
-
-function editDistance(a: string, b: string): number {
-  const m = a.length;
-  const n = b.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i += 1) {
-    const curr = [i];
-    for (let j = 1; j <= n; j += 1) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      curr.push(Math.min(curr[j - 1]! + 1, prev[j]! + 1, prev[j - 1]! + cost));
-    }
-    prev = curr;
+export function foundersPayloadFromRows(
+  rows: readonly FounderRowState[],
+  baseline?: FormBaseline | null,
+): StartupFounder[] | undefined {
+  const active = rows
+    .map((row) => ({ ...row, name: row.name.trim() }))
+    .filter((row) => row.name !== '');
+  if (baseline) {
+    const unchanged =
+      active.length === baseline.founders.length &&
+      active.every((row, i) => row.name === baseline.founders[i] && row.previousIndex === i);
+    if (unchanged) return undefined;
   }
-  return prev[n]!;
-}
-
-function tokenSimilarity(a: string, b: string): number {
-  if (a === b) return 1;
-  if ((a.length === 1 && b.startsWith(a)) || (b.length === 1 && a.startsWith(b))) return 0.7;
-  if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) {
-    return Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  const baseCounts = new Map<string, number>();
+  const prevSource = baseline ? baseline.founders : rows.flatMap((row) => (row.previousName ? [row.previousName] : []));
+  for (const baseName of prevSource) {
+    const key = baseName.toLowerCase();
+    baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
   }
-  const maxLen = Math.max(a.length, b.length);
-  const sim = 1 - editDistance(a, b) / maxLen;
-  return sim >= 0.5 ? sim : 0;
-}
-
-function isOrderedSubsequence(shorter: readonly string[], longer: readonly string[]): number {
-  let j = 0;
-  let sum = 0;
-  for (const tok of shorter) {
-    let matched = 0;
-    while (j < longer.length) {
-      const sim = tokenSimilarity(tok, longer[j]!);
-      j += 1;
-      if (sim > 0) {
-        matched = sim;
-        break;
+  return active.map((row): StartupFounder => {
+    if (row.previousIndex !== undefined && row.previousName !== undefined) {
+      const prevKey = row.previousName.trim().toLowerCase();
+      if (row.name !== row.previousName || (baseCounts.get(prevKey) ?? 0) > 1) {
+        return { name: row.name, previousName: row.previousName, previousIndex: row.previousIndex };
       }
     }
-    if (matched === 0) return 0;
-    sum += matched;
-  }
-  return (sum / shorter.length) * (0.8 + 0.2 * (shorter.length / longer.length));
-}
-
-function alignedTokenSimilarity(ta: readonly string[], tb: readonly string[]): number {
-  if (ta.length !== tb.length) return 0;
-  let sum = 0;
-  for (let i = 0; i < ta.length; i += 1) {
-    const sim = tokenSimilarity(ta[i]!, tb[i]!);
-    if (sim === 0) return 0;
-    sum += sim;
-  }
-  return sum / ta.length;
-}
-
-function nameEditSimilarity(incomingName: string, baselineName: string): number {
-  const ta = normalizeNameTokens(incomingName);
-  const tb = normalizeNameTokens(baselineName);
-  if (ta.length === 0 || tb.length === 0) return 0;
-
-  const joinedA = ta.join(' ');
-  const joinedB = tb.join(' ');
-  if (joinedA === joinedB) return 1;
-
-  let best = 0;
-  if (ta.length === tb.length) {
-    best = Math.max(best, alignedTokenSimilarity(ta, tb));
-    best = Math.max(best, alignedTokenSimilarity([...ta].sort(), [...tb].sort()) * 0.95);
-  } else {
-    const [shorter, longer] = ta.length < tb.length ? [ta, tb] : [tb, ta];
-    best = Math.max(best, isOrderedSubsequence(shorter, longer));
-  }
-
-  const compactA = ta.join('');
-  const compactB = tb.join('');
-  const maxLen = Math.max(compactA.length, compactB.length);
-  const compactSim = 1 - editDistance(compactA, compactB) / maxLen;
-  if (compactSim >= 0.72) best = Math.max(best, compactSim);
-
-  return best;
+    return { name: row.name };
+  });
 }
 
 function foundersPayload(
@@ -485,54 +540,8 @@ function foundersPayload(
   const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
   const baseText = baseline ? baseline.foundersText : currentProfile ? founderNamesText(currentProfile) : null;
   if (baseText !== null && (foundersRaw === baseText || names.join(', ') === baseText)) return undefined;
-
-  const baseNames = baseline ? baseline.founders : currentProfile ? founderNameList(currentProfile) : [];
-  if (names.length === 0 || baseNames.length === 0) return names.map((name) => ({ name }));
-
-  const matchedBase = new Array<number>(names.length).fill(-1);
-  const usedBase = new Set<number>();
-
-  // Match identical names at the same position first so duplicate names stay aligned.
-  for (let i = 0; i < names.length && i < baseNames.length; i += 1) {
-    if (names[i]!.toLowerCase() === baseNames[i]!.toLowerCase()) {
-      matchedBase[i] = i;
-      usedBase.add(i);
-    }
-  }
-  for (let i = 0; i < names.length; i += 1) {
-    if (matchedBase[i]! >= 0) continue;
-    const lower = names[i]!.toLowerCase();
-    const idx = baseNames.findIndex((candidate, j) => !usedBase.has(j) && candidate.toLowerCase() === lower);
-    if (idx >= 0) {
-      matchedBase[i] = idx;
-      usedBase.add(idx);
-    }
-  }
-
-  const candidates: Array<{ inIdx: number; baseIdx: number; score: number; distance: number }> = [];
-  for (let i = 0; i < names.length; i += 1) {
-    if (matchedBase[i]! >= 0) continue;
-    for (let j = 0; j < baseNames.length; j += 1) {
-      if (usedBase.has(j)) continue;
-      const score = nameEditSimilarity(names[i]!, baseNames[j]!);
-      if (score > 0) candidates.push({ inIdx: i, baseIdx: j, score, distance: Math.abs(i - j) });
-    }
-  }
-  candidates.sort((a, b) => b.score - a.score || a.distance - b.distance || a.inIdx - b.inIdx || a.baseIdx - b.baseIdx);
-
-  const renamedFrom = new Map<number, number>();
-  for (const c of candidates) {
-    if (matchedBase[c.inIdx]! >= 0 || usedBase.has(c.baseIdx)) continue;
-    matchedBase[c.inIdx] = c.baseIdx;
-    usedBase.add(c.baseIdx);
-    renamedFrom.set(c.inIdx, c.baseIdx);
-  }
-
-  return names.map((name, i): StartupFounder => {
-    const renamedIdx = renamedFrom.get(i);
-    if (renamedIdx === undefined) return { name };
-    return { name, previousName: baseNames[renamedIdx]!, previousIndex: renamedIdx };
-  });
+  // Flat comma-separated strings carry no per-founder identity; never guess renames by similarity.
+  return names.map((name) => ({ name }));
 }
 
 export function readFormPayload(
@@ -544,6 +553,11 @@ export function readFormPayload(
     : currentProfile
       ? baselineFromProfile(currentProfile)
       : null,
+  founderRows: readonly FounderRowState[] | null | undefined = data.get('founders') === null &&
+  currentProfile &&
+  currentProfile === currentPayload?.profile
+    ? activeFounderRows
+    : null,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const detailsOut: Record<string, unknown> = {};
@@ -562,10 +576,13 @@ export function readFormPayload(
     out.election83bFiled = filed;
   }
   const rawFounders = data.get('founders');
-  if (typeof rawFounders === 'string') {
-    const founders = foundersPayload(rawFounders.trim(), currentProfile, baseline);
-    if (founders !== undefined) detailsOut.founders = founders;
-  }
+  const founders =
+    typeof rawFounders === 'string'
+      ? foundersPayload(rawFounders.trim(), currentProfile, baseline)
+      : founderRows
+        ? foundersPayloadFromRows(founderRows, baseline)
+        : undefined;
+  if (founders !== undefined) detailsOut.founders = founders;
   if (Object.keys(detailsOut).length > 0) out.details = detailsOut;
   return out;
 }
@@ -740,6 +757,14 @@ async function init(): Promise<void> {
   renderList();
 
   formEl.addEventListener('submit', (e) => void saveProfile(e));
+  addFounderBtn?.addEventListener('click', () => {
+    if (!currentPayload?.editable) return;
+    activeFounderRows ??= [];
+    activeFounderRows.push({ name: '' });
+    renderFounderRows(true);
+    const inputs = foundersListEl?.querySelectorAll<HTMLInputElement>('[data-stp-founder-name]');
+    inputs?.[inputs.length - 1]?.focus();
+  });
   savePacketBtn.addEventListener('click', () => void saveSelectedPacket());
   downloadPacketBtn.addEventListener('click', () => void downloadCombinedPacket());
   root.querySelector<HTMLButtonElement>('[data-stp-select-recommended]')!.addEventListener('click', () => {
