@@ -212,7 +212,7 @@ jobs:
       - name: Inputs passed tests
         if: steps.changed.outputs.workflows == 'true'
         run: python3 .github/scripts/inputs_passed_test.py
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.changed.outputs.web == 'true' || steps.changed.outputs.quality_speed == 'true' || steps.changed.outputs.workflows == 'true'
         with:
           node-version: 24
@@ -343,7 +343,7 @@ jobs:
           persist-credentials: false
       # The same node as `checks`, 24, as web/package.json's engines say; it
       # runs the .ts test directly (type stripping).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # A missing textutil fails here, so the tests never skip silently.
@@ -375,7 +375,7 @@ jobs:
         with:
           persist-credentials: false
       # The same node as `checks`; it runs the .ts tests directly.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # For pdf.js, which reads a PDF's text layer here. No install scripts, as in `checks`.
