@@ -296,7 +296,10 @@ function renderList(): void {
 
 function foundersPayload(foundersRaw: string, currentProfile?: StartupProfileView | null): StartupFounder[] | undefined {
   const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
-  if (currentProfile && names.join(', ') === founderNamesText(currentProfile)) return undefined;
+  if (currentProfile) {
+    const currentNames = founderNamesText(currentProfile);
+    if (foundersRaw === currentNames || names.join(', ') === currentNames) return undefined;
+  }
   return names.map((name) => ({ name }));
 }
 

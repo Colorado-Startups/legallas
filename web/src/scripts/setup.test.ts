@@ -16,7 +16,7 @@ const makeProfile = (details: StartupProfileView['details'] = {}): StartupProfil
   authorizedShares: 10_000_000, einStatus: 'not_applied', election83bDue: '2026-02-14', election83bFiled: false,
   daysLeft: 13, emberStatus: 'open', details, updatedBy: 'founder@example.test', updatedAt: '2026-01-20T00:00:00.000Z',
 });
-const fd = (entries: Record<string, string>): FormData => {
+const fd = (entries: Record<string, string>) => {
   const form = new FormData();
   for (const [k, v] of Object.entries(entries)) form.set(k, v);
   return form;
@@ -28,13 +28,8 @@ test('founderNamesText handles structured founders and plain string entries (#21
   assert.equal(founderNamesText(makeProfile({ founders: 'Avery Founder, Jordan Founder' as unknown as never })), 'Avery Founder, Jordan Founder');
 });
 
-test('readFormPayload omits unchanged founders and sends name-only entries on edits without echoing stale contact fields (#211)', () => {
-  const current = makeProfile({
-    founders: [
-      { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St, Denver, CO 80202' },
-      { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St, Denver, CO 80202' },
-    ],
-  });
+test('readFormPayload omits unchanged founders (even with unspaced commas) and sends name-only entries on edits (#211)', () => {
+  const current = makeProfile({ founders: [{ name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St' }, { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }] });
   const base = { companyName: 'Harbor Labs, Inc.', entityType: 'delaware-c-corporation', formationDate: '2026-01-15', founders: founderNamesText(current) };
 
   const unrelated = readFormPayload(fd({ ...base, companyName: 'Harbor Labs, Corp.' }), false, current);
@@ -43,16 +38,17 @@ test('readFormPayload omits unchanged founders and sends name-only entries on ed
 
   const added = readFormPayload(fd({ ...base, founders: 'Avery Founder, Jordan Founder, Sam Founder' }), false, current);
   assert.deepEqual((added.details as Record<string, unknown>).founders, [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }, { name: 'Sam Founder' }]);
+  assert.deepEqual((readFormPayload(fd({ ...base, founders: '' }), false, current).details as Record<string, unknown>).founders, []);
 
-  const cleared = readFormPayload(fd({ ...base, founders: '' }), false, current);
-  assert.deepEqual((cleared.details as Record<string, unknown>).founders, []);
+  for (const [founders, val] of [[[{ name: 'Alex Kim,Jr.', email: 'alex@example.test' }], 'Alex Kim,Jr.'], ['Avery Founder,Jordan Founder' as unknown as never, 'Avery Founder,Jordan Founder']] as const) {
+    assert.equal('founders' in (readFormPayload(fd({ ...base, companyName: 'Harbor Labs, Corp.', founders: val }), false, makeProfile({ founders })).details as Record<string, unknown>), false);
+  }
 });
 
 test('fillEntry leaves Section 83(b) and Founder Stock Purchase event dates unfilled when only formationDate is set (#212)', () => {
   const fieldMap = profileFieldMap(makeProfile({ founders: [{ name: 'Avery Founder' }] }), []);
   for (const slug of ['founders/section-83b-election.md', 'founders/founder-stock-purchase.md']) {
-    const entry = TEMPLATES.find((t) => t.path === slug)!;
-    const filled = fillEntry(entry, readFileSync(path.join(TEMPLATES_DIR, slug), 'utf8'), fieldMap);
+    const filled = fillEntry(TEMPLATES.find((t) => t.path === slug)!, readFileSync(path.join(TEMPLATES_DIR, slug), 'utf8'), fieldMap);
     assert.doesNotMatch(filled.markdown, /2026-01-15/, `${slug} must not fill event dates with formationDate`);
     assert.ok(filled.remainingKeys.includes('SIGNING_DATE'));
     assert.ok(filled.remainingKeys.includes(slug.includes('83b') ? 'TRANSFER_DATE' : 'PURCHASE_DATE'));

@@ -165,8 +165,13 @@ test('concurrent document write between manifest read and batch commit cannot co
     }
     sqlite.prepare('INSERT INTO legal_holds (started_at, started_by) VALUES (?1, ?2)').run(NOW.toISOString(), OWNER);
     let injected = false;
+    let snapRows: Array<{ _snap: string }> = [];
     const db = {
-      prepare: original.prepare.bind(original),
+      prepare: (sql: string) => {
+        const stmt = original.prepare(sql);
+        if (!sql.includes('AS _snap')) return stmt;
+        return { ...stmt, bind: (...a: unknown[]) => stmt.bind(...a), async all<T>() { const r = await stmt.all<T>(); snapRows = r.results as unknown as Array<{ _snap: string }>; return r; } } as unknown as D1PreparedStatement;
+      },
       async batch(statements: D1PreparedStatement[]) {
         if (!injected) {
           injected = true;
@@ -185,6 +190,7 @@ test('concurrent document write between manifest read and batch commit cannot co
     assert.equal((sqlite.prepare('SELECT count(*) AS n FROM room_members WHERE revoked_at IS NOT NULL').get() as { n: number }).n, 0, mode);
 
     const retried = await convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW);
+    assert.ok(snapRows.length === 0 || (snapRows[0]!._snap.length > 0 && snapRows.slice(1).every((r) => r._snap === '')), mode);
     const manifest = sqlite.prepare('SELECT id, control_seq, sha256, etag, size, source, removed_at FROM documents ORDER BY control_seq, id').all() as unknown as ManifestRow[];
     assert.equal(retried.converted, true);
     assert.equal(retried.conversion!.documents, manifest.length);

@@ -19,7 +19,11 @@ const SNAPSHOT_EXPR =
   "(SELECT COALESCE(GROUP_CONCAT(item, char(10)), '') FROM (" +
   'SELECT json_array(id, control_seq, sha256, etag, size, source, removed_at, updated_at) AS item ' +
   'FROM documents ORDER BY control_seq, id LIMIT -1))';
-const MANIFEST_SQL = `SELECT id, control_seq, sha256, etag, size, source, removed_at, ${SNAPSHOT_EXPR} AS _snap FROM documents ORDER BY control_seq, id`;
+// Bounded by room ceiling (~800 files); emitted only on the first row so preflight stays O(N) in response bytes.
+const MANIFEST_SQL =
+  `SELECT id, control_seq, sha256, etag, size, source, removed_at, ` +
+  `CASE WHEN id = (SELECT id FROM documents ORDER BY control_seq, id LIMIT 1) THEN ${SNAPSHOT_EXPR} ELSE '' END AS _snap ` +
+  `FROM documents ORDER BY control_seq, id`;
 const LIVE = "role = 'investor' AND revoked_at IS NULL AND room_id IN (SELECT id FROM rooms WHERE kind = 'deal') AND email NOT IN (SELECT email FROM directors WHERE decision = 'keep')";
 const EVENTS = '(SELECT count(*) FROM access_events) + (SELECT count(*) FROM audit_log)';
 const UNRESOLVED = 'EXISTS (SELECT 1 FROM directors WHERE decision IS NULL)';

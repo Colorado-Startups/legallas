@@ -295,64 +295,29 @@ test('profileFieldMap fills formation, agent, founder, financing and clause plac
 
 test('mergedProfile preserves structured founder attributes on partial or name-only saves (#211)', async () => {
   const { db } = testDb();
-  await saveStartupProfile(db, OWNER, input({
-    companyName: 'Harbor Labs, Inc.',
-    details: {
-      founders: [
-        { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St, Denver, CO 80202', role: 'CEO' },
-        { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St, Denver, CO 80202' },
-      ],
-    },
-  }), NOW);
+  await saveStartupProfile(db, OWNER, input({ companyName: 'Harbor Labs, Inc.', details: { founders: [{ name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' }, { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }] } }), NOW);
 
-  const nameOnly = await saveStartupProfile(db, OWNER, input({
-    companyName: 'Harbor Labs, Corp.',
-    details: { founders: [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }] },
-  }), new Date('2026-02-02T12:00:00.000Z'));
+  const nameOnly = await saveStartupProfile(db, OWNER, input({ companyName: 'Harbor Labs, Corp.', details: { founders: [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }] } }), new Date('2026-02-02T12:00:00.000Z'));
   assert.equal(nameOnly.companyName, 'Harbor Labs, Corp.');
-  assert.deepEqual(nameOnly.details.founders, [
-    { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St, Denver, CO 80202', role: 'CEO' },
-    { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St, Denver, CO 80202' },
-  ]);
+  assert.deepEqual(nameOnly.details.founders, [{ name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' }, { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }]);
 
-  const updated = await saveStartupProfile(db, OWNER, {
-    details: { founders: [{ name: 'Avery Founder', email: 'avery.new@example.test', mailingAddress: null }, { name: 'Jordan Founder' }, { name: 'Sam Founder' }] },
-  }, new Date('2026-02-03T12:00:00.000Z'));
-  assert.deepEqual(updated.details.founders, [
-    { name: 'Avery Founder', email: 'avery.new@example.test', mailingAddress: null, role: 'CEO' },
-    { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St, Denver, CO 80202' },
-    { name: 'Sam Founder' },
-  ]);
+  const updated = await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: 'avery.new@example.test', mailingAddress: null }, { name: 'Jordan Founder' }, { name: 'Sam Founder' }] } }, new Date('2026-02-03T12:00:00.000Z'));
+  assert.deepEqual(updated.details.founders, [{ name: 'Avery Founder', email: 'avery.new@example.test', mailingAddress: null, role: 'CEO' }, { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }, { name: 'Sam Founder' }]);
 
   const removed = await saveStartupProfile(db, OWNER, input({ details: { founders: [{ name: 'Jordan Founder' }] } }), new Date('2026-02-04T12:00:00.000Z'));
-  assert.deepEqual(removed.details.founders, [{ name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St, Denver, CO 80202' }]);
-  const cleared = await saveStartupProfile(db, OWNER, input({ details: { founders: [] } }), new Date('2026-02-05T12:00:00.000Z'));
-  assert.deepEqual(cleared.details.founders, []);
+  assert.deepEqual(removed.details.founders, [{ name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }]);
+  assert.deepEqual((await saveStartupProfile(db, OWNER, input({ details: { founders: [] } }), new Date('2026-02-05T12:00:00.000Z'))).details.founders, []);
 
-  // Plain string founder entries survive unrelated updates and upgrade when structured details arrive.
   await saveStartupProfile(db, OWNER, { details: { founders: ['Avery Founder' as unknown as { name: string }] } }, new Date('2026-02-06T12:00:00.000Z'));
-  const kept = await saveStartupProfile(db, OWNER, { companyName: 'Harbor Labs LLC' }, new Date('2026-02-07T12:00:00.000Z'));
-  assert.deepEqual(kept.details.founders, ['Avery Founder']);
-  const upgraded = await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: 'avery@example.test' }] } }, new Date('2026-02-08T12:00:00.000Z'));
-  assert.deepEqual(upgraded.details.founders, [{ name: 'Avery Founder', email: 'avery@example.test' }]);
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { companyName: 'Harbor Labs LLC' }, new Date('2026-02-07T12:00:00.000Z'))).details.founders, ['Avery Founder']);
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: 'avery@example.test' }] } }, new Date('2026-02-08T12:00:00.000Z'))).details.founders, [{ name: 'Avery Founder', email: 'avery@example.test' }]);
 
-  // Stale client add: name-only submission after a newer D1 clear keeps the newer cleared state.
   await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: null, mailingAddress: '100 Pine St' }] } }, new Date('2026-02-09T12:00:00.000Z'));
-  const afterAdd = await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder' }, { name: 'Sam Founder' }] } }, new Date('2026-02-10T12:00:00.000Z'));
-  assert.deepEqual(afterAdd.details.founders, [{ name: 'Avery Founder', email: null, mailingAddress: '100 Pine St' }, { name: 'Sam Founder' }]);
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder' }, { name: 'Sam Founder' }] } }, new Date('2026-02-10T12:00:00.000Z'))).details.founders, [{ name: 'Avery Founder', email: null, mailingAddress: '100 Pine St' }, { name: 'Sam Founder' }]);
 
-  // Same-name founders with attributes reject ambiguous name-only removal or reordering, while explicit structured edits succeed.
-  await saveStartupProfile(db, OWNER, {
-    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' }, { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] },
-  }, new Date('2026-02-11T12:00:00.000Z'));
+  await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' }, { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] } }, new Date('2026-02-11T12:00:00.000Z'));
   for (const ambiguous of [[{ name: 'Alex Kim' }], [{ name: 'Alex Kim' }, { name: 'Alex Kim' }]]) {
-    await assert.rejects(
-      saveStartupProfile(db, OWNER, { details: { founders: ambiguous } }, new Date('2026-02-12T12:00:00.000Z')),
-      (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400,
-    );
+    await assert.rejects(saveStartupProfile(db, OWNER, { details: { founders: ambiguous } }, new Date('2026-02-12T12:00:00.000Z')), (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400);
   }
-  const explicitDup = await saveStartupProfile(db, OWNER, {
-    details: { founders: [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] },
-  }, new Date('2026-02-13T12:00:00.000Z'));
-  assert.deepEqual(explicitDup.details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }]);
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] } }, new Date('2026-02-13T12:00:00.000Z'))).details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }]);
 });
