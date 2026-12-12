@@ -295,3 +295,30 @@ test('DamagesCalculator and SettlementScorer: extreme numeric overflow throws Li
     (err) => err instanceof LitigationCalculatorError && err.code === 'overflow',
   );
 });
+
+test('SettlementScorer: exact cutoff offers hit Strong, Reasonable, and Weak verdict boundaries without binary drift', () => {
+  const thresholdBase: DamagesInputs = { ...knowableInputs(), startingAUM: 1_900_190 }; // trebled = 570,057
+  const at80 = scoreSettlement({
+    fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 480_048, cashAtClose: 480_048, restrictiveCovenants: ['non-compete'],
+  }, thresholdBase);
+  assert.equal(at80.adjustedRatio, 0.8);
+  assert.ok(at80.rationaleMarkdown.includes('Strong offer.'));
+
+  const below80 = scoreSettlement({
+    fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 480_047, cashAtClose: 480_047, restrictiveCovenants: ['non-compete'],
+  }, thresholdBase);
+  assert.ok(below80.adjustedRatio < 0.8);
+  assert.ok(below80.rationaleMarkdown.includes('Reasonable offer.'));
+
+  const at50 = scoreSettlement({
+    fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 300_030, cashAtClose: 300_030, restrictiveCovenants: ['non-compete'],
+  }, thresholdBase);
+  assert.equal(at50.adjustedRatio, 0.5);
+  assert.ok(at50.rationaleMarkdown.includes('Reasonable offer.'));
+
+  const at25 = scoreSettlement({
+    fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 150_015, cashAtClose: 150_015, restrictiveCovenants: ['non-compete'],
+  }, thresholdBase);
+  assert.equal(at25.adjustedRatio, 0.25);
+  assert.ok(at25.rationaleMarkdown.includes('Weak offer.'));
+});

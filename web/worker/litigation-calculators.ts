@@ -452,6 +452,10 @@ export function parseSettlementInputs(raw: unknown): SettlementInputs {
 }
 
 export function computeDamages(rawInputs: DamagesInputs): DamagesComputation {
+  return computeDamagesWithDec(rawInputs).computation;
+}
+
+function computeDamagesWithDec(rawInputs: DamagesInputs): { computation: DamagesComputation; trebledNPVDec: Dec } {
   const inputs = normalizeDamagesInputs(rawInputs, false);
   const growth = Math.max(MIN_ANNUAL_GROWTH_RATE, inputs.annualGrowthRate);
   const r = inputs.discountRate;
@@ -537,14 +541,17 @@ export function computeDamages(rawInputs: DamagesInputs): DamagesComputation {
   const trebledNPV = requireFiniteOutput(decToNumber(trebledNPVDec), 'trebledNPV');
 
   return {
-    perYear,
-    terminalValueUndiscounted,
-    terminalValuePresentValue,
-    terminalValueClamped,
-    lostDistributionsAdjustment,
-    governancePremiumAdjustment,
-    npv,
-    trebledNPV,
+    computation: {
+      perYear,
+      terminalValueUndiscounted,
+      terminalValuePresentValue,
+      terminalValueClamped,
+      lostDistributionsAdjustment,
+      governancePremiumAdjustment,
+      npv,
+      trebledNPV,
+    },
+    trebledNPVDec,
   };
 }
 
@@ -618,9 +625,14 @@ function buildSettlementMarkdown(
   ].join('\n');
 }
 
+function decMax(a: Dec, b: Dec): Dec {
+  return decSub(a, b).c >= 0n ? a : b;
+}
+
 export function scoreSettlement(rawOffer: SettlementInputs, base: DamagesInputs): SettlementScore {
   const offer = normalizeSettlementInputs(rawOffer, false);
-  const trebledNPV = computeDamages(base).trebledNPV;
+  const { computation: baseComputation, trebledNPVDec } = computeDamagesWithDec(base);
+  const trebledNPV = baseComputation.trebledNPV;
   const r = base.discountRate;
 
   let installmentsPVDec = DEC_ZERO;
@@ -644,26 +656,28 @@ export function scoreSettlement(rawOffer: SettlementInputs, base: DamagesInputs)
   const offerPresentValueDec = decAdd(decFromNumber(offer.cashAtClose), installmentsPVDec);
   const covCount = BigInt(offer.restrictiveCovenants?.length ?? 0);
   const conCount = BigInt(offer.contingencies?.length ?? 0);
-  const covenantPenalty = Math.max(
-    COVENANT_PENALTY_FLOOR,
-    decToNumber(decSub(DEC_ONE, decMul(decFromNumber(COVENANT_PENALTY_PER_ITEM), { c: covCount, s: 0 }))),
+  const covenantPenaltyDec = decMax(
+    decFromNumber(COVENANT_PENALTY_FLOOR),
+    decSub(DEC_ONE, decMul(decFromNumber(COVENANT_PENALTY_PER_ITEM), { c: covCount, s: 0 })),
   );
-  const contingencyPenalty = Math.max(
-    CONTINGENCY_PENALTY_FLOOR,
-    decToNumber(decSub(DEC_ONE, decMul(decFromNumber(CONTINGENCY_PENALTY_PER_ITEM), { c: conCount, s: 0 }))),
+  const contingencyPenaltyDec = decMax(
+    decFromNumber(CONTINGENCY_PENALTY_FLOOR),
+    decSub(DEC_ONE, decMul(decFromNumber(CONTINGENCY_PENALTY_PER_ITEM), { c: conCount, s: 0 })),
   );
   const adjustedPresentValueDec = decMul(
     offerPresentValueDec,
-    decMul(decFromNumber(covenantPenalty), decFromNumber(contingencyPenalty)),
+    decMul(covenantPenaltyDec, contingencyPenaltyDec),
   );
 
+  const covenantPenalty = requireFiniteOutput(decToNumber(covenantPenaltyDec), 'covenantPenalty');
+  const contingencyPenalty = requireFiniteOutput(decToNumber(contingencyPenaltyDec), 'contingencyPenalty');
   const installmentsPV = requireFiniteOutput(decToNumber(installmentsPVDec), 'installmentsPV');
   const offerPresentValue = requireFiniteOutput(decToNumber(offerPresentValueDec), 'offerPresentValue');
   const adjustedPresentValue = requireFiniteOutput(decToNumber(adjustedPresentValueDec), 'adjustedPresentValue');
 
-  const scorable = trebledNPV > 0;
-  const rawRatio = scorable ? requireFiniteOutput(offerPresentValue / trebledNPV, 'rawRatio') : 0;
-  const adjustedRatio = scorable ? requireFiniteOutput(adjustedPresentValue / trebledNPV, 'adjustedRatio') : 0;
+  const scorable = trebledNPVDec.c > 0n && trebledNPV > 0;
+  const rawRatio = scorable ? requireFiniteOutput(decToNumber(decDiv(offerPresentValueDec, trebledNPVDec)), 'rawRatio') : 0;
+  const adjustedRatio = scorable ? requireFiniteOutput(decToNumber(decDiv(adjustedPresentValueDec, trebledNPVDec)), 'adjustedRatio') : 0;
 
   return {
     offerPresentValue,
