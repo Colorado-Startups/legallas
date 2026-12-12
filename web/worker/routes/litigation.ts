@@ -5,6 +5,15 @@ import { readLimited } from '../comments.ts';
 import type { RequestContext } from '../env.ts';
 import { errorJson, json } from '../http.ts';
 import { investorsAsOf } from '../litigation-history.ts';
+import {
+  computeDamages,
+  LitigationCalculatorError,
+  parseDamagesInputs,
+  parseSensitivityDeltas,
+  parseSettlementInputs,
+  scoreSettlement,
+  sensitivityGrid,
+} from '../litigation-calculators.ts';
 import { convertToLitigationRoom, decideDirector, LitigationError, nameDirector, readLitigationStatus } from '../litigation-convert.ts';
 import type { Route } from '../router.ts';
 import { PrivilegeMarksUnavailable, roomsEnabled } from '../rooms.ts';
@@ -32,8 +41,8 @@ async function status(c: RequestContext): Promise<Response> {
   } });
 }
 
-async function body(request: Request): Promise<Record<string, unknown> | null> {
-  const raw = await readLimited(request, 4096);
+async function body(request: Request, limit = 4096): Promise<Record<string, unknown> | null> {
+  const raw = await readLimited(request, limit);
   if (raw === null) return null;
   try {
     const value: unknown = JSON.parse(raw);
@@ -41,6 +50,31 @@ async function body(request: Request): Promise<Record<string, unknown> | null> {
   } catch {
     return null;
   }
+}
+
+function calculate(kind: 'damages' | 'settlement'): (c: RequestContext) => Promise<Response> {
+  return async (c) => {
+    if (!canPerform(c.member.role, 'view') || (c.member.role !== 'owner' && c.member.role !== 'counsel')) return errorJson('forbidden', 403);
+    if (!/^application\/json\s*(;|$)/i.test(c.request.headers.get('Content-Type') ?? '')) return errorJson('unsupported_media_type', 415);
+    const input = await body(c.request, 16_384);
+    if (!input) return errorJson('bad_request', 400);
+    try {
+      if (kind === 'damages') {
+        const parsed = parseDamagesInputs(input);
+        const discountDeltas = parseSensitivityDeltas(input.discountDeltas, 'discountDeltas');
+        const growthDeltas = parseSensitivityDeltas(input.growthDeltas, 'growthDeltas');
+        const result = computeDamages(parsed);
+        const sensitivity = input.sensitivity === true || discountDeltas !== undefined || growthDeltas !== undefined
+          ? sensitivityGrid(parsed, discountDeltas, growthDeltas)
+          : undefined;
+        return json(sensitivity ? { ...result, sensitivity } : result);
+      }
+      return json(scoreSettlement(parseSettlementInputs(input.offer), parseDamagesInputs(input.base)));
+    } catch (error) {
+      if (!(error instanceof LitigationCalculatorError)) throw error;
+      return json({ error: error.code, ...(error.field ? { field: error.field } : {}) }, 400);
+    }
+  };
 }
 
 function write(action: 'name' | 'decide' | 'convert'): (c: RequestContext) => Promise<Response> {
@@ -66,4 +100,6 @@ export const routes: Route[] = [
   { method: 'POST', path: '/api/litigation/directors', handler: write('name') },
   { method: 'POST', path: '/api/litigation/directors/decide', handler: write('decide') },
   { method: 'POST', path: '/api/litigation/convert', handler: write('convert') },
+  { method: 'POST', path: '/api/litigation/damages', handler: calculate('damages') },
+  { method: 'POST', path: '/api/litigation/settlement-score', handler: calculate('settlement') },
 ];

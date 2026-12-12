@@ -8,7 +8,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pdfBytes } from './dev-pdf.ts';
-import { pdfjsLayers, platformExtractor, windowsExtractor } from './extract-windows.ts';
+import { ExtractorUnavailable } from './extract.ts';
+import { pdfjsLayers, pdfjsTextExtractor, platformExtractor, windowsExtractor } from './extract-windows.ts';
 
 const WINDOWS = process.platform === 'win32';
 const notWindows = !WINDOWS && 'the Windows OCR API is on Windows';
@@ -166,6 +167,22 @@ test('a file that is no PDF fails with a short code', async () => {
     const file = path.join(dir, '000001.pdf');
     await writeFile(file, 'not a pdf, and a secret word');
     await assert.rejects(pdfjsLayers(file), { message: 'pdf failed: unreadable' });
+  });
+});
+
+test('pdfjsTextExtractor reads a text-layer PDF standalone without Swift and rejects a sparse scan', async () => {
+  await inTemp(async (dir) => {
+    const line = 'Harbor Labs founder stock purchase agreement and board consent record. ';
+    const goodFile = path.join(dir, '000001.pdf');
+    await writeFile(goodFile, pdfBytes([[line.repeat(8)]]));
+    const pages = await pdfjsTextExtractor()(goodFile);
+    assert.equal(pages.length, 1);
+    assert.equal(pages[0]!.ocr, false);
+    assert.match(pages[0]!.text, /Harbor Labs founder stock purchase agreement/);
+
+    const sparseFile = path.join(dir, '000002.pdf');
+    await writeFile(sparseFile, pdfBytes([['Sparse cover']]));
+    await assert.rejects(pdfjsTextExtractor()(sparseFile), ExtractorUnavailable);
   });
 });
 

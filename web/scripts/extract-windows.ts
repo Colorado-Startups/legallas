@@ -349,6 +349,13 @@ export function windowsExtractor(ocr: Ocr = windowsOcr(), layers: PdfLayers = pd
   };
 }
 
+/** Text-layer PDF extraction via pdfjs-dist without Swift or Windows OCR; scanned pages and images fail closed with ExtractorUnavailable. */
+export function pdfjsTextExtractor(layers: PdfLayers = pdfjsLayers): ExtractPages {
+  return windowsExtractor(async () => {
+    throw new ExtractorUnavailable('no OCR engine available without LegallasExtract or Windows OCR');
+  }, layers);
+}
+
 /** What reads PDFs and images on this computer. */
 export function platformExtractor(platform: NodeJS.Platform = process.platform): ExtractPages {
   return platform === 'win32' ? windowsExtractor() : legallasExtractor();
