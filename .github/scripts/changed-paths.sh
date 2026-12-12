@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes web=, office=, sync=, swift=, workflows= and quality_speed= (true or false) to $GITHUB_OUTPUT
+# Writes web=, office=, sync=, workflows= and quality_speed= (true or false) to $GITHUB_OUTPUT
 # for the files this CI run changes, so each job skips work it has no reason to
 # do. base= is the commit this run compares with, empty when that's unknown, for
 # the Quality and Speed goal check.
@@ -89,7 +89,6 @@ gate='\.github/workflows/ci\.yml$|\.github/scripts/changed-paths\.sh$'
 web="$(changed "^(web/|docs/checklist/|docs/legal/product-notices\.md$|templates/founders/|$gate)")"
 office="$(changed "^(${office_files})$")"
 sync="$(changed "^(${sync_files})$")"
-swift="$(changed "^(Package\\.(swift|resolved)$|Sources/|Tests/|LegallasApp/|\\.swiftlint\\.yml$|\\.github/ci/|quality-speed/pages/data-room/extract-cache/)")"
 workflows="$(changed '^\.github/')"
 gold_inputs='docs/legal/product-notices\.md$|docs/checklist/baseline\.toml$|web/fixtures/|web/scripts/matter/|web/scripts/dev-fixture|web/scripts/dev-pdf\.ts$'
 gold_inputs+='|web/scripts/(ask-eval-(score|checks)|case-guard|config|diff|mcp-constants|mcp-oauth|sqlplan|wrangler)\.ts$'
@@ -104,9 +103,8 @@ quality_speed="$(changed "^(quality-speed/|web/package-lock\.json$|\.github/work
     echo "web=$web"
     echo "office=$office"
     echo "sync=$sync"
-    echo "swift=$swift"
     echo "workflows=$workflows"
     echo "quality_speed=$quality_speed"
     if [[ "$all" == true ]]; then echo "base="; else echo "base=$base"; fi
 } >> "$GITHUB_OUTPUT"
-echo "Changed areas: web=$web office=$office sync=$sync swift=$swift workflows=$workflows quality_speed=$quality_speed (all=$all)"
+echo "Changed areas: web=$web office=$office sync=$sync workflows=$workflows quality_speed=$quality_speed (all=$all)"

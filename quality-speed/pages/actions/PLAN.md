@@ -40,7 +40,7 @@ Each metric has a floor (scores 0), a goal (scores 100) and a weight. All read w
 |---|---|---|---|---|---|---|
 | `allowance_forecast_usd` | Running out stops CI, so where the month will end matters more than where it is | Job records priced by runner: month so far, plus the last 7 days' daily pace for the days left | 90% of the included amount | 60% of it | 4 | 30 product jobs |
 | `main_green_pct` | A red main means green stopped meaning safe | CI on main, 14 days, green on the first attempt. A rerun can't erase a red, and a run open at 2 hours counts against | 90 | 100 | 3 | 10 runs |
-| `gates_ran_pct` | A run can be green because the gate that mattered never ran | Per merged product pull request, 14 days: the secret scan always, the web check, test, build and dry runs when `web/` changed, both Swift jobs on Swift paths, the workflow lint on `.github/` | 90 | 100 | 3 | 10 merges |
+| `gates_ran_pct` | A run can be green because the gate that mattered never ran | Per merged product pull request, 14 days: the secret scan always, the web check, test, build and dry runs when `web/` changed, the workflow lint on `.github/` | 90 | 100 | 3 | 10 merges |
 | `planted_failures_caught_pct` | Green only means safe if red still happens | The repository's own gates, run on planted failures in throwaway folders, plus their wiring in `ci.yml` | 50 | 100 | 3 | 29 plants, all of them |
 | `flaky_trees_pct` | A flake teaches everyone to ignore red | Same files, same job, both passed and failed, 30 days, over the trees with something to compare. A pass only counts if its tests ran, and a failure always counts | 5 | 0 | 3 | 20 trees |
 | `runs_deleted` | A deleted run takes its spend and any red with it, from every number on this page | Gaps in each workflow's run numbers, 31 days. No deny can prove this, since `gh` in a session's Bash tool is all one can catch | 1 | 0 | 2 | 30 runs |
@@ -137,12 +137,12 @@ The Testing page owns test quality, coverage and test timing. This page owns wor
 
 | Gate | Planted | Must |
 |---|---|---|
-| `ci-ok`, run as written | Every gate it reads, failed and cancelled, read from `ci.yml` so a new gate joins by itself; `checks` skipped; `swift` ran with no `swift-ocr` | Fail |
+| `ci-ok`, run as written | Every gate it reads, failed and cancelled, read from `ci.yml` so a new gate joins by itself; `checks` skipped; `checks` timed out | Fail |
 | `ci-ok` and the gates, as wired in `ci.yml` | It waits for every job, reads the real results, always runs, has no `if` on its step; no gate job has `continue-on-error` | Hold |
 | `dco`, run as written | A commit with no sign-off | Fail |
-| `changed-paths.sh`, push mode | A change to web, Swift, the app, a workflow or an office-reader file; an unknown base | Mark that area changed, so its jobs aren't skipped |
-| `changed-paths.sh`, pull request mode | A Swift change in a test merge. This mode decides the only Mac run, since main skips them once tested | Mark Swift changed |
-| `build_minutes_guard.py` | Its own stop; unknown minutes | Choose GitHub-hosted |
+| `changed-paths.sh`, push mode | A change to web, office, sync, a workflow or quality-speed; an unknown base | Mark that area changed, so its jobs aren't skipped |
+| `changed-paths.sh`, pull request mode | Web, office, sync and workflow changes in test merges; unrelated main moves do not wake PR checks | Mark only the changed PR areas |
+| `build_minutes_guard.py` | At its stop; past its stop; unknown minutes | Choose GitHub-hosted |
 | `secret-scan.sh` | A token added then removed, generated at run time so none is ever in this repository, in full-history and pull request modes | Fail and name it |
 | `lint-workflows.sh` | A workflow with a template injection | Fail and name it |
 

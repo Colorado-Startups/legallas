@@ -116,7 +116,7 @@ export function writeDetail(dir: string, facts: RunFacts[], release: { checks: R
     main: newest.filter((f) => f.main && f.build !== null).slice(0, 12).reverse().map((f) => ({ sha: f.sha.slice(0, 7), steps: f.steps })),
     web: newest.flatMap((f) => (f.web === null ? [] : [f.web])).slice(0, 10).reverse(),
     mac: newest.flatMap((f) => (f.mac === null ? [] : [f.mac])).slice(0, 10).reverse(),
-    steps: [...STEPS.checks, ...STEPS.swift],
+    steps: [...STEPS.checks],
   });
   if (release) {
     const checks = Object.fromEntries(Object.entries(release.checks).map(([id, ok]) => [id, ok ? 1 : 0]));

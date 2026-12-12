@@ -309,7 +309,7 @@ async function main(): Promise<void> {
   await writeFile(paths.config, configJson(source ? { ...paths, source } : paths));
   log(`Config: ${paths.config}`);
 
-  log('Sync: local apply (the first run builds LegallasExtract for the PDF text)...');
+  log('Sync: local apply...');
   await run('node', ['scripts/sync.ts', '--local', '--apply', '--yes', '--summary', '--config', paths.config], true);
   if (kind === 'case') {
     if (source && !inputs) log('Matter: none for this folder, so the room has no case manifest.');

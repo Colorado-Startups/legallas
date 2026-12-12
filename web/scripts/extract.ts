@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// Text for the index. PDFs and raster images go through the LegallasExtract Swift CLI (PDFKit text, Vision
-// OCR for scanned pages and images), built from this repo. Markdown, CSV and plain-text kinds are read directly. Results are cached
-// by sha256 in <cacheDir>/text/ so unchanged files are never extracted twice. SEC Form D XML is read directly
-// too, but set out as labelled text (src/scripts/formd.ts), the same text the room's viewer shows; so is an email
-// (.eml, src/scripts/eml.ts). Word, RTF, OpenDocument text, PowerPoint and Excel files are read as text by office.ts,
-// on every computer, and Pages, Numbers and Keynote files by iwork.ts. LegallasExtract itself is macOS only;
-// extract-windows.ts reads PDFs and images on Windows.
+// Text for the index. Markdown, CSV and plain-text kinds are read directly. PDFs and raster images are read
+// by platformExtractor in extract-windows.ts (Windows OCR + pdfjs-dist, or pdfjsTextExtractor on other platforms)
+// or cached in <cacheDir>/text/ by sha256 so unchanged files are never extracted twice. SEC Form D XML is read
+// directly too, set out as labelled text (src/scripts/formd.ts), the same text the room's viewer shows; so is an
+// email (.eml, src/scripts/eml.ts). Word, RTF, OpenDocument text, PowerPoint and Excel files are read as text by
+// office.ts, on every computer, and Pages, Numbers and Keynote files by iwork.ts.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { renderEml } from '../src/scripts/eml.ts';
 import { renderFormD } from '../src/scripts/formd.ts';
@@ -33,10 +32,9 @@ export type ExtractPages = (file: string) => Promise<ExtractedPage[]>;
 
 export class ExtractorUnavailable extends Error {}
 
-export type ExtractorStatus = 'ready' | 'needs-build' | 'not-built';
+export type ExtractorStatus = 'ready' | 'not-built';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
-const SOURCE_DIRS = ['Sources/LegallasExtract', 'Sources/LegallasExtraction'];
 const BINARY = '.build/release/LegallasExtract';
 const MAX_OUTPUT = 1 << 30;
 /**
@@ -86,24 +84,11 @@ export function indexSource(kind: Kind, file = ''): 'extractor' | 'direct' | nul
   return null;
 }
 
-async function newestMtime(dir: string): Promise<number> {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
-  let newest = 0;
-  for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    const info = await stat(path.join(entry.parentPath, entry.name)).catch(() => null);
-    if (info) newest = Math.max(newest, info.mtimeMs);
-  }
-  return newest;
-}
-
 export async function extractorStatus(repoRoot = REPO_ROOT, platform: NodeJS.Platform = process.platform): Promise<ExtractorStatus> {
   // Windows reads PDFs and images with what it ships (extract-windows.ts). There is nothing to build.
   if (platform === 'win32') return 'ready';
   const binary = await stat(path.join(repoRoot, BINARY)).catch(() => null);
-  const sources = Math.max(...(await Promise.all(SOURCE_DIRS.map((dir) => newestMtime(path.join(repoRoot, dir))))));
-  if (!binary) return sources > 0 ? 'needs-build' : 'not-built';
-  return sources > binary.mtimeMs ? 'needs-build' : 'ready';
+  return binary ? 'ready' : 'not-built';
 }
 
 /** Runs a command. With timeoutMs, a run that overruns is killed and fails as "<name> failed: timeout" (no args, no stderr). */
@@ -131,20 +116,14 @@ export function parseExtractorOutput(stdout: string): ExtractedPage[] {
 }
 
 /**
- * The LegallasExtract-backed extractor. The release binary is rebuilt once per run when its sources are
- * newer. Until the Swift target exists, every call rejects with ExtractorUnavailable and sync skips PDFs.
- * Each file gets timeoutMs (the build does not); a run that overruns rejects with "LegallasExtract failed: timeout".
+ * Optional local LegallasExtract CLI runner when an external binary is present at `.build/release/LegallasExtract`.
+ * Without that binary, every call rejects with ExtractorUnavailable (without invoking `swift build`).
  */
 export function legallasExtractor(repoRoot = REPO_ROOT, timeoutMs = EXTRACT_TIMEOUT_MS): ExtractPages {
   let ready: Promise<string> | null = null;
   const ensureBinary = async () => {
     const status = await extractorStatus(repoRoot);
-    if (status === 'not-built') throw new ExtractorUnavailable('extractor not built: LegallasExtract has no sources or binary in this checkout');
-    if (status === 'needs-build') {
-      await run('swift', ['build', '-c', 'release', '--product', 'LegallasExtract'], repoRoot).catch((error: Error) => {
-        throw new ExtractorUnavailable(`extractor not built: ${error.message}`);
-      });
-    }
+    if (status === 'not-built') throw new ExtractorUnavailable('extractor not built: LegallasExtract binary is not present in this checkout');
     return path.join(repoRoot, BINARY);
   };
   return async (file) => {

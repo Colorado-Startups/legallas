@@ -203,7 +203,7 @@ Anyone may build the open code and run it themselves. The paid product is a sign
 | Spend guard | |
 | Checklist format, baseline lists, matching, gap and date reports, packs for counsel | |
 | Law library builder (a customer's own selection of law stays with that customer) | |
-| Mac case tracker (SwiftUI), case rooms (the litigation features) | |
+| Case rooms (the litigation features) | |
 | Fictional fixtures, design system with a neutral mark | |
 
 Each customer names its own instance and assistant. This repository is open to community contributions under the DCO:

@@ -73,7 +73,7 @@ export const PACE_DAYS = 7;
 
 const CI = '.github/workflows/ci.yml';
 /** The jobs that judge the files. `ci-ok` only repeats them, and `dco` judges the commit message, so an amend isn't a flake. */
-const TREE_JOBS: readonly string[] = ['checks', 'swift', 'swift-ocr', 'office-mac'];
+const TREE_JOBS: readonly string[] = ['checks', 'office-mac', 'sync-windows'];
 /** The required checks: the workflow, then the job whose result GitHub requires. */
 const REQUIRED_JOBS: Record<string, string> = { [CI]: 'ci-ok', '.github/workflows/dco.yml': 'dco' };
 /** The longest chain of job timeouts in ci.yml is 58 minutes, so a run still open at 2 hours has stalled. */
@@ -82,8 +82,6 @@ const STALLED_MS = 2 * HOUR_MS;
 const SAME_PUSH_MS = 120_000;
 /** A run still going counts at the most it can use on Blacksmith, as build_minutes_guard.py counts it: `checks` plus `ci-ok`. */
 const WORST_CASE_MINUTES = 25;
-/** The Swift paths from changed-paths.sh. If this drifts it can only ask for a job that didn't need to run, which shows as a fail. */
-const SWIFT_PATH = /^(Package\.(swift|resolved)$|Sources\/|Tests\/|LegallasApp\/|\.swiftlint\.yml$|\.github\/ci\/)/;
 const FAILED = new Set(['failure', 'timed_out']);
 
 const ms = (time: string): number => Date.parse(time);
@@ -254,7 +252,7 @@ type GateStep = (typeof GATE_STEPS)[number];
 
 /**
  * Of the product pull requests merged, how many ran what their files called for: the secret scan always, the web tests
- * when web/ changed, both Swift jobs on Swift paths, and the workflow lint on .github/. A step skipped or renamed away reads as not run.
+ * when web/ changed, and the workflow lint on .github/. A step skipped or renamed away reads as not run.
  */
 export function gatesRan(runs: readonly Run[], pulls: readonly PullRequest[], now: Date): Reading | null {
   const cutoff = now.getTime() - RECENT_DAYS * DAY_MS;
@@ -270,7 +268,6 @@ export function gatesRan(runs: readonly Run[], pulls: readonly PullRequest[], no
       passed('ci-ok').length > 0 &&
       stepPassed('Secret scan') &&
       (!touches((f) => f.startsWith('web/')) || (['Web check', 'Web test', 'Web build', 'Worker dry runs'] as const).every(stepPassed)) &&
-      (!touches((f) => SWIFT_PATH.test(f)) || (passed('swift').length > 0 && passed('swift-ocr').length > 0)) &&
       (!touches((f) => f.startsWith('.github/')) || stepPassed('Lint workflows'))
     );
   });

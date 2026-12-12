@@ -1,7 +1,6 @@
-# Software bill of materials (CycloneDX JSON) for the room and MCP Workers and the Mac app, by hand and on a release tag.
-# .github/scripts/sbom.ts builds it from web/package-lock.json and any tracked Package.resolved, with no install, and
-# prints each file's component count; the run keeps the three files as an artifact. A pull request runs it only when
-# this workflow or its script changes.
+# Software bill of materials (CycloneDX JSON) for the room and MCP Workers, by hand and on a release tag.
+# .github/scripts/sbom.ts builds it from web/package-lock.json, with no install, and prints each file's component count;
+# the run keeps both files as an artifact. A pull request runs it only when this workflow or its script changes.
 #
 #   gh workflow run sbom.yml -R Colorado-Startups/legallas
 #
@@ -12,7 +11,7 @@ name: SBOM
 on:
   workflow_dispatch:
   push:
-    tags: ['v*', 'web-v*', 'apple-v*', 'mcp-v*']
+    tags: ['v*', 'web-v*', 'mcp-v*']
   pull_request:
     paths:
       - .github/workflows/sbom.yml

@@ -36,7 +36,6 @@ flowchart LR
 |---|---|
 | `web/` | The room (Astro on a Cloudflare Worker with D1 and R2), Chambers Atelier (`/adventure/`), Formation (`/setup/`), Rooms (`/rooms/`, `/litigation/`), Proposals (`/proposals/`), and MCP server (`web/mcp/`). Start with `web/README.md` |
 | `web/connect/` | Connect your AI: 8-app Desktop AI Hub (`/connect`, `/connections`) covering Claude, Microsoft 365 Copilot, Harvey, OpenCode, Devin, Antigravity, Zed, Goose, and Gemini Enterprise, plus the Copilot package and skill kits |
-| `Sources/`, `Tests/`, `LegallasApp/` | The Mac case tracker and its local MCP server (Swift) |
 | `docs/` | The product, the document and law map, the designs, the company checklist (`docs/checklist/`), the licence review. Start with `docs/product.md` |
 
 ## Set up a room

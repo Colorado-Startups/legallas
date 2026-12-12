@@ -48,9 +48,6 @@
     "**/.gitignore",
     "**/.gitattributes",
     "**/.env*",
-    "**/Package.resolved",
-    ".swiftlint.yml",
-    "Package.swift",
     "merge_policy.json",
     "labels.json",
     "LICENSE",
@@ -69,7 +66,6 @@
     "**/*.svg"
   ],
   "ai_mergeable": [
-    "Tests/**",
     "web/**/*.test.ts",
     "docs/design/**",
     "web/connect/**/*.md",
@@ -77,9 +73,6 @@
   ],
   "samples": {
     "ai_mergeable": [
-      [
-        "Tests/LegallasCoreTests/CaseModelTests.swift"
-      ],
       [
         "web/scripts/visualprep.test.ts",
         "web/src/scripts/guide-copy.test.ts"
@@ -128,9 +121,6 @@
         "web/package-lock.json"
       ],
       [
-        "Package.swift"
-      ],
-      [
         "web/connect/skill/legallas/SKILL.md"
       ],
       [
@@ -167,9 +157,6 @@
       ],
       [
         "web/scripts/sync.ts"
-      ],
-      [
-        "LegallasApp/LegallasApp.swift"
       ],
       [
         "docs/security/README.md"

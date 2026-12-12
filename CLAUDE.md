@@ -30,8 +30,6 @@ Each says its goal, customer, files and done when. The product and why: `docs/pr
 | `web/mcp/` | The remote MCP server each member's AI connects to. Tools: `contract.ts`. Views an AI draws (MCP Apps): `apps/` |
 | `web/connect/` | Setup guides for each AI, the Microsoft 365 Copilot package |
 | `web/scripts/law/` | The law library builder |
-| `Sources/`, `Tests/` | The Swift package: `LegallasCore` (case model), `LegallasMCP` (local MCP server), `LegallasExtraction`, `LegallasExtract` (OCR, text) |
-| `LegallasApp/` | The Mac case tracker (SwiftUI) |
 | `docs/` | `docs/product.md`, `docs/design/` (document and law map, law pack plan, rooms and grants, AI connectors), `docs/checklist/`, `docs/licences/` |
 
 **Get a worktree.** Never switch branches in the main clone: other sessions share it. The clone pushes; its `pre-push` hook covers every worktree. From the clone's root:
@@ -80,7 +78,7 @@ Output is a draft to check against its source, not legal advice. Feed them the f
 |---|---|
 | A laptop or desktop | Only seconds-long checks, one at a time, no package install: one test file, from `web/` (`node --test worker/source-kind.test.ts`). Never test suites, builds, renders or GPU work. A worktree has no `node_modules`: a test importing an npm package fails (`ERR_MODULE_NOT_FOUND`), so CI runs it |
 | A Claude Code cloud session or a Codespace | Anything needing packages or time: a generated file (`node connect/copilot/mcp-tools.ts`), a type check |
-| CI or another cloud lane | Full test suites, Swift builds, browser runs, evals. Each workflow in `.github/workflows/` says where its jobs run |
+| CI or another cloud lane | Full test suites, browser runs, evals. Each workflow in `.github/workflows/` says where its jobs run |
 | Self-hosted runners | None |
 
 CI minutes are limited: batch commits, push when you expect green.
@@ -88,10 +86,10 @@ CI minutes are limited: batch commits, push when you expect green.
 | CI job | Runs |
 |---|---|
 | `checks`, every PR, Linux | Secret scan, workflow lint. `web/` changed: also `npm run check`, `npm test`, `npm run build`, the Worker dry runs. `quality-speed/` changed: its tests, page folder check, goal check, build and publish guard. Blacksmith's free minutes first, then GitHub-hosted `ubuntu-latest` |
-| `swift`, `swift-ocr`, `office-mac`, macOS | Only when their paths change: 10x minutes |
+| `office-mac`, macOS | Runs `web/scripts/office-index.test.ts` and `docx-side.test.ts` only when their paths change (`office=`): 10x minutes |
 | `ci-ok`, `dco` | The required checks. `ci-ok` takes seconds on `ubuntu-slim`. Merge queue: `ci-ok` reruns in full; `dco` passed on the head |
 
-| By hand | `fixture-room.yml`, `replica-eval.yml`, `people-eval.yml`, `claude-confinement.yml`, `sample-room-extract.yml`, `sample-room-lab.yml`, `board-card.yml`, `settings-apply.yml`: each header says when |
+| By hand | `fixture-room.yml`, `replica-eval.yml`, `people-eval.yml`, `claude-confinement.yml`, `sample-room-lab.yml`, `board-card.yml`, `settings-apply.yml`: each header says when |
 |---|---|
 
 ## CI lanes and cost
@@ -101,7 +99,7 @@ CI minutes are limited: batch commits, push when you expect green.
 | Map | The `ci` process map (`quality-speed/process/maps.json`, drawn on the Process page): route, skip, Blacksmith, GitHub-hosted, `ci-ok`, queue. Each step's rule and live metric live there, and the money on the Actions page. No figures here: they drift |
 | Pace | Set by those metrics, never asked of the owner. All included minutes may be used (the owner, 2026-11-06); the enterprise's $0 Stop-usage budget stops CI past them |
 | Blacksmith | Counts `ci.yml` and `quality-speed.yml`; count any other workflow before it moves there. Only stop: `.github/scripts/build_minutes_guard.py`. Runners stall: set the `CI_RUNNER` repository variable to `"ubuntu-latest"`, quotes included; delete it to give the guard back the choice |
-| Mac jobs | Only when their paths change; not on a push to main identical to a PR head CI passed; no rerun without a reason. A manual run (`workflow_dispatch`) checks every area |
+| `office-mac` | Only when its `office=` paths change and not already passed on the PR via `.github/scripts/inputs_passed.py`; not on a push to main identical to a PR head CI passed; no rerun without a reason. A manual run (`workflow_dispatch`) checks every area |
 | ✗ | A Hugging Face Space as a runner: self-hosted, its content policy bars remote management tools, a free Space sleeps |
 
 ## Pull requests

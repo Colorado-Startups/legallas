@@ -198,9 +198,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           settings: ${{ runner.temp }}/claude-settings.json
           use_commit_signing: true
-          # Only these shell commands, all inside the sandbox. Swift is left to
-          # CI: this Linux VM has no Xcode, and CI's swift job
-          # builds and tests every Swift change.
+          # Only these shell commands, all inside the sandbox.
           # --setting-sources user: the action writes the confinement into the
           # user settings, and project settings outrank user settings. Without
           # this a pull request's own .claude/settings.json could turn the

@@ -103,7 +103,7 @@ test('this repository\'s workflows give readings, and this site\'s own stays out
   assert.ok((jobsWithTimeout(workflows)?.samples ?? 0) > 5);
 });
 
-const ciOkWith = (run: string) => [file(`jobs:\n  checks:\n    runs-on: x\n  ci-ok:\n    needs: [checks]\n    steps:\n      - name: Decide\n        env:\n          CHECKS: \${{ needs.checks.result }}\n          SWIFT: \${{ needs.swift.result }}\n        run: |\n          ${run}\n`, 'ci.yml')];
+const ciOkWith = (run: string) => [file(`jobs:\n  checks:\n    runs-on: x\n  office-mac:\n    runs-on: x\n  ci-ok:\n    needs: [checks, office-mac]\n    steps:\n      - name: Decide\n        env:\n          CHECKS: \${{ needs.checks.result }}\n          OFFICE_MAC: \${{ needs.office-mac.result }}\n        run: |\n          ${run}\n`, 'ci.yml')];
 
 test('a ci-ok that lets anything through fails its plants', () => {
   const plants = ciOkWith('exit 0').flatMap((f) => ciOkPlants([f]));
@@ -136,22 +136,19 @@ const WIRED = `jobs:
       - name: Web test
         if: x
         run: test
-  swift:
-    runs-on: x
-  swift-ocr:
-    runs-on: x
   office-mac:
+    runs-on: x
+  sync-windows:
     runs-on: x
   ci-ok:
     if: always()
-    needs: [checks, swift, swift-ocr, office-mac]
+    needs: [checks, office-mac, sync-windows]
     steps:
       - name: Decide
         env:
           CHECKS: \${{ needs.checks.result }}
-          SWIFT: \${{ needs.swift.result }}
-          SWIFT_OCR: \${{ needs.swift-ocr.result }}
           OFFICE_MAC: \${{ needs.office-mac.result }}
+          SYNC_WINDOWS: \${{ needs.sync-windows.result }}
         run: |
           exit 0
 `;
@@ -159,7 +156,7 @@ const missed = (text: string) => wiringPlants([file(text, 'ci.yml')]).filter((pl
 
 test('sound wiring passes, and each way of disconnecting a gate fails', () => {
   assert.deepEqual(missed(WIRED), []);
-  assert.deepEqual(missed(WIRED.replace('[checks, swift, swift-ocr, office-mac]', '[checks, swift, swift-ocr]')), ['ci_ok_waits_for_every_job']);
+  assert.deepEqual(missed(WIRED.replace('[checks, office-mac, sync-windows]', '[checks, sync-windows]')), ['ci_ok_waits_for_every_job']);
   assert.deepEqual(missed(WIRED.replace('CHECKS: \${{ needs.checks.result }}', 'CHECKS: success')), ['ci_ok_reads_real_results']);
   assert.deepEqual(missed(WIRED.replace('    if: always()\n', '')), ['ci_ok_always_runs']);
   assert.deepEqual(missed(WIRED.replace('      - name: Decide\n', '      - name: Decide\n        if: false\n')), ['ci_ok_always_runs']);

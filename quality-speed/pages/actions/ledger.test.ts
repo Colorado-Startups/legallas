@@ -111,16 +111,16 @@ const pass = (ledger: Ledger, reads = 0) => {
 test('every measure reads the same on kept jobs as on the originals', (t) => {
   const gates = ['Secret scan', 'Web check', 'Web test', 'Web build', 'Worker dry runs', 'Lint workflows'].map((name) => ({ name, conclusion: OK }));
   const runs: Run[] = [
-    // A pull request's push: every gate, the Swift jobs on macOS, a job skipped with no runner, one on Blacksmith.
+    // A pull request's push: every gate, a job on macOS, a job skipped with no runner, one on Blacksmith.
     run({
       id: 10,
       run_number: 10,
       jobs: [
         job({ steps: [...gates, { name: 'Quality and speed tests', conclusion: OK }, { name: 'Set up job', conclusion: OK }] }),
         job({ name: 'ci-ok', labels: ['ubuntu-slim'], started_at: after(AT, 300), completed_at: after(AT, 304) }),
-        job({ name: 'swift', labels: ['macos-15'], started_at: after(AT, 40), completed_at: after(AT, 280), steps: [{ name: 'Swift tests', conclusion: OK }] }),
-        job({ name: 'swift-ocr', labels: ['macos-latest'], started_at: after(AT, 42), completed_at: after(AT, 200) }),
-        job({ name: 'office-mac', conclusion: 'skipped', runner_name: '', started_at: null, completed_at: null, labels: ['macos-latest'] }),
+        job({ name: 'office-mac', labels: ['macos-15'], started_at: after(AT, 40), completed_at: after(AT, 280), steps: [{ name: 'Office tests', conclusion: OK }] }),
+        job({ name: 'sync-windows', labels: ['windows-latest'], started_at: after(AT, 42), completed_at: after(AT, 200) }),
+        job({ name: 'office-mac-skipped', conclusion: 'skipped', runner_name: '', started_at: null, completed_at: null, labels: ['macos-latest'] }),
         job({ name: 'changes', labels: ['blacksmith-2vcpu-ubuntu-2404'], created_at: null, started_at: '2026-11-16T10:00:01.250Z', completed_at: after(AT, 20) }),
       ],
     }),
@@ -167,12 +167,12 @@ test('every measure reads the same on kept jobs as on the originals', (t) => {
     }),
   ];
   const pulls: PullRequest[] = [
-    { number: 1, head_ref: 'claude/a', head_sha: SHA, created_at: '2026-11-16T09:00:00Z', closed_at: after(AT, 700), merged_at: after(AT, 700), merge_commit_sha: 'b'.repeat(40), files: ['web/a.ts', 'Package.swift', '.github/workflows/ci.yml'] },
+    { number: 1, head_ref: 'claude/a', head_sha: SHA, created_at: '2026-11-16T09:00:00Z', closed_at: after(AT, 700), merged_at: after(AT, 700), merge_commit_sha: 'b'.repeat(40), files: ['web/a.ts', '.github/workflows/ci.yml'] },
     { number: 2, head_ref: 'claude/site', head_sha: 'd'.repeat(40), created_at: AT, closed_at: AT, merged_at: AT, merge_commit_sha: 'e'.repeat(40), files: ['quality-speed/a.ts'] },
   ];
   const kept = roundTrip(t, runs);
   const isSite = siteRunFilter(pulls);
-  const known = new Set(['ci_checks', 'ci_ci-ok', 'ci_swift', 'dco_dco']);
+  const known = new Set(['ci_checks', 'ci_ci-ok', 'ci_office-mac', 'dco_dco']);
   const measures = (all: Run[]) => {
     const product = all.filter((r) => !isSite(r));
     return {
@@ -302,7 +302,7 @@ test('40,000 runs gzip under 2 MiB', (t) => {
     return seed / 2_147_483_648;
   };
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)] as T;
-  const names = ['checks', 'ci-ok', 'swift', 'swift-ocr', 'office-mac', 'dco', 'changes', 'claude-review', 'lane', 'site', 'room', 'lab (forming)', 'lab (sealed)', 'merge', 'pages'];
+  const names = ['checks', 'ci-ok', 'office-mac', 'sync-windows', 'dco', 'changes', 'claude-review', 'lane', 'site', 'room', 'lab (forming)', 'lab (sealed)', 'merge', 'pages'];
   const labelSets = [['ubuntu-latest'], ['ubuntu-slim'], ['macos-15'], ['blacksmith-2vcpu-ubuntu-2404'], ['blacksmith-4vcpu-ubuntu-2404'], ['ubuntu-24.04']];
   const steps = ['Secret scan', 'Web check', 'Web test', 'Web build', 'Worker dry runs', 'Lint workflows', 'Unit tests'];
   const start = Date.parse('2026-10-16T00:00:00Z');

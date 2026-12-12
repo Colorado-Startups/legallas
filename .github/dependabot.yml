@@ -4,11 +4,8 @@
 #
 # A release must be 7 days old before Dependabot proposes it (30 for a major),
 # so a compromised or broken release is usually pulled before it reaches CI:
-# npm installs it on the Linux runners, and an updated action also runs in the
-# Mac jobs (`swift`, `office-mac`).
-#
-# Swift is not listed: the package has no external dependencies. Add a `swift`
-# entry when one arrives.
+# npm installs it on the Linux runners, and an updated action also runs in
+# `office-mac`.
 version: 2
 updates:
   # Actions are pinned to full commit SHAs; Dependabot updates the SHA and the

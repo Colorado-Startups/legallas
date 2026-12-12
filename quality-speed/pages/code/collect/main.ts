@@ -143,8 +143,6 @@ async function main() {
   if (minutes.value !== null && minutes.measured_at !== null && minutes.sample_size !== null) {
     measured.set(minutes.id, { value: minutes.value, time: minutes.measured_at, sampleSize: minutes.sample_size });
   }
-  // The gate covers the Mac jobs too: without their result the reading is missing, which scores 0.
-  if (ids.includes('checks_failing') && details.macGate === undefined) measured.delete('checks_failing');
   // The raw values, for the drill-down and a local preview; the page scores only the validated readings.
   details.measured = Object.fromEntries([...measured].filter(([id]) => ids.includes(id)));
   const records = buildRecords(manifest, ids, measured, run, new Date());

@@ -5,7 +5,7 @@
 # report.json, the smoke table and the server logs as one artifact.
 #
 # Linux, from the committed extract cache (quality-speed/pages/data-room/extract-cache):
-# the seed reads each document's text from it, so no Swift extractor or OCR runs,
+# the seed reads each document's text from it, so no PDF extractor or OCR runs,
 # and the step fails if the cache misses a document or the seed leaves one
 # unindexed. About a tenth of hosted macOS's price. The company fixture needs its
 # entries in the cache too (#206). Run it when a change to the room's pages or the

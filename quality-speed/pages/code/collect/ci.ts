@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // What this page reads from the repository's own CI (`.github/workflows/ci.yml`) through the Actions REST API: the
-// web feedback loop's step times, the Mac jobs' wall time, and whether the Mac jobs passed. Every read is a GET with the job's read-only token. An API error throws, so the
+// web feedback loop's step times. Every read is a GET with the job's read-only token. An API error throws, so the
 // metrics built on it are missing, never good news.
 
 export type Api = (path: string) => Promise<unknown>;
@@ -37,7 +37,6 @@ export interface Run {
 
 /** The steps whose sum is the web loop: type check, tests, build and both Worker bundles. Names match exactly. */
 export const WEB_LOOP_STEPS = ['Web check', 'Web test', 'Web build', 'Worker dry runs'];
-export const MAC_JOBS = ['swift', 'swift-ocr'];
 
 const seconds = (from: string | null, to: string | null) =>
   from && to ? (Date.parse(to) - Date.parse(from)) / 1000 : Number.NaN;
@@ -69,16 +68,6 @@ export function webLoopSample(job: Job, run: Run): Sample | undefined {
     total += s;
   }
   return { value: total, at: job.completed_at ?? run.created_at, runnerClass: runnerClass(job.runner_name), runId: run.id, url: run.html_url };
-}
-
-/** The Mac wall time of one run: the longer of `swift` and `swift-ocr`, when both succeeded. */
-export function macLoopSample(jobs: Job[], run: Run): Sample | undefined {
-  const mac = MAC_JOBS.map((name) => jobs.find((j) => j.name === name));
-  if (mac.some((j) => !j || j.conclusion !== 'success')) return undefined;
-  const durations = (mac as Job[]).map((j) => seconds(j.started_at, j.completed_at));
-  if (durations.some((d) => !Number.isFinite(d) || d < 0)) return undefined;
-  const later = (mac as Job[]).reduce((a, b) => (Date.parse(a.completed_at ?? '') >= Date.parse(b.completed_at ?? '') ? a : b));
-  return { value: Math.max(...durations), at: later.completed_at ?? run.created_at, runnerClass: 'macos', runId: run.id, url: run.html_url };
 }
 
 export function median(values: number[]): number {
@@ -124,66 +113,6 @@ export async function runJobs(api: Api, repo: string, runId: number): Promise<Jo
   const body = (await api(`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`)) as { jobs?: Job[] };
   if (!Array.isArray(body.jobs)) throw new Error(`Actions API: no jobs for run ${runId}`);
   return body.jobs;
-}
-
-/** The top-level paths whose content is the Swift package: the `swift=` area of changed-paths.sh, as tree entries. */
-export const SWIFT_TREE_PATHS = ['.swiftlint.yml', 'LegallasApp', 'Package.swift', 'Sources', 'Tests'];
-
-/** A key that changes exactly when any Swift path changes: the tree entry hashes of SWIFT_TREE_PATHS at a commit. */
-export async function swiftTreeKey(api: Api, repo: string, sha: string): Promise<string> {
-  const commit = (await api(`repos/${repo}/git/commits/${sha}`)) as { tree?: { sha?: string } };
-  if (!commit.tree?.sha) throw new Error(`git API: no tree for ${sha}`);
-  const tree = (await api(`repos/${repo}/git/trees/${commit.tree.sha}`)) as { tree?: { path: string; sha: string }[]; truncated?: boolean };
-  if (!Array.isArray(tree.tree) || tree.truncated) throw new Error(`git API: unreadable tree for ${sha}`);
-  return treeKey(tree.tree);
-}
-
-export function treeKey(entries: { path: string; sha: string }[]): string {
-  return SWIFT_TREE_PATHS.map((p) => `${p}:${entries.find((e) => e.path === p)?.sha ?? '-'}`).join(' ');
-}
-
-export interface MacRun {
-  run: Run;
-  jobs: Job[];
-}
-
-/** CI runs for one commit, newest first. */
-export async function runsForSha(api: Api, repo: string, sha: string): Promise<Run[]> {
-  const body = (await api(`repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100`)) as { workflow_runs?: Run[] };
-  if (!Array.isArray(body.workflow_runs)) throw new Error(`Actions API: no runs list for ${sha}`);
-  return [...body.workflow_runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-}
-
-/** Head commits of the pull requests that brought `sha` to main (a squash merge leaves the head off main). */
-export async function pullHeadsFor(api: Api, repo: string, sha: string): Promise<string[]> {
-  const body = (await api(`repos/${repo}/commits/${sha}/pulls`)) as { head?: { sha?: string } }[];
-  if (!Array.isArray(body)) throw new Error(`API: no pull list for ${sha}`);
-  return body.map((p) => p.head?.sha).filter((s): s is string => typeof s === 'string');
-}
-
-/**
- * The newest CI run whose Mac jobs ran (passed or failed, not skipped) on the same Swift tree as `headKey`.
- * `swiftCommit` is the newest main commit that changed a Swift path (git log). Mac jobs run only when Swift paths
- * change, and the push run of a squash merge skips them when its pull request's head already passed, so the
- * candidates are that commit's runs and its pull request head's runs. The tree is compared, never assumed.
- */
-export async function latestMacRunOnTree(api: Api, repo: string, swiftCommit: string, headKey: string): Promise<MacRun | undefined> {
-  const shas = [swiftCommit, ...(await pullHeadsFor(api, repo, swiftCommit))];
-  const runs = (await Promise.all(shas.map((s) => runsForSha(api, repo, s)))).flat();
-  runs.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  const keys = new Map<string, string>();
-  for (const run of runs) {
-    const jobs = await runJobs(api, repo, run.id);
-    const ran = jobs.some((j) => MAC_JOBS.includes(j.name) && j.conclusion !== 'skipped' && j.conclusion !== null);
-    if (!ran) continue;
-    let key = keys.get(run.head_sha);
-    if (key === undefined) {
-      key = await swiftTreeKey(api, repo, run.head_sha);
-      keys.set(run.head_sha, key);
-    }
-    if (key === headKey) return { run, jobs };
-  }
-  return undefined;
 }
 
 /** An Api over fetch with a bearer token, for the lane. */

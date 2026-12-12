@@ -10,7 +10,6 @@ Read on 2026-11-02 at `6cba301`.
 | `web/astro.config.mjs`, `web/integrations/dist-audit.mjs` | The site build; `dist-audit` runs at its end and fails it on a CSP break or a page over 60 KB of eager script |
 | `web/scripts/dist-audit.ts`, `bundle-budget.ts` | Eager script per page, gzipped. Largest today: 49.7 KB of 60 KB |
 | `.github/workflows/ci.yml`, job `checks` | Steps `Web install`, `Web build`, `Worker dry runs` (both Workers, as a release would bundle them) |
-| `.github/workflows/ci.yml`, job `swift` | Steps `Build (Debug)`, `Build (Release)`, `App bundle`, `LegallasCore for iOS`. Runs only when Swift paths change |
 | GitHub REST: workflow runs and their jobs | Each step's result and start and end times. The only CI source this page reads |
 | Issue #31, `docs/licences/NOTICE-draft.md` | Before the first release: no GPL fonts in `dist/pdfjs/`, a generated `THIRD-PARTY-NOTICES` shown in the room |
 | [Cloudflare Workers limits](https://developers.cloudflare.com/workers/platform/limits/) | Worker 64 MiB uncompressed, no compressed limit, 1 s startup; static assets 25 MiB a file, 20,000 files on Free, 100,000 on Paid |
@@ -27,7 +26,7 @@ small, complete release.
 
 ```mermaid
 flowchart LR
-  C[commit] -->|builds?| B[web site + 2 Workers<br/>Swift + Mac app]
+  C[commit] -->|builds?| B[web site + 2 Workers]
   B -->|seconds| R[release]
   B -->|twice, same bytes?| R
   R -->|parts in place?| U[a room updates]
@@ -45,11 +44,11 @@ its own pack and entry; the Rive saving below, for one, applies only to a pack w
 
 | Id | Lens | Why | Source | Floor | Goal | Weight |
 |---|---|---|---|---|---|---|
-| `main_commits_building` | Quality | "Any commit builds": share of the last 30 `main` runs that built, of those whose result is known | Job records, `main` pushes, the seven build steps above. A failed build step fails the run. A job whose build steps all passed passes it. A job where some build steps ran and the rest were skipped (an earlier check failed) makes the run unknown, left out, never a pass; so do cancelled runs and runs that built nothing | 0 % | 100 % | 1 |
+| `main_commits_building` | Quality | "Any commit builds": share of the last 30 `main` runs that built, of those whose result is known | Job records, `main` pushes, the three `checks` build steps above. A failed build step fails the run. A job whose build steps all passed passes it. A job where some build steps ran and the rest were skipped (an earlier check failed) makes the run unknown, left out, never a pass; so do cancelled runs and runs that built nothing | 0 % | 100 % | 1 |
 | `release_reproducible` | Quality | "The same way every time": two builds of one commit give identical bytes | The lane builds the release twice, the second in a fresh `git worktree` with a clean install, in another time zone and locale, and compares every file's SHA-256 | 0 | 1 | 2 |
 | `release_gaps` | Quality | "Complete", and "a room can update to": the 5 release checks below, counted where missing | The lane's release folder, and `git log` for the migrations | 5 | 0 | 3 |
 | `web_build_seconds_p50` | Speed | "Fast", web: install, site and both Workers | Job records, `checks`, sum of the three steps, median of the last 10 runs where all three passed | 600 s | 60 s | 1 |
-| `mac_build_seconds_p50` | Speed | "Fast", Mac: Debug, Release, app bundle, iOS | Job records, `swift`, sum of the four steps, median of the last 5 runs where all four passed (3 on record today) | 600 s | 60 s | 1 |
+| `mac_build_seconds_p50` | Speed | Retired source (`swift` CI job removed in C4); remains in `manifest.json` reading `missing` until retired in its own 1-page goal-check PR | Job records (`mac` is `null` in `ci.ts` now) | 600 s | 60 s | 1 |
 | `release_gzip_bytes` | Consumption | "Small": bytes shipped, what a room downloads and uploads on each update | The lane's release folder, each file gzipped at level 9, summed; the parts go to `detail.json` | 9.6 MB | 4.8 MB | 3 |
 | `lane_minutes` | Consumption | This page's own daily lane | `core/lane` | 10 min | 5 min | 1 |
 

@@ -29,7 +29,7 @@ flowchart LR
 | Where | What runs |
 |---|---|
 | Your machine | One test file, from `web/`: `node --test worker/source-kind.test.ts`. A test that imports an npm package needs `npm ci` first |
-| CI, on your pull request | The full test suites, builds, secret scan and Swift jobs. A fork's run waits for a maintainer's approval and gets no secrets |
+| CI, on your pull request | The full test suites, builds and secret scan, plus `office-mac` and `sync-windows` when their paths change. A fork's run waits for a maintainer's approval and gets no secrets |
 
 ## 3. Change it
 

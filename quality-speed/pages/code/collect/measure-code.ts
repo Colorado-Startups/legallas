@@ -5,20 +5,14 @@ import type * as TS from 'typescript';
 import { type Classification, type FileClass, CODE_FILE, isTypeDeclaration } from './classify.ts';
 import { unusedDeclarations, unusedExports, type DeadFinding } from './dead.ts';
 import { duplication, type DupResult } from './dup.ts';
-import { swiftShape } from './shape-swift.ts';
 import { tsShape, type FunctionShape } from './shape-ts.ts';
 import type { RepoView } from './classify.ts';
 
 export const FUNCTION_LIMIT = 60;
 export const FILE_LIMIT = 400;
 
-/** What a file is, for every code file this page reads: web/ files by classify.ts, Swift by folder. */
+/** What a file is, for every code file this page reads: web/ files by classify.ts. */
 export function classOf(file: string, c: Classification): FileClass | undefined {
-  if (file.endsWith('.swift')) {
-    if (file.startsWith('Tests/')) return 'test';
-    if (file.startsWith('Sources/') || file.startsWith('LegallasApp/')) return 'production';
-    return undefined;
-  }
   return c.classes.get(file);
 }
 
@@ -31,27 +25,23 @@ export interface Shapes {
   productionCodeLines: number;
 }
 
-/** Shapes of every TS, JS and Swift file this page reads (tests and helpers included; orphans too). */
+/** Shapes of every TS and JS file this page reads (tests and helpers included; orphans too). */
 export function measureShapes(ts: typeof TS, view: RepoView, c: Classification): Shapes {
   const out: Shapes = { files: [], longFunctions: [], longFiles: [], functions: 0, escapes: [], productionCodeLines: 0 };
   for (const file of view.files) {
     const isWeb = file.startsWith('web/') && CODE_FILE.test(file) && !isTypeDeclaration(file);
-    if (!isWeb && !file.endsWith('.swift')) continue;
+    if (!isWeb) continue;
     const cls = classOf(file, c);
     if (!cls) continue;
     const text = view.read(file);
-    const shape = file.endsWith('.swift') ? swiftShape(text) : tsShape(ts, file, text);
+    const shape = tsShape(ts, file, text);
     out.files.push({ file, cls, codeLines: shape.codeLines, codeLineNumbers: shape.codeLineNumbers });
     out.functions += shape.functions.length;
     for (const fn of shape.functions) if (fn.codeLines > FUNCTION_LIMIT) out.longFunctions.push({ ...fn, file });
     if (shape.codeLines > FILE_LIMIT) out.longFiles.push({ file, codeLines: shape.codeLines });
     if (cls !== 'production') continue;
     out.productionCodeLines += shape.codeLines;
-    const kinds: [string, number][] =
-      'escapes' in shape
-        ? Object.entries(shape.escapes)
-        : [['unmarkedForces', shape.unmarkedForces]];
-    for (const [kind, count] of kinds) if (count > 0) out.escapes.push({ file, kind, count });
+    for (const [kind, count] of Object.entries(shape.escapes)) if (count > 0) out.escapes.push({ file, kind, count });
   }
   out.longFunctions.sort((a, b) => b.codeLines - a.codeLines);
   out.longFiles.sort((a, b) => b.codeLines - a.codeLines);

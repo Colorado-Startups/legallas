@@ -93,7 +93,7 @@ export function ciOkPlants(workflows: readonly SourceFile[]): Plant[] {
   requireControl(verdict(all('success')) === 0, 'ci-ok, every job passed');
   const plants = gates.flatMap(([env, job]) => ['failure', 'cancelled'].map((result) => ({ name: detailName(job, result), caught: verdict({ [env]: result }) !== 0 })));
   plants.push({ name: 'ci_ok_checks_skipped', caught: verdict({ CHECKS: 'skipped' }) !== 0 });
-  plants.push({ name: 'ci_ok_swift_without_ocr', caught: verdict({ SWIFT: 'success', SWIFT_OCR: 'skipped' }) !== 0 });
+  plants.push({ name: 'ci_ok_checks_timed_out', caught: verdict({ CHECKS: 'timed_out' }) !== 0 });
   return plants;
 }
 
@@ -127,7 +127,7 @@ export function dcoPlant(workflows: readonly SourceFile[]): Plant {
   });
 }
 
-/** A Mac job skipped because "nothing changed" counts as passed, so a missed path would be a false green. */
+/** A platform job skipped because "nothing changed" counts as passed, so a missed path would be a false green. */
 export function changedPathsPlants(root: string): Plant[] {
   const script = path.join(root, '.github/scripts/changed-paths.sh');
   const areas = (dir: string, env: Record<string, string>): Record<string, string> => {
@@ -141,7 +141,7 @@ export function changedPathsPlants(root: string): Plant[] {
     let head = commit(dir, 'README.md', 'two\n');
     const pushed = (from: string) => areas(dir, { EVENT_NAME: 'push', PUSH_BEFORE: from });
     const quiet = pushed(before);
-    requireControl(quiet.web === 'false' && quiet.swift === 'false' && quiet.workflows === 'false', 'changed-paths, a docs change');
+    requireControl(quiet.web === 'false' && quiet.office === 'false' && quiet.sync === 'false' && quiet.workflows === 'false' && quiet.quality_speed === 'false', 'changed-paths, a docs change');
     const plant = (name: string, file: string, area: string): Plant => {
       before = head;
       head = commit(dir, file, `${name}\n`);
@@ -149,27 +149,37 @@ export function changedPathsPlants(root: string): Plant[] {
     };
     const plants = [
       plant('changed_web', 'web/src/a.ts', 'web'),
-      plant('changed_swift', 'Sources/A/a.swift', 'swift'),
-      plant('changed_app', 'LegallasApp/a.swift', 'swift'),
-      plant('changed_workflow', '.github/workflows/a.yml', 'workflows'),
       plant('changed_office', 'web/scripts/office.ts', 'office'),
+      plant('changed_sync', 'web/scripts/sync.ts', 'sync'),
+      plant('changed_workflow', '.github/workflows/a.yml', 'workflows'),
+      plant('changed_quality_speed', 'quality-speed/a.ts', 'quality_speed'),
     ];
     const gap = pushed('0'.repeat(40));
-    plants.push({ name: 'changed_unknown_base_runs_all', caught: gap.web === 'true' && gap.swift === 'true' && gap.workflows === 'true' });
+    plants.push({ name: 'changed_unknown_base_runs_all', caught: gap.web === 'true' && gap.office === 'true' && gap.sync === 'true' && gap.workflows === 'true' && gap.quality_speed === 'true' });
 
-    // A pull request checks out a test merge. This is the mode that decides the only Mac run, since main skips them once tested.
+    // A pull request checks out a test merge. Main moving in another area must not wake an unrelated PR check, while
+    // changes on the PR head must mark their area even after main advances.
     const prBase = head;
     git(dir, 'checkout', '-q', '-b', 'docs');
     const docsHead = commit(dir, 'docs/a.md', 'docs\n');
     git(dir, 'checkout', '-q', 'main');
-    commit(dir, 'Sources/A/b.swift', 'main moved\n');
+    commit(dir, 'web/scripts/office.ts', 'main moved\n');
     git(dir, 'merge', '-q', '--no-ff', '-m', 'Test merge.', 'docs');
-    requireControl(areas(dir, { EVENT_NAME: 'pull_request', PR_BASE_SHA: prBase, PR_HEAD_SHA: docsHead }).swift === 'false', 'changed-paths, main moved under a docs pull request');
-    git(dir, 'checkout', '-q', '-b', 'swift', prBase);
-    const swiftHead = commit(dir, 'Sources/A/c.swift', 'swift\n');
-    git(dir, 'checkout', '-q', 'main');
-    git(dir, 'merge', '-q', '--no-ff', '-m', 'Test merge.', 'swift');
-    plants.push({ name: 'changed_pull_request_swift', caught: areas(dir, { EVENT_NAME: 'pull_request', PR_BASE_SHA: prBase, PR_HEAD_SHA: swiftHead }).swift === 'true' });
+    requireControl(areas(dir, { EVENT_NAME: 'pull_request', PR_BASE_SHA: prBase, PR_HEAD_SHA: docsHead }).office === 'false', 'changed-paths, main moved under a docs pull request');
+
+    const prCheck = (name: string, branch: string, file: string, area: string): Plant => {
+      git(dir, 'checkout', '-q', '-b', branch, prBase);
+      const prHead = commit(dir, file, `${name}\n`);
+      git(dir, 'checkout', '-q', 'main');
+      git(dir, 'merge', '-q', '--no-ff', '-m', 'Test merge.', branch);
+      return { name, caught: areas(dir, { EVENT_NAME: 'pull_request', PR_BASE_SHA: prBase, PR_HEAD_SHA: prHead })[area] === 'true' };
+    };
+    plants.push(
+      prCheck('changed_pull_request_web', 'pr-web', 'web/src/b.ts', 'web'),
+      prCheck('changed_pull_request_office', 'pr-office', 'web/scripts/report.ts', 'office'),
+      prCheck('changed_pull_request_sync', 'pr-sync', 'web/scripts/sync.ts', 'sync'),
+      prCheck('changed_pull_request_workflow', 'pr-wf', '.github/workflows/b.yml', 'workflows'),
+    );
     return plants;
   });
 }
@@ -185,6 +195,7 @@ export function guardPlants(root: string): Plant[] {
   requireControl(choice('0').includes('blacksmith'), 'the guard, with minutes to spare');
   return [
     { name: 'guard_stops_at_its_limit', caught: !choice('g.STOP_MINUTES').includes('blacksmith') },
+    { name: 'guard_past_limit_is_hosted', caught: !choice('g.STOP_MINUTES + 1').includes('blacksmith') },
     { name: 'guard_unknown_is_hosted', caught: !choice('None').includes('blacksmith') },
   ];
 }

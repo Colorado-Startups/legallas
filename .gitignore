@@ -1,27 +1,11 @@
 # macOS
 .DS_Store
 
-# Xcode
-DerivedData/
-build/
-# The Quality and Speed site's Build page is source, not Xcode output.
-!/quality-speed/pages/build/
-*.xcuserstate
-xcuserdata/
-*.xcworkspace/xcuserdata/
-*.xcodeproj/xcuserdata/
-*.xcodeproj/project.xcworkspace/xcuserdata/
-# Per-account signing team for Legallas.app (see LegallasApp/Config/Signing.xcconfig.example)
+# Forbidden paths still guarded by quality-speed/pages/security/forbidden-paths.json
 LegallasApp/Config/Signing.xcconfig
-# A room's own app identity and settings (see LegallasApp/Config/Room.xcconfig.example and AppSettings.swift)
 LegallasApp/Config/Room.xcconfig
 Sources/LegallasCore/Persistence/*+Room.swift
 Sources/LegallasCore/Models/*+Room.swift
-
-# Swift Package Manager
-.build/
-.swiftpm/
-Package.resolved
 
 # Case data (never commit the live store, documents, or inbox)
 *.store

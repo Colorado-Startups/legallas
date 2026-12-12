@@ -30,7 +30,6 @@ export const LABELS: Record<string, string> = {
   reading_minutes_p90: 'Reading time',
   doc_lag_hours_p90: 'Doc lag',
   web_loop_seconds: 'Web loop',
-  mac_loop_seconds: 'Mac jobs',
   lane_minutes: 'Lane minutes',
 };
 
@@ -44,7 +43,6 @@ export const BASELINE: Record<string, number | null> = {
   duplication: 1.174551,
   dependencies_current: 96.969697,
   web_loop_seconds: 104.5,
-  mac_loop_seconds: 162,
 };
 
 /** The fixes left, each with the metrics it brings to goal. The Road ranks them by what they add. */
@@ -54,7 +52,6 @@ const FIXES: { id: string; label: string; metrics: string[]; ref?: string }[] = 
   { id: 'typed', label: 'Typed', metrics: ['type_escapes'] },
   { id: 'dead', label: 'Dead code', metrics: ['dead_code'], ref: '#150' },
   { id: 'web-loop', label: 'Faster web', metrics: ['web_loop_seconds'] },
-  { id: 'mac-loop', label: 'Faster Mac', metrics: ['mac_loop_seconds'] },
   { id: 'packages', label: 'Packages', metrics: ['dependencies_current'] },
   { id: 'copies', label: 'Copies', metrics: ['duplication'] },
   { id: 'lane', label: 'Lane in 5 min', metrics: ['lane_minutes'] },
@@ -62,23 +59,22 @@ const FIXES: { id: string; label: string; metrics: string[]; ref?: string }[] = 
   { id: 'quick-docs', label: 'Quick docs', metrics: ['reading_minutes_p90', 'doc_lag_hours_p90'] },
 ];
 
-/** The ideal state, one row per word of it, and which metrics prove it for each side of the code. */
-const IDEAL: { row: string; web: string[]; mac: string[] }[] = [
-  { row: 'Green', web: ['checks_failing'], mac: ['checks_failing'] },
-  { row: 'Typed', web: ['type_escapes'], mac: ['type_escapes'] },
-  { row: 'Small', web: ['long_functions', 'long_files'], mac: ['long_functions', 'long_files'] },
-  { row: 'Clean', web: ['dead_code', 'duplication'], mac: ['duplication'] },
-  { row: 'Current', web: ['dependencies_current'], mac: [] },
-  { row: 'Fast', web: ['web_loop_seconds'], mac: ['mac_loop_seconds'] },
-  { row: 'Documented', web: ['public_symbols_documented', 'long_sentence_share'], mac: ['public_symbols_documented'] },
-  { row: 'No drift', web: ['broken_internal_links', 'dead_names', 'doc_lag_hours_p90'], mac: ['broken_internal_links', 'dead_names', 'doc_lag_hours_p90'] },
+/** The ideal state, one row per word of it, and which metrics prove it. */
+const IDEAL: { row: string; web: string[] }[] = [
+  { row: 'Green', web: ['checks_failing'] },
+  { row: 'Typed', web: ['type_escapes'] },
+  { row: 'Small', web: ['long_functions', 'long_files'] },
+  { row: 'Clean', web: ['dead_code', 'duplication'] },
+  { row: 'Current', web: ['dependencies_current'] },
+  { row: 'Fast', web: ['web_loop_seconds'] },
+  { row: 'Documented', web: ['public_symbols_documented', 'long_sentence_share'] },
+  { row: 'No drift', web: ['broken_internal_links', 'dead_names', 'doc_lag_hours_p90'] },
 ];
 
 /** dotMatrix reads any state outside its list as missing, in red: a metric with no reading proves nothing. */
 const MISSING = 'missing' as PassState;
 
 function stateOf(ids: string[], scores: Map<string, MetricScore>): PassState {
-  if (ids.length === 0) return 'na';
   const found = ids.map((id) => scores.get(id));
   if (found.some((s) => !s || (s.reading !== 'measured' && s.reading !== 'no_events'))) return MISSING;
   return found.every((s) => s?.score === 100) ? 'pass' : 'fail';
@@ -177,8 +173,8 @@ export function render({ score, metrics }: PageContext, rows: readonly FileRow[]
   const grid = dotMatrix({
     caption: 'Ideal',
     rows: IDEAL.map((i) => i.row),
-    cols: ['Web', 'Mac'],
-    states: IDEAL.map((i) => [stateOf(i.web, scores), stateOf(i.mac, scores)]),
+    cols: ['Web'],
+    states: IDEAL.map((i) => [stateOf(i.web, scores)]),
   });
   // Exact lens scores, so each fix's bar starts where the last ended and rounding leaves no false gap. The consumption ring's
   // score too: a variable, so it type-checks before core's RoadScore takes `c`.

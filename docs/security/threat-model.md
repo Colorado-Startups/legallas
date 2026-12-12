@@ -145,7 +145,6 @@ Residual risk: low, medium, high, after the controls.
 | T | A synced file carries active content or an SSN | Sync refuses PDF scripts, Office macros, programs in a zip, and flagged SSNs, each overridable per file hash only | `web/worker/active-content.ts`, `web/scripts/sync.ts` | Low |
 | R | A member change is denied later | Each add, role change, removal and Access step writes an append-only `access_events` row naming who ran it | `web/scripts/member.ts`, `web/scripts/access-offboard.ts` | Low |
 | I | Owner scripts print member data into CI logs | `access-review` refuses to run in CI; CI never prints case content | `web/scripts/access-review.ts`, [Data and network](data-and-network.md) | Low |
-| I | The Mac app leaks the case | No network calls in its Swift sources; its MCP server talks over stdio to a local AI client only | `LegallasApp/`, `Sources/LegallasMCP/` | Low |
 | E | The owner's account-wide Cloudflare login is stolen | Owner MFA; enforce two-factor on the account; out of the product's reach | [Access](access.md) | Medium |
 
 ## OWASP Top 10 (2021)

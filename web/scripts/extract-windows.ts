@@ -10,7 +10,7 @@ import { execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXTRACT_TIMEOUT_MS, ExtractorUnavailable, legallasExtractor, type ExtractedPage, type ExtractPages } from './extract.ts';
+import { EXTRACT_TIMEOUT_MS, ExtractorUnavailable, type ExtractedPage, type ExtractPages } from './extract.ts';
 import type { ReadLimits } from './office.ts';
 
 /** Pages with fewer non-whitespace characters than this are OCRed. */
@@ -358,7 +358,7 @@ export function pdfjsTextExtractor(layers: PdfLayers = pdfjsLayers): ExtractPage
 
 /** What reads PDFs and images on this computer. */
 export function platformExtractor(platform: NodeJS.Platform = process.platform): ExtractPages {
-  return platform === 'win32' ? windowsExtractor() : legallasExtractor();
+  return platform === 'win32' ? windowsExtractor() : pdfjsTextExtractor();
 }
 
 // The child's side of pdfjsLayers: this file, run as its own process. Its only output is one line of JSON, so pdf.js's

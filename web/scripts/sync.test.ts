@@ -2,7 +2,7 @@
 // CLI parsing, config, extractor plumbing, wrangler output parsing and the dry-run report.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseSyncConfig, resolveConfigPath } from './config.ts';
@@ -67,18 +67,13 @@ test('agent instruction files are recognized by their path inside the shared fol
   }
 });
 
-test('extractor status: not built, needs a build when sources are newer, ready otherwise', async () => {
+test('extractor status: not built without binary, ready otherwise', async () => {
   const repo = await mkdtemp(path.join(tmpdir(), 'legallas-repo-'));
   try {
     assert.equal(await extractorStatus(repo), 'not-built');
     await assert.rejects(legallasExtractor(repo)('/tmp/x.pdf'), ExtractorUnavailable);
-    await mkdir(path.join(repo, 'Sources', 'LegallasExtract'), { recursive: true });
-    await writeFile(path.join(repo, 'Sources', 'LegallasExtract', 'main.swift'), '');
-    assert.equal(await extractorStatus(repo), 'needs-build');
     await mkdir(path.join(repo, '.build', 'release'), { recursive: true });
     await writeFile(path.join(repo, '.build', 'release', 'LegallasExtract'), '');
-    const old = new Date(Date.now() - 60_000);
-    await utimes(path.join(repo, 'Sources', 'LegallasExtract', 'main.swift'), old, old);
     assert.equal(await extractorStatus(repo), 'ready');
   } finally {
     await rm(repo, { recursive: true, force: true });
