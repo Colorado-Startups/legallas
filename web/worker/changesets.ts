@@ -456,15 +456,17 @@ export async function approveChangeset(
     .bind(id)
     .first<Pick<ChangesetRow, 'id' | 'status' | 'expires_at' | 'payload_json'>>();
   if (!row) return { ok: false, error: 'not_found' };
+  const at = now.toISOString();
+  if (row.status !== 'pending') return { ok: false, error: 'not_pending' };
+  if (row.expires_at <= at) return { ok: false, error: 'expired' };
 
   const rawPayload = parseStoredPayload(row.payload_json);
   const parsed = parseChangesetPayload(rawPayload, today, options);
   if (!parsed.ok) {
-    await eventStatement(db, { id, ts: now.toISOString(), action: 'apply_failed', actor: approver.email, detail: 'invalid_payload', client }).run();
+    await eventStatement(db, { id, ts: at, action: 'apply_failed', actor: approver.email, detail: 'invalid_payload', client }).run();
     return { ok: false, error: 'invalid_payload' };
   }
 
-  const at = now.toISOString();
   const decision = crypto.randomUUID();
   const guard = (start: number) => ({
     where: `EXISTS (SELECT 1 FROM mcp_changesets WHERE id = ?${start} AND decision_id = ?${start + 1})`,

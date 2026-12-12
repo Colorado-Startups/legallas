@@ -196,3 +196,51 @@ test('expired changesets cannot be approved but can be rejected; pending caps en
   );
   assert.deepEqual(over, { ok: false, error: 'pending_limit' });
 });
+
+test('approveChangeset checks status and expiry before payload rules when checklist is disabled', async () => {
+  const { db, sqlite } = setupDb();
+  const meta = cleanChangesetMeta('Checklist sync', 'Marks baseline item not applicable.');
+  assert.ok(meta);
+  const parsed = parseChangesetPayload({ checklist: [{ itemId: BASELINE.items[0]!.id, applies: false }] }, TODAY);
+  assert.ok(parsed.ok);
+
+  const approvedThenDisabled = await stageChangeset(
+    db,
+    { member: COUNSEL, via: 'Claude', clientKind: 'claude' },
+    { ...meta, payload: parsed.value, serialized: parsed.serialized },
+    NOW,
+  );
+  assert.ok(approvedThenDisabled.ok);
+  assert.deepEqual(await approveChangeset(db, OWNER, approvedThenDisabled.id, NOW, CLIENT, TODAY), { ok: true, status: 'approved' });
+  assert.deepEqual(
+    await approveChangeset(db, OWNER, approvedThenDisabled.id, NOW, CLIENT, TODAY, { checklistEnabled: false }),
+    { ok: false, error: 'not_pending' },
+  );
+
+  const expiredThenDisabled = await stageChangeset(
+    db,
+    { member: OWNER, via: 'Claude', clientKind: 'claude' },
+    { ...meta, payload: parsed.value, serialized: parsed.serialized },
+    NOW,
+  );
+  assert.ok(expiredThenDisabled.ok);
+  const expiredAt = new Date(NOW.getTime() + (CHANGESET_LIMITS.ttlDays + 1) * 86_400_000);
+  assert.deepEqual(
+    await approveChangeset(db, OWNER, expiredThenDisabled.id, expiredAt, CLIENT, TODAY, { checklistEnabled: false }),
+    { ok: false, error: 'expired' },
+  );
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM mcp_changeset_events WHERE action = 'apply_failed'").get()?.n, 0);
+
+  const pendingDisabled = await stageChangeset(
+    db,
+    { member: OWNER, via: 'Claude', clientKind: 'claude' },
+    { ...meta, payload: parsed.value, serialized: parsed.serialized },
+    NOW,
+  );
+  assert.ok(pendingDisabled.ok);
+  assert.deepEqual(
+    await approveChangeset(db, OWNER, pendingDisabled.id, NOW, CLIENT, TODAY, { checklistEnabled: false }),
+    { ok: false, error: 'invalid_payload' },
+  );
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM mcp_changeset_events WHERE action = 'apply_failed'").get()?.n, 1);
+});

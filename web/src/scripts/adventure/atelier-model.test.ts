@@ -319,7 +319,8 @@ test('6-Wing SVG Blueprint descriptor emits pure token classes, canonical shapes
   assert.equal(svg.wings.length, 6);
   assert.equal(svg.connectors.length, 5);
   assert.equal(svg.wings[0]?.selected, true);
-  assert.match(svg.wings[0]?.className ?? '', /\bc-select\b/);
+  assert.match(svg.wings[0]?.className ?? '', /\batelier-wing--selected\b/);
+  assert.doesNotMatch(svg.wings[0]?.className ?? '', /\b(c-fog|c-select)\b/);
 
   const shapes = new Set(svg.wings.map((w) => w.shape.shapeName));
   assert.deepEqual(
@@ -365,7 +366,7 @@ test('review regressions: Jan/Feb prior-year report window, undefined reportMont
   assert.equal(irDeal?.complete, false);
 
   const partialGov = emptySnapshot();
-  partialGov.checklistItems = [{ id: 'founders.formation-document', status: 'in_place' }];
+  partialGov.checklistItems = [{ id: 'formation.formation-document', status: 'in_place' }];
   const vcPartial = runSeedVcDiligenceAudit(partialGov, '2026-11-20').items.find((i) => i.id === 'vc-governance');
   assert.equal(vcPartial?.stamp, 'GAP');
 
