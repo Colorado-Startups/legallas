@@ -92,7 +92,7 @@ test('DESKTOP_APPS defines all 12 desktop and admin apps with verified schemas',
   assert.equal(byId.codex!.configPath, '~/.codex/config.toml or ChatGPT Apps Settings');
   assert.match(codex, /^\[mcp_servers\.legallas\]\n/);
   assert.ok(codex.includes(`url = "${MCP_RESOURCE}"`));
-  assert.ok(codex.includes(`Authorization = "Bearer ${TOKEN}"`));
+  assert.ok(codex.includes(`http_headers = { Authorization = "Bearer ${TOKEN}" }`));
   assert.equal(byId.codex!.cliCommand, `codex mcp add ${SERVER_NAME} --url ${MCP_RESOURCE}`);
 
   const grokBuild = byId['grok-build']!.renderSnippet(TOKEN);

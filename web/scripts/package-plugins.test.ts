@@ -97,16 +97,44 @@ test('export without referenceId omits Copilot ZIP rather than embedding CHECK_R
   assert.deepEqual(await validatePluginBundle(bundle, join(REPO_ROOT, 'server.json')), []);
 });
 
-test('CLI export propagates --mcp-host end to end and rejects unconfigured default export without --template', async () => {
+test('CLI export propagates --mcp-host, --tool-prefix, and --reference-id end to end and rejects placeholder hosts without --template', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'legallas-plugins-'));
   try {
-    execFileSync(process.execPath, ['scripts/package-plugins.ts', '--out', dir, '--mcp-host', 'mcp.acme.test'], { cwd: WEB_DIR });
+    assert.throws(
+      () => execFileSync(process.execPath, ['scripts/package-plugins.ts', '--out', dir], { cwd: WEB_DIR, stdio: 'pipe' }),
+      /non-placeholder|Pass a real --mcp-host/,
+    );
+    assert.throws(
+      () => execFileSync(process.execPath, ['scripts/package-plugins.ts', '--out', dir, '--mcp-host', 'mcp.room.example.com'], { cwd: WEB_DIR, stdio: 'pipe' }),
+      /non-placeholder|Pass a real --mcp-host/,
+    );
+
+    execFileSync(process.execPath, ['scripts/package-plugins.ts', '--out', dir, '--template'], { cwd: WEB_DIR });
+    execFileSync(
+      process.execPath,
+      ['scripts/package-plugins.ts', '--out', dir, '--mcp-host', 'mcp.acme.test', '--tool-prefix', 'acme_', '--reference-id', 'ref-acme-123'],
+      { cwd: WEB_DIR },
+    );
+
     const zipMod = await loadModule<{ readZipStore(z: Uint8Array): { name: string; data: Uint8Array }[] }>('mcp/zip.ts');
     const claudeEntries = new Map(zipMod.readZipStore(readFileSync(join(dir, 'claude', 'legallas-claude-plugin.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
     assert.deepEqual(JSON.parse(claudeEntries.get('.mcp.json')!), { mcpServers: { legallas: { type: 'http', url: 'https://mcp.acme.test/mcp' } } });
+    assert.ok(claudeEntries.get('skills/legallas/SKILL.md')!.includes('acme_'), 'Claude skill keeps custom prefix');
+    assert.doesNotMatch(claudeEntries.get('skills/legallas/references/board.md')!, /legallas_[a-z]/);
+
     const codexEntries = new Map(zipMod.readZipStore(readFileSync(join(dir, 'openai-codex', 'legallas-openai-codex.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
     const rootMcp = JSON.parse(codexEntries.get('mcp.json')!) as { mcpServers: { legallas: { url: string } } };
     assert.equal(rootMcp.mcpServers.legallas.url, 'https://mcp.acme.test/mcp');
+    const appJson = JSON.parse(codexEntries.get('chatgpt-app.json')!) as { mcp: { tools: string[] } };
+    assert.ok(appJson.mcp.tools.every((t) => t.startsWith('acme_')), 'ChatGPT tool list carries custom prefix');
+
+    const copilotEntries = new Map(zipMod.readZipStore(readFileSync(join(dir, 'copilot', 'legallas-copilot-agent.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
+    const copilotTools = JSON.parse(copilotEntries.get('mcp-tools.json')!) as { tools: { name: string }[] };
+    assert.ok(copilotTools.tools.every((t) => t.name.startsWith('acme_')), 'Copilot mcp-tools.json carries custom prefix');
+    const aiPlugin = JSON.parse(copilotEntries.get('ai-plugin.json')!) as { functions: { name: string }[]; runtimes: { spec: { url: string } }[] };
+    assert.ok(aiPlugin.functions.every((f) => f.name.startsWith('acme_')), 'Copilot ai-plugin.json carries custom prefix');
+    assert.equal(aiPlugin.runtimes[0]!.spec.url, 'https://mcp.acme.test/mcp');
+
     const grokToml = readFileSync(join(dir, 'grok-build', 'config.toml'), 'utf8');
     assert.ok(grokToml.includes('url = "https://mcp.acme.test/mcp"'));
   } finally {

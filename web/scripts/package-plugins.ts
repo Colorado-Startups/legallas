@@ -2,7 +2,7 @@
 // Single-source packager emitting thin native manifests and ZIP bundles from canonical web/connect/skill/legallas/
 // (skill-data.generated.ts) and web/mcp/contract.ts. Run with:
 //   node scripts/package-plugins.ts --check
-//   node scripts/package-plugins.ts --out dist/plugins --mcp-host mcp.acme.test [--reference-id <id>]
+//   node scripts/package-plugins.ts --out dist/plugins --mcp-host mcp.acme.test [--tool-prefix acme_] [--reference-id <id>]
 //   node scripts/package-plugins.ts --out dist/plugins   (reads room.config.json / legallas.config.json via room-preload)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -36,7 +36,9 @@ interface CopilotPkgMod {
 }
 interface ZipMod { zipStore(entries: readonly ZipEntry[]): Buffer; readZipStore(zip: Uint8Array): ZipEntry[] }
 interface ClientConfigsMod { DESKTOP_APPS: readonly DesktopApp[]; PLACEHOLDER_TOKEN: string }
-interface RoomNamesMod { roomNames(): { instanceName: string; toolPrefix: string } }
+interface RoomNamesMod { roomNames(values?: { instanceName?: unknown; assistantName?: unknown; toolPrefix?: unknown }): { instanceName: string; toolPrefix: string } }
+interface RoomSettingsMod { instanceName: string; mcpHost: string; toolPrefix?: string; copilotAppId?: string }
+interface ToolPrefixMod { withToolPrefix(text: string, prefix: string | undefined): string }
 interface StoredNameMod { STORED_NAME: string }
 interface SkillDataMod { SKILL_FILES: Readonly<Record<string, string>> }
 
@@ -60,6 +62,7 @@ export interface PackagerOptions {
   token?: string;
   referenceId?: string;
   mcpHost?: string;
+  toolPrefix?: string;
   /** Reserved strictly for `--check` validation; never used when exporting artifacts with `--out`. */
   check?: boolean;
 }
@@ -74,24 +77,43 @@ function localCasePatterns(): RegExp[] {
     .map((line) => new RegExp(line, 'i'));
 }
 
+function isPlaceholderHost(host: string): boolean {
+  const lower = host.trim().toLowerCase();
+  return (
+    !lower ||
+    lower === 'mcp.room.example.com' ||
+    lower === 'example.com' ||
+    lower.endsWith('.example.com') ||
+    lower.endsWith('.example') ||
+    lower.endsWith('.invalid')
+  );
+}
+
 export async function buildPluginBundle(options: PackagerOptions = {}): Promise<Map<string, Uint8Array>> {
+  const g = globalThis as Record<string, unknown>;
   if (!options.check) await loadModule('scripts/room-preload.ts');
-  if (options.mcpHost?.trim()) {
-    (globalThis as Record<string, unknown>).ROOM_MCP_HOST = options.mcpHost.trim();
-  }
-  const [contract, claude, copilot, zip, configs, namesMod, stored] = await Promise.all([
+  if (options.mcpHost?.trim()) g.ROOM_MCP_HOST = options.mcpHost.trim();
+  if (options.toolPrefix?.trim()) g.ROOM_TOOL_PREFIX = options.toolPrefix.trim();
+
+  const [contract, claude, copilot, zip, configs, namesMod, settings, prefixMod, stored] = await Promise.all([
     loadModule<ContractMod>('mcp/contract.ts'),
     loadModule<ClaudePluginMod>('mcp/claude-plugin.ts'),
     loadModule<CopilotPkgMod>('connect/copilot/package.ts'),
     loadModule<ZipMod>('mcp/zip.ts'),
     loadModule<ClientConfigsMod>('mcp/pages/client-configs.ts'),
     loadModule<RoomNamesMod>('worker/room-names.ts'),
+    loadModule<RoomSettingsMod>('worker/room-settings.ts'),
+    loadModule<ToolPrefixMod>('mcp/tool-prefix.ts'),
     loadModule<StoredNameMod>('worker/stored-name.ts'),
   ]);
 
   const token = options.token ?? configs.PLACEHOLDER_TOKEN;
   const referenceId = options.referenceId?.trim() || (options.check ? copilot.CHECK_REFERENCE_ID : '');
-  const names = namesMod.roomNames();
+  const names = namesMod.roomNames({
+    instanceName: settings.instanceName,
+    assistantName: typeof g.ROOM_ASSISTANT_NAME === 'string' ? g.ROOM_ASSISTANT_NAME : undefined,
+    toolPrefix: options.toolPrefix ?? settings.toolPrefix,
+  });
   const appById = new Map(configs.DESKTOP_APPS.map((app) => [app.id, app]));
   const snippet = (id: string): string => {
     const app = appById.get(id);
@@ -137,7 +159,11 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
     version: contract.SERVER_VERSION,
     description: portablePlugin.description,
     homepage: portablePlugin.homepage,
-    mcp: { transport: 'streamable-http', url: contract.MCP_RESOURCE, tools: [...contract.ALL_TOOL_NAMES] },
+    mcp: {
+      transport: 'streamable-http',
+      url: contract.MCP_RESOURCE,
+      tools: contract.ALL_TOOL_NAMES.map((name) => prefixMod.withToolPrefix(name, names.toolPrefix)),
+    },
   };
   const codexZip = zip.zipStore([
     { name: 'plugin.json', data: jsonBytes(portablePlugin) },
@@ -156,19 +182,25 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
   // 3. Microsoft 365 Copilot ZIP (built when --reference-id / LEGALLAS_OAUTH_REFERENCE_ID is provided, or during --check)
   if (referenceId) {
     const pkgFiles = copilot.bundledPackage();
-    if (contract.MCP_HOST !== 'mcp.room.example.com') {
-      const configuredAppId = (globalThis as Record<string, unknown>).ROOM_COPILOT_APP_ID;
-      if (typeof configuredAppId === 'string' && configuredAppId.trim()) {
-        const roomPkg = await loadModule<{ ROOM_FILES: readonly string[]; roomPackageFile(name: string, text: string): string }>('connect/copilot/room-package.ts');
-        for (const name of roomPkg.ROOM_FILES) {
-          const raw = pkgFiles.get(name);
-          if (raw) pkgFiles.set(name, enc(roomPkg.roomPackageFile(name, dec(raw))));
-        }
-      } else {
-        for (const name of ['ai-plugin.json', 'manifest.json', 'declarativeAgent.json']) {
-          const raw = pkgFiles.get(name);
-          if (raw) pkgFiles.set(name, enc(dec(raw).replaceAll('mcp.room.example.com', contract.MCP_HOST)));
-        }
+    const customHost = contract.MCP_HOST !== 'mcp.room.example.com';
+    const customPrefix = names.toolPrefix !== 'legallas_';
+    if (settings.copilotAppId?.trim()) {
+      const roomPkg = await loadModule<{ ROOM_FILES: readonly string[]; roomPackageFile(name: string, text: string): string }>('connect/copilot/room-package.ts');
+      for (const name of roomPkg.ROOM_FILES) {
+        const raw = pkgFiles.get(name);
+        if (raw) pkgFiles.set(name, enc(roomPkg.roomPackageFile(name, dec(raw))));
+      }
+      if (customPrefix) {
+        const toolsRaw = pkgFiles.get('mcp-tools.json');
+        if (toolsRaw) pkgFiles.set('mcp-tools.json', enc(prefixMod.withToolPrefix(dec(toolsRaw), names.toolPrefix)));
+      }
+    } else if (customHost || customPrefix) {
+      for (const name of ['ai-plugin.json', 'manifest.json', 'declarativeAgent.json', 'mcp-tools.json']) {
+        const raw = pkgFiles.get(name);
+        if (!raw) continue;
+        let updated = prefixMod.withToolPrefix(dec(raw), names.toolPrefix);
+        if (customHost) updated = updated.replaceAll('mcp.room.example.com', contract.MCP_HOST);
+        pkgFiles.set(name, enc(updated));
       }
     }
     out.set(`copilot/${copilot.PACKAGE_FILE_NAME}`, copilot.buildPackage(pkgFiles, referenceId));
@@ -238,23 +270,26 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
   return out;
 }
 
-export interface ValidateOptions { requireCopilot?: boolean }
+export interface ValidateOptions { requireCopilot?: boolean; toolPrefix?: string }
 
 export async function validatePluginBundle(
   bundle: ReadonlyMap<string, Uint8Array>,
   serverJsonPath = join(REPO_ROOT, 'server.json'),
   options: ValidateOptions = {},
 ): Promise<string[]> {
-  const [contract, claude, copilot, zip, stored, skillData] = await Promise.all([
+  const [contract, claude, copilot, zip, settings, prefixMod, stored, skillData] = await Promise.all([
     loadModule<ContractMod>('mcp/contract.ts'),
     loadModule<ClaudePluginMod>('mcp/claude-plugin.ts'),
     loadModule<CopilotPkgMod>('connect/copilot/package.ts'),
     loadModule<ZipMod>('mcp/zip.ts'),
+    loadModule<RoomSettingsMod>('worker/room-settings.ts'),
+    loadModule<ToolPrefixMod>('mcp/tool-prefix.ts'),
     loadModule<StoredNameMod>('worker/stored-name.ts'),
     loadModule<SkillDataMod>('connect/skill/skill-data.generated.ts'),
   ]);
   const problems: string[] = [];
   const casePatterns = localCasePatterns();
+  const effectivePrefix = options.toolPrefix ?? settings.toolPrefix;
 
   const checkText = (label: string, text: string) => {
     if (text.includes(EM_DASH) || text.includes(SPACED_EN_DASH)) problems.push(`${label}: contains em or spaced en dash`);
@@ -303,11 +338,12 @@ export async function validatePluginBundle(
     if (!path.endsWith('.zip')) checkText(path, dec(bytes));
   }
 
+  const expectedSkillMd = prefixMod.withToolPrefix(skillData.SKILL_FILES['SKILL.md']!, effectivePrefix);
   for (const zipPath of [`openai-codex/${stored.STORED_NAME}-openai-codex.zip`, `claude/${claude.CLAUDE_PLUGIN_NAME}`]) {
     const raw = bundle.get(zipPath);
     if (!raw) { problems.push(`${zipPath}: missing`); continue; }
     const entries = new Map(zip.readZipStore(raw).map((e) => [e.name, dec(e.data)]));
-    if (entries.get(`skills/${claude.SKILL_NAME}/SKILL.md`) !== skillData.SKILL_FILES['SKILL.md']) {
+    if (entries.get(`skills/${claude.SKILL_NAME}/SKILL.md`) !== expectedSkillMd) {
       problems.push(`${zipPath}: SKILL.md drifted from canonical skill-data`);
     }
     if (zipPath.endsWith('-openai-codex.zip')) {
@@ -346,20 +382,30 @@ function argValue(argv: readonly string[], flag: string): string | undefined {
 async function main(argv: readonly string[]): Promise<number> {
   const check = argv.includes('--check');
   const template = argv.includes('--template');
+  const g = globalThis as Record<string, unknown>;
   if (!check) await loadModule('scripts/room-preload.ts');
   const mcpHost = argValue(argv, '--mcp-host')?.trim();
-  const configuredHost = (globalThis as Record<string, unknown>).ROOM_MCP_HOST;
-  if (!check && !template && !mcpHost && (typeof configuredHost !== 'string' || !configuredHost.trim())) {
-    console.error('Pass --mcp-host <hostname> (or configure room.config.json / legallas.config.json, or pass --template) to export plugins.');
+  if (mcpHost) g.ROOM_MCP_HOST = mcpHost;
+  const toolPrefix = argValue(argv, '--tool-prefix')?.trim();
+  if (toolPrefix) g.ROOM_TOOL_PREFIX = toolPrefix;
+
+  const settings = await loadModule<RoomSettingsMod>('worker/room-settings.ts');
+  if (!check && !template && isPlaceholderHost(settings.mcpHost)) {
+    console.error('Pass a real --mcp-host <hostname> (or configure a non-placeholder mcpHost in room.config.json / legallas.config.json, or pass --template) to export plugins.');
     return 2;
   }
+
   const referenceId = argValue(argv, '--reference-id') ?? process.env.LEGALLAS_OAUTH_REFERENCE_ID ?? '';
   const bundle = await buildPluginBundle({
     check,
     ...(mcpHost ? { mcpHost } : {}),
+    ...(toolPrefix ? { toolPrefix } : {}),
     ...(referenceId.trim() ? { referenceId: referenceId.trim() } : {}),
   });
-  const problems = await validatePluginBundle(bundle, join(REPO_ROOT, 'server.json'), { requireCopilot: check });
+  const problems = await validatePluginBundle(bundle, join(REPO_ROOT, 'server.json'), {
+    requireCopilot: check,
+    ...(toolPrefix ? { toolPrefix } : {}),
+  });
   if (problems.length > 0) {
     console.error(`Plugin packaging failed:\n- ${problems.join('\n- ')}`);
     return 1;
