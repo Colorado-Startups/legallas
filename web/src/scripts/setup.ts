@@ -78,6 +78,7 @@ const EMBER_LABELS: Readonly<Record<EmberStatus, string>> = {
 };
 
 let currentPayload: ProfilePayload | null = null;
+let formBaseline: FormBaseline | null = null;
 let currentTier: TierFilter = 'recommended';
 let searchQuery = '';
 const selectedPaths = new Set<string>();
@@ -95,18 +96,104 @@ function setMeter(pipsHost: HTMLElement, labelHost: HTMLElement, filled: number,
   labelHost.textContent = `${filled} of ${total} ${suffix}`;
 }
 
-export function founderNamesText(profile: StartupProfileView): string {
+export interface FormBaseline {
+  fields: Record<string, string | number | null>;
+  details: Record<string, string | number | null>;
+  election83bFiled: boolean;
+  foundersText: string;
+  founders: string[];
+}
+
+const FIELD_SPECS = [
+  { key: 'companyName', section: 'top', parse: normalizeText },
+  { key: 'entityType', section: 'top', parse: normalizeEntity },
+  { key: 'formationDate', section: 'top', parse: normalizeText },
+  { key: 'authorizedShares', section: 'top', parse: normalizeNum },
+  { key: 'registeredAgentName', section: 'top', parse: normalizeText },
+  { key: 'registeredAgentStreet', section: 'top', parse: normalizeText },
+  { key: 'principalStreet', section: 'top', parse: normalizeText },
+  { key: 'principalMailing', section: 'top', parse: normalizeText },
+  { key: 'incorporatorName', section: 'details', parse: normalizeText },
+  { key: 'governingState', section: 'details', parse: normalizeText },
+  { key: 'vestingYears', section: 'details', parse: normalizeNum },
+  { key: 'cliffMonths', section: 'details', parse: normalizeNum },
+  { key: 'optionPoolPct', section: 'details', parse: normalizeNum },
+  { key: 'targetRaiseUsd', section: 'details', parse: normalizeNum },
+  { key: 'valuationCapUsd', section: 'details', parse: normalizeNum },
+] as const;
+
+function normalizeText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function normalizeNum(value: unknown): number | string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : trimmed;
+}
+
+function normalizeEntity(value: unknown): string {
+  return normalizeText(value) ?? 'undecided';
+}
+
+export function founderNameList(profile: StartupProfileView): string[] {
   const founders: unknown = profile.details?.founders ?? profile.details?.founderNames;
-  if (typeof founders === 'string') return founders.trim();
-  if (!Array.isArray(founders)) return '';
+  if (typeof founders === 'string') {
+    return founders.split(',').map((name) => name.trim()).filter(Boolean);
+  }
+  if (!Array.isArray(founders)) return [];
   return founders
     .map((f: unknown) => {
       if (typeof f === 'string') return f.trim();
       if (typeof f === 'object' && f !== null && 'name' in f && typeof f.name === 'string') return f.name.trim();
       return '';
     })
-    .filter(Boolean)
-    .join(', ');
+    .filter(Boolean);
+}
+
+export function founderNamesText(profile: StartupProfileView): string {
+  const founders: unknown = profile.details?.founders ?? profile.details?.founderNames;
+  if (typeof founders === 'string') return founders.trim();
+  return founderNameList(profile).join(', ');
+}
+
+export function baselineFromProfile(profile: StartupProfileView): FormBaseline {
+  const fields: Record<string, string | number | null> = {};
+  const details: Record<string, string | number | null> = {};
+  const rawProfile = profile as unknown as Record<string, unknown>;
+  const rawDetails = profile.details ?? {};
+  for (const spec of FIELD_SPECS) {
+    if (spec.section === 'top') fields[spec.key] = spec.parse(rawProfile[spec.key]);
+    else details[spec.key] = spec.parse(rawDetails[spec.key]);
+  }
+  return {
+    fields,
+    details,
+    election83bFiled: Boolean(profile.election83bFiled),
+    foundersText: founderNamesText(profile),
+    founders: founderNameList(profile),
+  };
+}
+
+function captureFormBaseline(profile: StartupProfileView, filedBox: HTMLInputElement | null): FormBaseline {
+  const baseline = baselineFromProfile(profile);
+  if (typeof FormData !== 'undefined' && typeof HTMLFormElement !== 'undefined' && formEl instanceof HTMLFormElement) {
+    const rendered = new FormData(formEl);
+    for (const spec of FIELD_SPECS) {
+      const raw = rendered.get(spec.key);
+      if (raw === null) continue;
+      if (spec.section === 'top') baseline.fields[spec.key] = spec.parse(raw);
+      else baseline.details[spec.key] = spec.parse(raw);
+    }
+    if (filedBox) baseline.election83bFiled = Boolean(filedBox.checked);
+  }
+  return baseline;
 }
 
 function hydrateForm(payload: ProfilePayload): void {
@@ -134,6 +221,7 @@ function hydrateForm(payload: ProfilePayload): void {
 
   const filedBox = formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null;
   if (filedBox) filedBox.checked = profile.election83bFiled;
+  formBaseline = captureFormBaseline(profile, filedBox);
 
   emberEl.setAttribute('data-ember', profile.emberStatus);
   const dueNote = profile.election83bDue && !profile.election83bFiled ? ` (due ${profile.election83bDue})` : '';
@@ -294,52 +382,192 @@ function renderList(): void {
   );
 }
 
-function foundersPayload(foundersRaw: string, currentProfile?: StartupProfileView | null): StartupFounder[] | undefined {
-  const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
-  if (currentProfile) {
-    const currentNames = founderNamesText(currentProfile);
-    if (foundersRaw === currentNames || names.join(', ') === currentNames) return undefined;
+function normalizeNameTokens(raw: string): string[] {
+  return raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i += 1) {
+    const curr = [i];
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr.push(Math.min(curr[j - 1]! + 1, prev[j]! + 1, prev[j - 1]! + cost));
+    }
+    prev = curr;
   }
-  return names.map((name) => ({ name }));
+  return prev[n]!;
+}
+
+function tokenSimilarity(a: string, b: string): number {
+  if (a === b) return 1;
+  if ((a.length === 1 && b.startsWith(a)) || (b.length === 1 && a.startsWith(b))) return 0.7;
+  if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) {
+    return Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  }
+  const maxLen = Math.max(a.length, b.length);
+  const sim = 1 - editDistance(a, b) / maxLen;
+  return sim >= 0.5 ? sim : 0;
+}
+
+function isOrderedSubsequence(shorter: readonly string[], longer: readonly string[]): number {
+  let j = 0;
+  let sum = 0;
+  for (const tok of shorter) {
+    let matched = 0;
+    while (j < longer.length) {
+      const sim = tokenSimilarity(tok, longer[j]!);
+      j += 1;
+      if (sim > 0) {
+        matched = sim;
+        break;
+      }
+    }
+    if (matched === 0) return 0;
+    sum += matched;
+  }
+  return (sum / shorter.length) * (0.8 + 0.2 * (shorter.length / longer.length));
+}
+
+function alignedTokenSimilarity(ta: readonly string[], tb: readonly string[]): number {
+  if (ta.length !== tb.length) return 0;
+  let sum = 0;
+  for (let i = 0; i < ta.length; i += 1) {
+    const sim = tokenSimilarity(ta[i]!, tb[i]!);
+    if (sim === 0) return 0;
+    sum += sim;
+  }
+  return sum / ta.length;
+}
+
+function nameEditSimilarity(incomingName: string, baselineName: string): number {
+  const ta = normalizeNameTokens(incomingName);
+  const tb = normalizeNameTokens(baselineName);
+  if (ta.length === 0 || tb.length === 0) return 0;
+
+  const joinedA = ta.join(' ');
+  const joinedB = tb.join(' ');
+  if (joinedA === joinedB) return 1;
+
+  let best = 0;
+  if (ta.length === tb.length) {
+    best = Math.max(best, alignedTokenSimilarity(ta, tb));
+    best = Math.max(best, alignedTokenSimilarity([...ta].sort(), [...tb].sort()) * 0.95);
+  } else {
+    const [shorter, longer] = ta.length < tb.length ? [ta, tb] : [tb, ta];
+    best = Math.max(best, isOrderedSubsequence(shorter, longer));
+  }
+
+  const compactA = ta.join('');
+  const compactB = tb.join('');
+  const maxLen = Math.max(compactA.length, compactB.length);
+  const compactSim = 1 - editDistance(compactA, compactB) / maxLen;
+  if (compactSim >= 0.72) best = Math.max(best, compactSim);
+
+  return best;
+}
+
+function foundersPayload(
+  foundersRaw: string,
+  currentProfile?: StartupProfileView | null,
+  baseline?: FormBaseline | null,
+): StartupFounder[] | undefined {
+  const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
+  const baseText = baseline ? baseline.foundersText : currentProfile ? founderNamesText(currentProfile) : null;
+  if (baseText !== null && (foundersRaw === baseText || names.join(', ') === baseText)) return undefined;
+
+  const baseNames = baseline ? baseline.founders : currentProfile ? founderNameList(currentProfile) : [];
+  if (names.length === 0 || baseNames.length === 0) return names.map((name) => ({ name }));
+
+  const matchedBase = new Array<number>(names.length).fill(-1);
+  const usedBase = new Set<number>();
+
+  // Match identical names at the same position first so duplicate names stay aligned.
+  for (let i = 0; i < names.length && i < baseNames.length; i += 1) {
+    if (names[i]!.toLowerCase() === baseNames[i]!.toLowerCase()) {
+      matchedBase[i] = i;
+      usedBase.add(i);
+    }
+  }
+  for (let i = 0; i < names.length; i += 1) {
+    if (matchedBase[i]! >= 0) continue;
+    const lower = names[i]!.toLowerCase();
+    const idx = baseNames.findIndex((candidate, j) => !usedBase.has(j) && candidate.toLowerCase() === lower);
+    if (idx >= 0) {
+      matchedBase[i] = idx;
+      usedBase.add(idx);
+    }
+  }
+
+  const candidates: Array<{ inIdx: number; baseIdx: number; score: number; distance: number }> = [];
+  for (let i = 0; i < names.length; i += 1) {
+    if (matchedBase[i]! >= 0) continue;
+    for (let j = 0; j < baseNames.length; j += 1) {
+      if (usedBase.has(j)) continue;
+      const score = nameEditSimilarity(names[i]!, baseNames[j]!);
+      if (score > 0) candidates.push({ inIdx: i, baseIdx: j, score, distance: Math.abs(i - j) });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score || a.distance - b.distance || a.inIdx - b.inIdx || a.baseIdx - b.baseIdx);
+
+  const renamedFrom = new Map<number, number>();
+  for (const c of candidates) {
+    if (matchedBase[c.inIdx]! >= 0 || usedBase.has(c.baseIdx)) continue;
+    matchedBase[c.inIdx] = c.baseIdx;
+    usedBase.add(c.baseIdx);
+    renamedFrom.set(c.inIdx, c.baseIdx);
+  }
+
+  return names.map((name, i): StartupFounder => {
+    const renamedIdx = renamedFrom.get(i);
+    if (renamedIdx === undefined) return { name };
+    return { name, previousName: baseNames[renamedIdx]!, previousIndex: renamedIdx };
+  });
 }
 
 export function readFormPayload(
   data: Pick<FormData, 'get'> = new FormData(formEl),
-  election83bFiled = Boolean((formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null)?.checked),
+  election83bFiled = Boolean((formEl?.elements?.namedItem('election83bFiled') as HTMLInputElement | null)?.checked),
   currentProfile: StartupProfileView | null | undefined = currentPayload?.profile,
+  baseline: FormBaseline | null | undefined = currentProfile && currentProfile === currentPayload?.profile && formBaseline
+    ? formBaseline
+    : currentProfile
+      ? baselineFromProfile(currentProfile)
+      : null,
 ): Record<string, unknown> {
-  const str = (key: string) => {
-    const val = data.get(key);
-    return typeof val === 'string' ? val.trim() : '';
-  };
-  const numOrNull = (key: string) => {
-    const raw = str(key);
-    if (!raw) return null;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : raw;
-  };
-  const founders = foundersPayload(str('founders'), currentProfile);
-  return {
-    companyName: str('companyName') || null,
-    entityType: str('entityType') || 'undecided',
-    formationDate: str('formationDate') || null,
-    authorizedShares: numOrNull('authorizedShares'),
-    registeredAgentName: str('registeredAgentName') || null,
-    registeredAgentStreet: str('registeredAgentStreet') || null,
-    principalStreet: str('principalStreet') || null,
-    principalMailing: str('principalMailing') || null,
-    election83bFiled,
-    details: {
-      incorporatorName: str('incorporatorName') || null,
-      governingState: str('governingState') || null,
-      ...(founders === undefined ? {} : { founders }),
-      vestingYears: numOrNull('vestingYears'),
-      cliffMonths: numOrNull('cliffMonths'),
-      optionPoolPct: numOrNull('optionPoolPct'),
-      targetRaiseUsd: numOrNull('targetRaiseUsd'),
-      valuationCapUsd: numOrNull('valuationCapUsd'),
-    },
-  };
+  const out: Record<string, unknown> = {};
+  const detailsOut: Record<string, unknown> = {};
+  for (const spec of FIELD_SPECS) {
+    const raw = data.get(spec.key);
+    if (raw === null) continue;
+    const val = spec.parse(raw);
+    const baseVal = spec.section === 'top' ? baseline?.fields[spec.key] : baseline?.details[spec.key];
+    if (!baseline || val !== baseVal) {
+      if (spec.section === 'top') out[spec.key] = val;
+      else detailsOut[spec.key] = val;
+    }
+  }
+  const filed = Boolean(election83bFiled);
+  if (!baseline || filed !== baseline.election83bFiled) {
+    out.election83bFiled = filed;
+  }
+  const rawFounders = data.get('founders');
+  if (typeof rawFounders === 'string') {
+    const founders = foundersPayload(rawFounders.trim(), currentProfile, baseline);
+    if (founders !== undefined) detailsOut.founders = founders;
+  }
+  if (Object.keys(detailsOut).length > 0) out.details = detailsOut;
+  return out;
 }
 
 async function saveProfile(event: Event): Promise<void> {

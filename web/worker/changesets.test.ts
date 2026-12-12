@@ -31,7 +31,7 @@ const {
   rejectChangeset,
   stageChangeset,
 } = await import('./changesets.ts');
-const { readClauseDecisions, readStartupProfile } = await import('./startup-profile.ts');
+const { readClauseDecisions, readStartupProfile, saveStartupProfile } = await import('./startup-profile.ts');
 const { readCompany } = await import('./company-settings.ts');
 
 const OWNER: Member = { email: 'founder@example.test', role: 'owner', name: 'Founder' };
@@ -243,4 +243,51 @@ test('approveChangeset checks status and expiry before payload rules when checkl
     { ok: false, error: 'invalid_payload' },
   );
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM mcp_changeset_events WHERE action = 'apply_failed'").get()?.n, 1);
+});
+
+test('approved changeset transferDate drives 83(b) deadline and survives partial dirty saves and founder renames (#217, #218, #219)', async () => {
+  const { db } = setupDb();
+  const meta = cleanChangesetMeta('Sync equity transfer', 'Recorded SPA transfer date and founder contact.');
+  assert.ok(meta);
+  const parsed = parseChangesetPayload(
+    {
+      profile: {
+        companyName: 'Harbor Labs, Inc.',
+        entityType: 'delaware-c-corporation',
+        formationDate: '2026-03-01',
+        authorizedShares: 10_000_000,
+        details: {
+          transferDate: '2026-03-20',
+          founders: [{ name: 'Avry Founder', email: 'avery@example.test', mailingAddress: '100 Pine St' }],
+        },
+      },
+    },
+    TODAY,
+  );
+  assert.ok(parsed.ok);
+  const staged = await stageChangeset(
+    db,
+    { member: COUNSEL, via: 'Claude', clientKind: 'claude' },
+    { ...meta, payload: parsed.value, serialized: parsed.serialized },
+    NOW,
+  );
+  assert.ok(staged.ok);
+  assert.deepEqual(await approveChangeset(db, OWNER, staged.id, NOW, CLIENT, TODAY), { ok: true, status: 'approved' });
+
+  const approved = await readStartupProfile(db, TODAY);
+  assert.equal(approved.election83bDue, '2026-04-19');
+
+  const partial = await saveStartupProfile(
+    db,
+    OWNER,
+    { details: { founders: [{ name: 'Avery Founder', previousName: 'Avry Founder', previousIndex: 0 }] } },
+    new Date('2026-04-02T12:00:00.000Z'),
+  );
+  assert.equal(partial.entityType, 'delaware-c-corporation');
+  assert.equal(partial.formationDate, '2026-03-01');
+  assert.equal(partial.authorizedShares, 10_000_000);
+  assert.equal(partial.election83bDue, '2026-04-19');
+  assert.deepEqual(partial.details.founders, [
+    { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St' },
+  ]);
 });
