@@ -100,9 +100,9 @@ export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: 'inval
 
 export class ProfileSaveError extends Error {
   readonly field = 'details';
-  readonly code: 'details_too_large';
+  readonly code: 'details_too_large' | 'ambiguous_founders';
   readonly status: 400;
-  constructor(code: 'details_too_large', status: 400) {
+  constructor(code: 'details_too_large' | 'ambiguous_founders', status: 400) {
     super(code);
     this.name = 'ProfileSaveError';
     this.code = code;
@@ -626,22 +626,42 @@ function definedEntries(record: Record<string, unknown>): Record<string, unknown
   return out;
 }
 
+const isNameOnlyFounder = (entry: unknown): boolean =>
+  typeof entry === 'string' ||
+  (typeof entry === 'object' && entry !== null && !Array.isArray(entry) && Object.entries(entry).every(([k, v]) => k === 'name' || v === undefined));
+
+const hasFounderAttrs = (entry: unknown): boolean =>
+  typeof entry === 'object' && entry !== null && !Array.isArray(entry) && Object.entries(entry).some(([k, v]) => k !== 'name' && v !== undefined && v !== null);
+
 function mergeFounders(existing: unknown, incoming: unknown): unknown {
   if (!Array.isArray(incoming) || !Array.isArray(existing) || existing.length === 0) return incoming;
+  const existingCounts = new Map<string, number>();
+  const existingAttrs = new Map<string, boolean>();
+  const incomingCounts = new Map<string, number>();
+  for (const prev of existing) {
+    const key = founderMergeKey(prev);
+    if (!key) continue;
+    existingCounts.set(key, (existingCounts.get(key) ?? 0) + 1);
+    if (hasFounderAttrs(prev)) existingAttrs.set(key, true);
+  }
+  for (const entry of incoming) {
+    const key = founderMergeKey(entry);
+    if (key) incomingCounts.set(key, (incomingCounts.get(key) ?? 0) + 1);
+  }
   const used = new Set<number>();
   return incoming.map((entry) => {
     const key = founderMergeKey(entry);
     if (!key) return entry;
+    if (isNameOnlyFounder(entry) && existingAttrs.get(key) && ((existingCounts.get(key) ?? 0) > 1 || (incomingCounts.get(key) ?? 0) > 1)) {
+      throw new ProfileSaveError('ambiguous_founders', 400);
+    }
     const idx = existing.findIndex((candidate, i) => !used.has(i) && founderMergeKey(candidate) === key);
     if (idx < 0) return entry;
     used.add(idx);
     const prev = existing[idx];
     if (typeof prev !== 'object' || prev === null || Array.isArray(prev)) return entry;
     if (typeof entry === 'string') return { ...prev, name: entry.trim() };
-    if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
-      return { ...prev, ...definedEntries(entry as Record<string, unknown>) };
-    }
-    return entry;
+    return typeof entry === 'object' && entry !== null && !Array.isArray(entry) ? { ...prev, ...definedEntries(entry as Record<string, unknown>) } : entry;
   });
 }
 

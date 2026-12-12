@@ -335,4 +335,24 @@ test('mergedProfile preserves structured founder attributes on partial or name-o
   assert.deepEqual(kept.details.founders, ['Avery Founder']);
   const upgraded = await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: 'avery@example.test' }] } }, new Date('2026-02-08T12:00:00.000Z'));
   assert.deepEqual(upgraded.details.founders, [{ name: 'Avery Founder', email: 'avery@example.test' }]);
+
+  // Stale client add: name-only submission after a newer D1 clear keeps the newer cleared state.
+  await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: null, mailingAddress: '100 Pine St' }] } }, new Date('2026-02-09T12:00:00.000Z'));
+  const afterAdd = await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder' }, { name: 'Sam Founder' }] } }, new Date('2026-02-10T12:00:00.000Z'));
+  assert.deepEqual(afterAdd.details.founders, [{ name: 'Avery Founder', email: null, mailingAddress: '100 Pine St' }, { name: 'Sam Founder' }]);
+
+  // Same-name founders with attributes reject ambiguous name-only removal or reordering, while explicit structured edits succeed.
+  await saveStartupProfile(db, OWNER, {
+    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' }, { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] },
+  }, new Date('2026-02-11T12:00:00.000Z'));
+  for (const ambiguous of [[{ name: 'Alex Kim' }], [{ name: 'Alex Kim' }, { name: 'Alex Kim' }]]) {
+    await assert.rejects(
+      saveStartupProfile(db, OWNER, { details: { founders: ambiguous } }, new Date('2026-02-12T12:00:00.000Z')),
+      (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400,
+    );
+  }
+  const explicitDup = await saveStartupProfile(db, OWNER, {
+    details: { founders: [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] },
+  }, new Date('2026-02-13T12:00:00.000Z'));
+  assert.deepEqual(explicitDup.details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }]);
 });

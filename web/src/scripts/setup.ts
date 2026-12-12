@@ -295,24 +295,9 @@ function renderList(): void {
 }
 
 function foundersPayload(foundersRaw: string, currentProfile?: StartupProfileView | null): StartupFounder[] | undefined {
-  if (currentProfile && foundersRaw === founderNamesText(currentProfile)) return undefined;
   const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
-  if (names.length === 0) return [];
-  const existing: readonly unknown[] = Array.isArray(currentProfile?.details?.founders) ? currentProfile.details.founders : [];
-  const used = new Set<number>();
-  return names.map((name) => {
-    const key = name.toLowerCase();
-    const idx = existing.findIndex((c, i) => {
-      if (used.has(i)) return false;
-      const candidateName =
-        typeof c === 'string' ? c.trim() : typeof c === 'object' && c !== null && 'name' in c && typeof c.name === 'string' ? c.name.trim() : '';
-      return candidateName.toLowerCase() === key;
-    });
-    if (idx < 0) return { name };
-    used.add(idx);
-    const prev = existing[idx];
-    return typeof prev === 'object' && prev !== null && !Array.isArray(prev) ? { ...(prev as StartupFounder), name } : { name };
-  });
+  if (currentProfile && names.join(', ') === founderNamesText(currentProfile)) return undefined;
+  return names.map((name) => ({ name }));
 }
 
 export function readFormPayload(
@@ -375,7 +360,9 @@ async function saveProfile(event: Event): Promise<void> {
       profileStatusEl.textContent =
         res.status === 422
           ? 'Blocked: remove printed IDs or tax numbers before saving.'
-          : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
+          : body.error === 'ambiguous_founders'
+            ? 'Cannot match founders with the same name here; update founders in Proposals.'
+            : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
       return;
     }
     currentPayload = body;

@@ -156,9 +156,13 @@ test('API permissions and structured status', async (t) => {
 });
 
 test('concurrent document write between manifest read and batch commit cannot commit mismatched count or hash (#213)', async () => {
-  for (const mode of ['insert', 'update', 'empty-insert'] as const) {
+  for (const mode of ['insert', 'update', 'swap', 'empty-insert'] as const) {
     const { db: original, sqlite } = roomsDb();
     if (mode === 'empty-insert') sqlite.exec('DELETE FROM comments; DELETE FROM documents;');
+    if (mode === 'swap') {
+      sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('a'.repeat(64), DOC.term.id);
+      sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('b'.repeat(64), DOC.cap.id);
+    }
     sqlite.prepare('INSERT INTO legal_holds (started_at, started_by) VALUES (?1, ?2)').run(NOW.toISOString(), OWNER);
     let injected = false;
     const db = {
@@ -167,7 +171,10 @@ test('concurrent document write between manifest read and batch commit cannot co
         if (!injected) {
           injected = true;
           if (mode === 'update') sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('c'.repeat(64), DOC.term.id);
-          else sqlite.prepare("INSERT INTO documents (id, path, folder, name, kind, content_type, size, sha256, pages, r2_key, source, uploaded_by, updated_at, control_seq) VALUES (?1, ?2, '01_Formation', ?3, 'markdown', 'text/markdown; charset=utf-8', 18, ?4, NULL, ?5, 'mirror', ?6, ?7, (SELECT COALESCE(MAX(control_seq), 0) + 1 FROM documents))").run('doe-concurrent', '01_Formation/doe-concurrent.md', 'doe-concurrent.md', 'b'.repeat(64), 'r2-concurrent', OWNER, NOW.toISOString());
+          else if (mode === 'swap') {
+            sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('b'.repeat(64), DOC.term.id);
+            sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('a'.repeat(64), DOC.cap.id);
+          } else sqlite.prepare("INSERT INTO documents (id, path, folder, name, kind, content_type, size, sha256, pages, r2_key, source, uploaded_by, updated_at, control_seq) VALUES (?1, ?2, '01_Formation', ?3, 'markdown', 'text/markdown; charset=utf-8', 18, ?4, NULL, ?5, 'mirror', ?6, ?7, (SELECT COALESCE(MAX(control_seq), 0) + 1 FROM documents))").run('doe-concurrent', '01_Formation/doe-concurrent.md', 'doe-concurrent.md', 'b'.repeat(64), 'r2-concurrent', OWNER, NOW.toISOString());
         }
         return original.batch(statements);
       },
