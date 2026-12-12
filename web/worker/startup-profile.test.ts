@@ -292,3 +292,32 @@ test('profileFieldMap fills formation, agent, founder, financing and clause plac
   assert.equal(map.PAYMENT_DAYS, '30');
   assert.equal(map.CLAUSE_VESTING, 'double_trigger');
 });
+
+test('mergedProfile preserves structured founder attributes on partial or name-only saves (#211)', async () => {
+  const { db } = testDb();
+  await saveStartupProfile(db, OWNER, input({ companyName: 'Harbor Labs, Inc.', details: { founders: [{ name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' }, { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }] } }), NOW);
+
+  const nameOnly = await saveStartupProfile(db, OWNER, input({ companyName: 'Harbor Labs, Corp.', details: { founders: [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }] } }), new Date('2026-02-02T12:00:00.000Z'));
+  assert.equal(nameOnly.companyName, 'Harbor Labs, Corp.');
+  assert.deepEqual(nameOnly.details.founders, [{ name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' }, { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }]);
+
+  const updated = await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: 'avery.new@example.test', mailingAddress: null }, { name: 'Jordan Founder' }, { name: 'Sam Founder' }] } }, new Date('2026-02-03T12:00:00.000Z'));
+  assert.deepEqual(updated.details.founders, [{ name: 'Avery Founder', email: 'avery.new@example.test', mailingAddress: null, role: 'CEO' }, { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }, { name: 'Sam Founder' }]);
+
+  const removed = await saveStartupProfile(db, OWNER, input({ details: { founders: [{ name: 'Jordan Founder' }] } }), new Date('2026-02-04T12:00:00.000Z'));
+  assert.deepEqual(removed.details.founders, [{ name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' }]);
+  assert.deepEqual((await saveStartupProfile(db, OWNER, input({ details: { founders: [] } }), new Date('2026-02-05T12:00:00.000Z'))).details.founders, []);
+
+  await saveStartupProfile(db, OWNER, { details: { founders: ['Avery Founder' as unknown as { name: string }] } }, new Date('2026-02-06T12:00:00.000Z'));
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { companyName: 'Harbor Labs LLC' }, new Date('2026-02-07T12:00:00.000Z'))).details.founders, ['Avery Founder']);
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: 'avery@example.test' }] } }, new Date('2026-02-08T12:00:00.000Z'))).details.founders, [{ name: 'Avery Founder', email: 'avery@example.test' }]);
+
+  await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder', email: null, mailingAddress: '100 Pine St' }] } }, new Date('2026-02-09T12:00:00.000Z'));
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Avery Founder' }, { name: 'Sam Founder' }] } }, new Date('2026-02-10T12:00:00.000Z'))).details.founders, [{ name: 'Avery Founder', email: null, mailingAddress: '100 Pine St' }, { name: 'Sam Founder' }]);
+
+  await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' }, { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] } }, new Date('2026-02-11T12:00:00.000Z'));
+  for (const ambiguous of [[{ name: 'Alex Kim' }], [{ name: 'Alex Kim' }, { name: 'Alex Kim' }]]) {
+    await assert.rejects(saveStartupProfile(db, OWNER, { details: { founders: ambiguous } }, new Date('2026-02-12T12:00:00.000Z')), (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400);
+  }
+  assert.deepEqual((await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] } }, new Date('2026-02-13T12:00:00.000Z'))).details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }]);
+});

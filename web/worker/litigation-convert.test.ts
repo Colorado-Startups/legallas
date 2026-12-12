@@ -154,3 +154,77 @@ test('API permissions and structured status', async (t) => {
     assert.deepEqual(await frozen.json(), { error: 'already_converted' }, path);
   }
 });
+
+test('concurrent document write between manifest read and batch commit cannot commit mismatched count or hash (#213)', async () => {
+  for (const mode of ['insert', 'update', 'swap', 'empty-insert'] as const) {
+    const { db: original, sqlite } = roomsDb();
+    if (mode === 'empty-insert') sqlite.exec('DELETE FROM comments; DELETE FROM documents;');
+    if (mode === 'swap') {
+      sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('a'.repeat(64), DOC.term.id);
+      sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('b'.repeat(64), DOC.cap.id);
+    }
+    sqlite.prepare('INSERT INTO legal_holds (started_at, started_by) VALUES (?1, ?2)').run(NOW.toISOString(), OWNER);
+    let injected = false;
+    let snapRows: Array<{ _snap: string }> = [];
+    const db = {
+      prepare: (sql: string) => {
+        const stmt = original.prepare(sql);
+        if (!sql.includes('AS _snap')) return stmt;
+        return { ...stmt, bind: (...a: unknown[]) => stmt.bind(...a), async all<T>() { const r = await stmt.all<T>(); snapRows = r.results as unknown as Array<{ _snap: string }>; return r; } } as unknown as D1PreparedStatement;
+      },
+      async batch(statements: D1PreparedStatement[]) {
+        if (!injected) {
+          injected = true;
+          if (mode === 'update') sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('c'.repeat(64), DOC.term.id);
+          else if (mode === 'swap') {
+            sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('b'.repeat(64), DOC.term.id);
+            sqlite.prepare('UPDATE documents SET sha256 = ?1 WHERE id = ?2').run('a'.repeat(64), DOC.cap.id);
+          } else sqlite.prepare("INSERT INTO documents (id, path, folder, name, kind, content_type, size, sha256, pages, r2_key, source, uploaded_by, updated_at, control_seq) VALUES (?1, ?2, '01_Formation', ?3, 'markdown', 'text/markdown; charset=utf-8', 18, ?4, NULL, ?5, 'mirror', ?6, ?7, (SELECT COALESCE(MAX(control_seq), 0) + 1 FROM documents))").run('doe-concurrent', '01_Formation/doe-concurrent.md', 'doe-concurrent.md', 'b'.repeat(64), 'r2-concurrent', OWNER, NOW.toISOString());
+        }
+        return original.batch(statements);
+      },
+    } as D1Database;
+
+    await assert.rejects(convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW), (e: unknown) => e instanceof LitigationError && e.status === 409 && e.code === 'manifest_changed');
+    assert.equal((sqlite.prepare('SELECT count(*) AS n FROM conversions').get() as { n: number }).n, 0, mode);
+    assert.equal((sqlite.prepare('SELECT count(*) AS n FROM room_members WHERE revoked_at IS NOT NULL').get() as { n: number }).n, 0, mode);
+
+    const retried = await convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW);
+    assert.ok(snapRows.length === 0 || (snapRows[0]!._snap.length > 0 && snapRows.slice(1).every((r) => r._snap === '')), mode);
+    const manifest = sqlite.prepare('SELECT id, control_seq, sha256, etag, size, source, removed_at FROM documents ORDER BY control_seq, id').all() as unknown as ManifestRow[];
+    assert.equal(retried.converted, true);
+    assert.equal(retried.conversion!.documents, manifest.length);
+    assert.equal(retried.conversion!.manifest_sha256, manifestHash(manifest));
+  }
+});
+
+test('concurrent storeRoomMarkdown between manifest read and batch commit is rejected cleanly (#213)', async (t) => {
+  let storeRoomMarkdown: typeof import('./routes/dataroom.ts').storeRoomMarkdown;
+  try {
+    ({ storeRoomMarkdown } = await import('./routes/dataroom.ts'));
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ERR_MODULE_NOT_FOUND') return t.skip('Worker npm packages run in CI');
+    throw error;
+  }
+  const { db: original, sqlite } = roomsDb();
+  sqlite.prepare('INSERT INTO legal_holds (started_at, started_by) VALUES (?1, ?2)').run(NOW.toISOString(), OWNER);
+  const FILES = { put: async () => ({ etag: 'e1' }), delete: async () => {} } as unknown as R2Bucket;
+  let injected = false;
+  const db = {
+    prepare: original.prepare.bind(original),
+    async batch(statements: D1PreparedStatement[]) {
+      if (!injected) {
+        injected = true;
+        await storeRoomMarkdown({ DB: original, FILES }, { folder: '01_Formation', name: 'doe-note.md', markdown: '# DOE Note', uploadedBy: OWNER, now: NOW });
+      }
+      return original.batch(statements);
+    },
+  } as D1Database;
+
+  await assert.rejects(convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW), (e: unknown) => e instanceof LitigationError && e.status === 409 && e.code === 'manifest_changed');
+  assert.equal((sqlite.prepare('SELECT count(*) AS n FROM conversions').get() as { n: number }).n, 0);
+  const done = await convertToLitigationRoom(db, OWNER, CONFIRM_PHRASE, NOW);
+  const manifest = sqlite.prepare('SELECT id, control_seq, sha256, etag, size, source, removed_at FROM documents ORDER BY control_seq, id').all() as unknown as ManifestRow[];
+  assert.equal(done.conversion!.documents, manifest.length);
+  assert.equal(done.conversion!.manifest_sha256, manifestHash(manifest));
+});

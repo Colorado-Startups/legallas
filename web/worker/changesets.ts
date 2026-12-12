@@ -479,7 +479,7 @@ export async function approveChangeset(
       profileStatements = await buildProfileWriteStatements(db, approver, parsed.value.profile, now, guard);
     } catch (error) {
       if (error instanceof ProfileSaveError) {
-        await eventStatement(db, { id, ts: at, action: 'apply_failed', actor: approver.email, detail: 'details_too_large', client }).run();
+        await eventStatement(db, { id, ts: at, action: 'apply_failed', actor: approver.email, detail: error.code, client }).run();
         return { ok: false, error: 'invalid_payload' };
       }
       throw error;

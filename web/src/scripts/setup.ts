@@ -3,9 +3,8 @@
 // templates across founders/, raise/, and investors/, fills placeholders live, downloads combined packets, and saves
 // filled drafts to Data Room starter folders via POST /api/setup/packet.
 import { TEMPLATES, type TemplateEntry } from '../../worker/templates.generated.ts';
-import type { EmberStatus, StartupEntityType, StartupProfileView } from '../../worker/startup-profile.ts';
+import type { EmberStatus, StartupEntityType, StartupFounder, StartupProfileView } from '../../worker/startup-profile.ts';
 import { el } from './dom-el.ts';
-import { renderUnderPageTitle } from './markdown.ts';
 import { sanitizeInto } from './safe-html.ts';
 import { ROOM_FETCH_HEADERS, showSessionEnded } from './session-ended.ts';
 import { SETUP_FAILED } from './setup-boot.ts';
@@ -43,7 +42,10 @@ interface PacketSaveResponse {
 
 type TierFilter = 'recommended' | 'founders' | 'raise' | 'investors' | 'all';
 
-const root = document.querySelector<HTMLElement>('[data-setup]')!;
+const root =
+  typeof document !== 'undefined'
+    ? document.querySelector<HTMLElement>('[data-setup]')!
+    : ({ querySelector: () => null } as unknown as HTMLElement);
 const statusEl = root.querySelector<HTMLElement>('[data-setup-status]')!;
 const viewEl = root.querySelector<HTMLElement>('[data-setup-view]')!;
 const formEl = root.querySelector<HTMLFormElement>('[data-stp-form]')!;
@@ -93,11 +95,16 @@ function setMeter(pipsHost: HTMLElement, labelHost: HTMLElement, filled: number,
   labelHost.textContent = `${filled} of ${total} ${suffix}`;
 }
 
-function founderNamesText(profile: StartupProfileView): string {
-  const founders = profile.details.founders;
+export function founderNamesText(profile: StartupProfileView): string {
+  const founders: unknown = profile.details?.founders ?? profile.details?.founderNames;
+  if (typeof founders === 'string') return founders.trim();
   if (!Array.isArray(founders)) return '';
   return founders
-    .map((f) => (typeof f === 'object' && f !== null && typeof f.name === 'string' ? f.name.trim() : ''))
+    .map((f: unknown) => {
+      if (typeof f === 'string') return f.trim();
+      if (typeof f === 'object' && f !== null && 'name' in f && typeof f.name === 'string') return f.name.trim();
+      return '';
+    })
     .filter(Boolean)
     .join(', ');
 }
@@ -200,7 +207,7 @@ async function fetchTemplateRaw(path: string): Promise<string> {
   return text;
 }
 
-function fillEntry(entry: TemplateEntry, rawText: string, fieldMap: Readonly<Record<string, string>>) {
+export function fillEntry(_entry: TemplateEntry, rawText: string, fieldMap: Readonly<Record<string, string>>) {
   const { body } = splitTemplate(rawText);
   const declared = parseFrontMatterList(rawText, 'fields');
   const fillable = extractFillableBody(body);
@@ -222,6 +229,7 @@ async function openPreview(entry: TemplateEntry): Promise<void> {
         ? `Remaining blanks (${result.remainingKeys.length}): ${result.remainingKeys.slice(0, 6).join(', ')}${result.remainingKeys.length > 6 ? '...' : ''}`
         : 'All placeholders filled from Startup Profile.';
     previewMetaEl.textContent = `${entry.path} · ${result.filledKeys.length} of ${result.totalKeys} fields filled · ${remainingText}`;
+    const { renderUnderPageTitle } = await import('./markdown.ts');
     sanitizeInto(previewBodyEl, renderUnderPageTitle(result.markdown));
     previewEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch {
@@ -286,8 +294,20 @@ function renderList(): void {
   );
 }
 
-function readFormPayload(): Record<string, unknown> {
-  const data = new FormData(formEl);
+function foundersPayload(foundersRaw: string, currentProfile?: StartupProfileView | null): StartupFounder[] | undefined {
+  const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
+  if (currentProfile) {
+    const currentNames = founderNamesText(currentProfile);
+    if (foundersRaw === currentNames || names.join(', ') === currentNames) return undefined;
+  }
+  return names.map((name) => ({ name }));
+}
+
+export function readFormPayload(
+  data: Pick<FormData, 'get'> = new FormData(formEl),
+  election83bFiled = Boolean((formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null)?.checked),
+  currentProfile: StartupProfileView | null | undefined = currentPayload?.profile,
+): Record<string, unknown> {
   const str = (key: string) => {
     const val = data.get(key);
     return typeof val === 'string' ? val.trim() : '';
@@ -298,15 +318,7 @@ function readFormPayload(): Record<string, unknown> {
     const n = Number(raw);
     return Number.isFinite(n) ? n : raw;
   };
-  const foundersRaw = str('founders');
-  const founders = foundersRaw
-    ? foundersRaw
-        .split(',')
-        .map((name) => name.trim())
-        .filter(Boolean)
-        .map((name) => ({ name }))
-    : [];
-
+  const founders = foundersPayload(str('founders'), currentProfile);
   return {
     companyName: str('companyName') || null,
     entityType: str('entityType') || 'undecided',
@@ -316,11 +328,11 @@ function readFormPayload(): Record<string, unknown> {
     registeredAgentStreet: str('registeredAgentStreet') || null,
     principalStreet: str('principalStreet') || null,
     principalMailing: str('principalMailing') || null,
-    election83bFiled: Boolean((formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null)?.checked),
+    election83bFiled,
     details: {
       incorporatorName: str('incorporatorName') || null,
       governingState: str('governingState') || null,
-      founders,
+      ...(founders === undefined ? {} : { founders }),
       vestingYears: numOrNull('vestingYears'),
       cliffMonths: numOrNull('cliffMonths'),
       optionPoolPct: numOrNull('optionPoolPct'),
@@ -351,7 +363,9 @@ async function saveProfile(event: Event): Promise<void> {
       profileStatusEl.textContent =
         res.status === 422
           ? 'Blocked: remove printed IDs or tax numbers before saving.'
-          : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
+          : body.error === 'ambiguous_founders'
+            ? 'Cannot match founders with the same name here; update founders in Proposals.'
+            : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
       return;
     }
     currentPayload = body;
@@ -528,6 +542,8 @@ async function init(): Promise<void> {
   viewEl.hidden = false;
 }
 
-init().catch(() => {
-  statusEl.textContent = SETUP_FAILED;
-});
+if (typeof document !== 'undefined') {
+  init().catch(() => {
+    statusEl.textContent = SETUP_FAILED;
+  });
+}
