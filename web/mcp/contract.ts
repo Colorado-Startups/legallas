@@ -30,6 +30,7 @@ export const NOTICE_FIRST = `Read and tick the notice at ${ROOM_ORIGIN}/notice/,
 
 export const SERVER_NAME = STORED_NAME;
 export const SERVER_TITLE = `${instanceName} counsel room`;
+export const SERVER_VERSION = '1.0.0';
 
 /** The one scope a grant carries. Read-only access to what a member sees in the room. */
 export const SCOPE_READ = 'case.read';
@@ -163,6 +164,16 @@ export const STAGE_SYNC_TOOL_NAME = 'legallas_stage_sync';
  * (mcp/server.ts listsRecords).
  */
 export const RECORDS_TOOL_NAME = 'legallas_check_public_records';
+
+/** All 14 tools the remote MCP server can register when pro, law, proposals, checklist, and public records are enabled. */
+export const ALL_TOOL_NAMES = [
+  ...TOOL_NAMES,
+  LAW_TOOL_NAME,
+  PROPOSE_TOOL_NAME,
+  PROPOSE_CHECKLIST_TOOL_NAME,
+  STAGE_SYNC_TOOL_NAME,
+  RECORDS_TOOL_NAME,
+] as const;
 
 /**
  * Which AI app a grant belongs to, read from its registered redirect URIs on every call (mcp/server.ts
@@ -424,8 +435,16 @@ export interface ToolDefinition<Schema extends z.ZodObject = z.ZodObject> {
   handler(args: z.infer<Schema>, ctx: ToolContext): Promise<CallToolResult>;
 }
 
+export interface ToolAnnotations {
+  readonly title?: string;
+  readonly readOnlyHint: boolean;
+  readonly destructiveHint: boolean;
+  readonly idempotentHint: boolean;
+  readonly openWorldHint: boolean;
+}
+
 /** Annotations every tool carries: Copilot lists them as read tools and Claude may run them without asking. */
-export const READ_ONLY_ANNOTATIONS = {
+export const READ_ONLY_ANNOTATIONS: ToolAnnotations = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
@@ -437,7 +456,7 @@ export const READ_ONLY_ANNOTATIONS = {
  * lists it as an action. It destroys nothing and reaches nothing outside the room. Every read tool keeps
  * READ_ONLY_ANNOTATIONS.
  */
-export const PROPOSE_ANNOTATIONS = {
+export const PROPOSE_ANNOTATIONS: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,
@@ -448,7 +467,7 @@ export const PROPOSE_ANNOTATIONS = {
  * The public records check's annotations: a propose tool's (it writes a pending request, so Claude asks its user first)
  * that also reaches outside the room, since once the member approves it sends the name to public sites.
  */
-export const RECORDS_ANNOTATIONS = { ...PROPOSE_ANNOTATIONS, openWorldHint: true } as const;
+export const RECORDS_ANNOTATIONS: ToolAnnotations = { ...PROPOSE_ANNOTATIONS, openWorldHint: true } as const;
 
 /** One connection as /connections lists it. */
 export interface ConnectionRow {

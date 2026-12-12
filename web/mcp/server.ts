@@ -15,7 +15,7 @@ import { withinBurst } from '../worker/burst.ts';
 import { BudgetExhausted, budgetCode, isLocalRequest, LocalSpendOff, withSpendGuards } from '../worker/spend.ts';
 import { aiAudit } from './audit.ts';
 import { dailyToolCap, takeToolCall } from './caps.ts';
-import { canEmbedImages, NOTICE_FIRST, PROFILE_OF, PROPOSE_ANNOTATIONS, READ_ONLY_ANNOTATIONS, RECORDS_ANNOTATIONS, SERVER_NAME, type ClientKind, type McpEnv, type Props, type ToolContext, type ToolDefinition } from './contract.ts';
+import { canEmbedImages, NOTICE_FIRST, PROFILE_OF, PROPOSE_ANNOTATIONS, READ_ONLY_ANNOTATIONS, RECORDS_ANNOTATIONS, SERVER_NAME, SERVER_VERSION, type ClientKind, type McpEnv, type Props, type ToolContext, type ToolDefinition } from './contract.ts';
 import { convertedAt, stoppedByConversion } from './conversion.ts';
 import { forProfile, toolError } from './format.ts';
 import { retentionRefusal } from './retention.ts';
@@ -41,7 +41,7 @@ import { isCompanyRoom } from '../worker/room-shape.ts';
 import { roomWords } from './room-words.ts';
 import { registerViews, viewConfig } from './apps/views.ts';
 
-const VERSION = '1.0.0';
+const VERSION = SERVER_VERSION;
 
 /**
  * The notice every connected AI gets (docs/legal/product-notices.md A2 and A11): what the room is, and the short line
