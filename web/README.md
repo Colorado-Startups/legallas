@@ -72,6 +72,8 @@ flowchart LR
 
 A second Worker, `legallas-backup` (`worker/backup/`, `wrangler.backup.example.jsonc`), runs a Cloudflare Workflow. Files move bucket to bucket inside the account; nothing reaches GitHub, a laptop or a log.
 
+Two rooms in one Cloudflare account: Cloudflare Workflow names are unique per account (scope not checked across rooms), so a second room sets its own `<prefix>-backup` Worker `name` and `workflows[0].name` in `wrangler.backup.jsonc`. Each room also sets unused `ratelimits[].namespace_id` values in `wrangler.jsonc` and `wrangler.mcp.jsonc` so rate-limit counters stay separate.
+
 | What | Copy |
 |---|---|
 | Original files, page text, law library (R2) | Every object, under `objects/<bucket>/<etag>/<key>`. A new version is a new copy; nothing there is overwritten or pruned |

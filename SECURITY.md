@@ -13,7 +13,7 @@ Please do not open a public issue, pull request or commit. A person replies.
 | Version | Security fixes |
 |---|---|
 | Latest `main` | Yes |
-| The newest release tag (`v*`, as `.github/workflows/sbom.yml` matches; none yet) | Yes |
+| The newest release tag (`v*`, `web-v*`, `apple-v*`, `mcp-v*`, as `.github/workflows/sbom.yml` matches; none yet) | Yes |
 | Older tags, other branches, forks | No: move to one of the two above |
 
 A room runs the version its owner pinned and gets a fix only when the owner moves the pin ([vulnerability management](docs/security/vulnerability-management.md)).
@@ -86,7 +86,7 @@ A member's own AI tool (Claude, Microsoft 365 Copilot or Harvey) reads the room 
 | `choose-runner` | GitHub-hosted `ubuntu-slim` | Read scopes only. Picks the runner for `checks` (`.github/scripts/build_minutes_guard.py`). Its Actions cache holds run numbers and minutes, nothing else. A `CI_RUNNER` repository variable overrides it, unless the variable names Blacksmith |
 | `swift`, `swift-ocr`, `office-mac` | GitHub-hosted macOS | |
 | `claude.yml` | GitHub-hosted `ubuntu-latest` | Confined to the checkout by `.github/scripts/claude-settings.sh`, taken from `main` |
-| `sbom.yml` | GitHub-hosted `ubuntu-slim`, by hand and on each release tag | No secret. The software bill of materials (CycloneDX JSON): `.github/scripts/sbom.ts` reads `web/package-lock.json` (both Workers) and any tracked `Package.resolved` (the Mac app has no remote packages today). The run keeps the files as an artifact |
+| `sbom.yml` | GitHub-hosted `ubuntu-slim`, by hand and on each release tag (`v*`, `web-v*`, `apple-v*`, `mcp-v*`) | No secret. The software bill of materials (CycloneDX JSON): `.github/scripts/sbom.ts` reads `web/package-lock.json` (both Workers) and any tracked `Package.resolved` (the Mac app has no remote packages today). The run keeps the files as an artifact |
 | Deploy | No deploy workflow in this repository. A room's owner deploys it | |
 
 ## If something leaks

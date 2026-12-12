@@ -8,6 +8,8 @@
 // worker/backup/config.test.ts and `npm run backup` check that, and that the backup and scratch copies are neither.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
+  // A second room in the same Cloudflare account sets its own "<prefix>-backup" name here and in workflows[0].name
+  // below (Cloudflare Workflow names are unique per account).
   "name": "legallas-backup",
   "main": "./worker/backup/entry.ts",
   "compatibility_date": "2026-11-17",
@@ -36,6 +38,7 @@
 
   // The backup runs when the owner starts it (`npm run backup`). To run it daily too, add a schedule to this entry,
   // such as "schedules": ["23 8 * * *"] (08:23 UTC), and deploy again. Remove it and deploy to stop.
+  // "name" must match the Worker's "name" above (any "<prefix>-backup" name; unique per Cloudflare account).
   "workflows": [{ "name": "legallas-backup", "binding": "BACKUP_FLOW", "class_name": "RoomBackup" }],
 
   // A step may hash a page of large files: 2 minutes of CPU, not the room's 5 s. A full copy reads and writes about four

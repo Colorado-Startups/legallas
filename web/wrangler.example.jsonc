@@ -135,6 +135,7 @@
 
   // Questions per member per minute (worker/burst.ts), keyed by email, checked before the daily cap
   // (DAILY_QUESTION_CAP). namespace_id is any account-unique number: 1001 to 1003 are legallas-mcp's, 1005 its tools.
+  // A second room in the same Cloudflare account picks unused namespace_id values so its counters never mix.
   "ratelimits": [{ "name": "ASK_LIMIT", "namespace_id": "1004", "simple": { "limit": 6, "period": 60 } }],
 
   // The Overview's "connect your own AI" panel asks whether the member's own AI app is connected (GET /api/me/ai,

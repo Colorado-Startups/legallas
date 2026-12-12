@@ -72,7 +72,7 @@ Output is a draft to check against its source, not legal advice. Feed them the f
 | A sample | Its distance from a real matter comes from invented facts, not from leaving the product's subject. A fictional founder dispute is fine (the product is about them); who did what, when and for how much is made up from scratch |
 | Hosting | Colorado Startups hosts no customer's room and never sees a customer's data |
 | Case patterns | A contributor with access to a customer's case runs a local `pre-push` hook that scans outgoing changes for them. They stay in the clone's `.git/info`, never here: this repository keeps generic checks only |
-| PR, issue and comment text | The pre-push hook never sees it. From `web/`: `node scripts/case-text-scan.ts draft <file>` before posting; `repo <owner/name>` scans every body, comment and edit revision (the make-public gate). Counts only, never the words |
+| PR, issue and comment text | The pre-push hook never sees it. From `web/`: `node scripts/case-text-scan.ts draft <file>` before posting; `repo <owner/name>` scans every body, comment and edit revision (the make-public gate). Counts only, never the words. Exit 2 means the clone holds no patterns: record `case-text-scan: skipped (no case-patterns.txt in clone)` in the PR's Verified row |
 
 ## Tests run in the cloud
 
