@@ -3,10 +3,11 @@
 // worker/backup/config.test.ts holds the example and a room's own file to them; `npm run backup` checks them again
 // before it starts a run. Problems name bindings, never a bucket name, database id or hostname.
 
-/** The Workflow `npm run backup` starts, and the class it runs (worker/backup/entry.ts). */
+/** The default Workflow `npm run backup` starts, and the class it runs (worker/backup/entry.ts). */
 export const WORKFLOW_NAME = 'legallas-backup';
 /** The class name of the backup Workflow. */
 export const WORKFLOW_CLASS = 'RoomBackup';
+const WORKFLOW_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*-backup$/;
 
 const ROOM_BUCKETS = ['FILES', 'INDEX', 'LAW'] as const;
 const OWN_BUCKETS = ['BACKUP', 'SCRATCH'] as const;
@@ -24,6 +25,7 @@ interface DatabaseBinding {
 
 /** The fields the rules read from a Wrangler config. */
 export interface WranglerShape {
+  name?: string;
   workers_dev?: boolean;
   preview_urls?: boolean;
   route?: unknown;
@@ -59,10 +61,18 @@ export function backupConfigProblems(backup: WranglerShape, room: WranglerShape)
   if (backup.route !== undefined || (backup.routes ?? []).length > 0) problems.push('the backup Worker takes no route');
   if ((backup.triggers?.crons ?? []).length > 0) problems.push("a schedule goes on the Workflow (workflows[].schedules), not on a cron trigger");
   const flow = (backup.workflows ?? []).find((w) => w.class_name === WORKFLOW_CLASS);
-  if (!flow || flow.name !== WORKFLOW_NAME) problems.push(`no ${WORKFLOW_NAME} Workflow running ${WORKFLOW_CLASS}`);
+  const expectedName = backup.name ?? WORKFLOW_NAME;
+  if (!flow || !flow.name || !WORKFLOW_NAME_PATTERN.test(flow.name) || flow.name !== expectedName) {
+    problems.push(`no <prefix>-backup Workflow matching the Worker name running ${WORKFLOW_CLASS} (a second room in one account uses its own name)`);
+  }
   if (backup.observability?.traces?.enabled !== false) problems.push('traces stay off: spans can record R2 keys');
   if (backup.observability?.logs?.invocation_logs !== false) problems.push('invocation logs stay off');
   return problems;
+}
+
+/** The backup Workflow name declared for `WORKFLOW_CLASS`, defaulting to `WORKFLOW_NAME`. */
+export function workflowName(backup: WranglerShape): string {
+  return (backup.workflows ?? []).find((w) => w.class_name === WORKFLOW_CLASS)?.name ?? WORKFLOW_NAME;
 }
 
 /** The bucket name a config binds as `binding`. */

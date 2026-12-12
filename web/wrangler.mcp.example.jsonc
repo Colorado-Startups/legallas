@@ -102,6 +102,7 @@
 
   // Per client IP (mcp/gates.ts). /token is higher because each AI provider's servers share a few egress IPs.
   // namespace_id is any account-unique number; 1001 to 1003 and 1005 are this Worker's, 1004 the room's ASK_LIMIT.
+  // A second room in the same Cloudflare account picks unused namespace_id values so its counters never mix.
   "ratelimits": [
     { "name": "REGISTER_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
     { "name": "TOKEN_LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
