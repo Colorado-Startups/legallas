@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ExtractorUnavailable } from './extract.ts';
-import { chooseText, fieldLines, layerQuality, layersOf, pageTreeUndercounts, OCR_THRESHOLD, SPARSE_THRESHOLD, windowsExtractor, type Ocr, type PdfDocument, type PdfLayers } from './extract-windows.ts';
+import { chooseText, fieldLines, layerQuality, layersOf, pageTreeUndercounts, OCR_THRESHOLD, pdfjsTextExtractor, SPARSE_THRESHOLD, windowsExtractor, type Ocr, type PdfDocument, type PdfLayers } from './extract-windows.ts';
 
 const never = async () => {
   throw new Error('should not be asked');
@@ -53,6 +53,14 @@ test('a PDF keeps its good pages, and only its doubtful ones go to OCR, in one c
 test('a PDF with only good pages never starts OCR', async () => {
   const pages = await windowsExtractor(never, fakeLayers([{ text: 'word '.repeat(200), quality: 'good' }]))('a.pdf');
   assert.equal(pages[0]!.ocr, false);
+});
+
+test('pdfjsTextExtractor reads good PDF layers without Swift or OCR and fails closed on scanned pages', async () => {
+  const good = 'word '.repeat(200);
+  const pages = await pdfjsTextExtractor(fakeLayers([{ text: good, quality: 'good' }]))('a.pdf');
+  assert.deepEqual(pages, [{ n: 1, text: good, ocr: false }]);
+  await assert.rejects(pdfjsTextExtractor(fakeLayers([{ text: '', quality: 'sparse' }]))('scan.pdf'), ExtractorUnavailable);
+  await assert.rejects(pdfjsTextExtractor(never)('photo.png'), ExtractorUnavailable);
 });
 
 test('an image is one page of OCR, and a failure there is the file\'s', async () => {
