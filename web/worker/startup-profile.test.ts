@@ -196,10 +196,21 @@ test('the 83(b) clock derives thirty calendar days from explicit transfer/purcha
   // Option grants alone never start an 83(b) clock and never mask a later share transfer.
   assert.deepEqual(await state('2025-12-15', '2026-02-05', false, null, { grantDate: '2026-01-01', optionGrantDate: '2026-01-02', equityGrantDate: '2026-01-03' }), { due: null, daysLeft: null, status: 'unscheduled' });
   assert.deepEqual(await state('2025-12-15', '2026-02-20', false, null, { grantDate: '2026-02-01', transferDate: '2026-02-15' }), { due: '2026-03-17', daysLeft: 25, status: 'open' });
-  assert.deepEqual(await state('2025-12-15', '2026-01-21', false, null, { transferDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 10, status: 'urgent' });
-  assert.deepEqual(await state('2025-12-15', '2026-01-20', false, null, { purchaseDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 11, status: 'open' });
-  assert.deepEqual(await state('2025-12-15', '2026-02-01', false, null, { issuanceDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'overdue' });
-  assert.deepEqual(await state('2025-12-15', '2026-02-01', true, null, { issueDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'filed' });
+  // Weekday 30th day (2026-01-04 + 30d = 2026-02-03 Tue) stays on day 30.
+  assert.deepEqual(await state('2025-12-15', '2026-01-24', false, null, { transferDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: 10, status: 'urgent' });
+  assert.deepEqual(await state('2025-12-15', '2026-01-23', false, null, { purchaseDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: 11, status: 'open' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-04', false, null, { issuanceDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: -1, status: 'overdue' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-04', true, null, { issueDate: '2026-01-04' }), { due: '2026-02-03', daysLeft: -1, status: 'filed' });
+  // 26 U.S.C. 7503 shifts weekend and legal-holiday deadlines to the next business day, while leaving explicit overrides untouched.
+  // 2026-01-01 + 30d = 2026-01-31 (Sat) -> Mon 2026-02-02; 2026-11-26 + 30d = 2026-12-26 (Sat) -> Mon 2026-12-28.
+  assert.deepEqual(await state('2025-12-15', '2026-01-21', false, null, { transferDate: '2026-01-01' }), { due: '2026-02-02', daysLeft: 12, status: 'open' });
+  assert.deepEqual(await state('2025-12-15', '2026-12-15', false, null, { transferDate: '2026-11-26' }), { due: '2026-12-28', daysLeft: 13, status: 'open' });
+  // 2026-04-23 + 30d = 2026-05-23 (Sat), Sun 2026-05-24, Mon 2026-05-25 (Memorial Day) -> Tue 2026-05-26.
+  assert.deepEqual(await state('2025-12-15', '2026-05-15', false, null, { transferDate: '2026-04-23' }), { due: '2026-05-26', daysLeft: 11, status: 'open' });
+  // 2026-06-03 + 30d = 2026-07-03 (Fri observed Independence Day), Sat Jul 4, Sun Jul 5 -> Mon 2026-07-06.
+  assert.deepEqual(await state('2025-12-15', '2026-06-20', false, null, { transferDate: '2026-06-03' }), { due: '2026-07-06', daysLeft: 16, status: 'open' });
+  // Explicit election83bDue override is preserved even if it falls on a weekend (2026-02-22 Sun).
+  assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-22', { transferDate: '2026-01-05' }), { due: '2026-02-22', daysLeft: 21, status: 'open' });
   // Earliest date across profile-level details and all founder entries (with option grants ignored).
   assert.deepEqual(
     await state('2025-12-15', '2026-02-05', false, null, {

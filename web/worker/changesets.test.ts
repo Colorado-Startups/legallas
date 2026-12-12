@@ -275,7 +275,8 @@ test('approved changeset transferDate drives 83(b) deadline and survives partial
   assert.deepEqual(await approveChangeset(db, OWNER, staged.id, NOW, CLIENT, TODAY), { ok: true, status: 'approved' });
 
   const approved = await readStartupProfile(db, TODAY);
-  assert.equal(approved.election83bDue, '2026-04-19');
+  // 2026-03-20 + 30d = 2026-04-19 (Sun) -> shifts to Mon 2026-04-20 under 26 U.S.C. 7503.
+  assert.equal(approved.election83bDue, '2026-04-20');
 
   const partial = await saveStartupProfile(
     db,
@@ -286,7 +287,7 @@ test('approved changeset transferDate drives 83(b) deadline and survives partial
   assert.equal(partial.entityType, 'delaware-c-corporation');
   assert.equal(partial.formationDate, '2026-03-01');
   assert.equal(partial.authorizedShares, 10_000_000);
-  assert.equal(partial.election83bDue, '2026-04-19');
+  assert.equal(partial.election83bDue, '2026-04-20');
   assert.deepEqual(partial.details.founders, [
     { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St' },
   ]);

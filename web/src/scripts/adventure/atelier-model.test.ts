@@ -228,6 +228,14 @@ test('statutory clocks compute real 30-day 83(b), 15-day Form D, CO/DE annual re
   assert.equal(eventFieldClock?.dueDate, '2026-12-01');
   assert.match(eventFieldClock?.basis ?? '', /equity event date 2026-11-01/);
 
+  // 26 U.S.C. 7503 shifts weekend + Monday legal-holiday deadlines to the next business day in Atelier statutory clocks too.
+  const weekendHolidaySnap = emptySnapshot();
+  weekendHolidaySnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2026-04-01', reportMonth: 4, details: { transferDate: '2026-04-23' } };
+  const weekendHolidayClock = computeStatutoryClocks(weekendHolidaySnap, '2026-05-15').find((c) => c.id === 'section-83b');
+  assert.equal(weekendHolidayClock?.dueDate, '2026-05-26');
+  assert.equal(weekendHolidayClock?.daysRemaining, 11);
+  assert.match(weekendHolidayClock?.basis ?? '', /shifted from 2026-05-23 to the next business day under 26 U\.S\.C\. 7503/);
+
   assert.deepEqual([cFormD?.dueDate, cFormD?.daysRemaining, cFormD?.state], ['2026-11-25', 0, 'urgent']);
   assert.equal(clocksUrgent.find((c) => c.id === 'de-corp-franchise-tax')?.dueDate, '2027-03-01');
   assert.equal(clocksUrgent.find((c) => c.id === 'co-periodic-report')?.dueDate, '2027-01-31');

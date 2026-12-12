@@ -472,3 +472,65 @@ test('Setup equityEventDate input schedules effective83bDue cleanly without usin
   assert.equal(saved.election83bDue, '2026-12-01');
   assert.equal(saved.emberStatus, 'open');
 });
+
+test('Setup updates proposal-supplied transferDate in place without creating a competing key and shifts weekend/holiday 83(b) deadlines', async () => {
+  const { db } = testDb();
+  const owner = { email: 'founder@example.test' };
+  const initial = await saveStartupProfile(
+    db,
+    owner,
+    {
+      formationDate: '2026-10-15',
+      details: {
+        transferDate: '2026-11-02',
+        purchaseDate: '2026-11-15',
+        founders: [{ name: 'Avery Founder', transferDate: '2026-11-20' }],
+      },
+    },
+    new Date('2026-11-05T00:00:00.000Z'),
+  );
+  assert.equal(initial.election83bDue, '2026-12-02');
+  const base = baselineFromProfile(initial);
+  assert.equal(base.equityEventKey, 'transferDate');
+  assert.equal(base.details.equityEventDate, '2026-11-02');
+
+  // Correcting the hydrated date from 2026-11-02 -> 2026-11-09 updates details.transferDate in place while preserving purchaseDate and founder dates.
+  const correctionPayload = readFormPayload(
+    fd({ formationDate: '2026-10-15', equityEventDate: '2026-11-09' }),
+    false,
+    initial,
+    base,
+  );
+  assert.deepEqual(correctionPayload, { details: { transferDate: '2026-11-09' } });
+  const parsedCorrection = parseProfileInput(correctionPayload, '2026-11-10');
+  assert.equal(parsedCorrection.ok, true);
+  if (!parsedCorrection.ok) throw new Error('expected valid transferDate correction');
+  const corrected = await saveStartupProfile(db, owner, parsedCorrection.value, new Date('2026-11-10T00:00:00.000Z'));
+  assert.equal(corrected.details.transferDate, '2026-11-09');
+  assert.equal(corrected.details.equityEventDate, undefined);
+  assert.equal(corrected.details.purchaseDate, '2026-11-15');
+  assert.deepEqual(corrected.details.founders, [{ name: 'Avery Founder', transferDate: '2026-11-20' }]);
+  assert.equal(corrected.election83bDue, '2026-12-09');
+
+  // Setup saves whose 30th day lands on a weekend (2026-11-26 + 30d = 2026-12-26 Sat -> Mon 2026-12-28) shift under 26 U.S.C. 7503.
+  const weekendDb = testDb().db;
+  const weekendSeed = await saveStartupProfile(weekendDb, owner, { formationDate: '2026-10-15' }, new Date('2026-11-28T00:00:00.000Z'));
+  const weekendParsed = parseProfileInput(
+    readFormPayload(fd({ formationDate: '2026-10-15', equityEventDate: '2026-11-26' }), false, weekendSeed),
+    '2026-11-28',
+  );
+  if (!weekendParsed.ok) throw new Error('expected valid weekend equityEventDate');
+  const weekendSaved = await saveStartupProfile(weekendDb, owner, weekendParsed.value, new Date('2026-11-28T00:00:00.000Z'));
+  assert.equal(weekendSaved.election83bDue, '2026-12-28');
+
+  // Setup save where day 30 is Saturday and Monday is Memorial Day (2026-04-23 + 30d = 2026-05-23 Sat, Mon 2026-05-25 Memorial Day -> Tue 2026-05-26).
+  const holidayDb = testDb().db;
+  const holidaySeed = await saveStartupProfile(holidayDb, owner, { formationDate: '2026-04-01' }, new Date('2026-04-25T00:00:00.000Z'));
+  const holidayParsed = parseProfileInput(
+    readFormPayload(fd({ formationDate: '2026-04-01', equityEventDate: '2026-04-23' }), false, holidaySeed),
+    '2026-04-25',
+  );
+  if (!holidayParsed.ok) throw new Error('expected valid holiday equityEventDate');
+  const holidaySaved = await saveStartupProfile(holidayDb, owner, holidayParsed.value, new Date('2026-04-25T00:00:00.000Z'));
+  assert.equal(holidaySaved.election83bDue, '2026-05-26');
+});

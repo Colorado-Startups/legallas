@@ -4,10 +4,11 @@
 // company checklist's three facts stay in sync: atomic profile writes and newer checklist saves.
 import { readCompany, type CompanyDb, type CompanyRecord } from './company-settings.ts';
 import { holdsPrintedNumber } from './printed-number.ts';
+import { SECTION_83B_DAYS, effective83bDue, parseIsoDayMs } from './section-83b.ts';
 
 export const STARTUP_ENTITY_TYPES = ['delaware-c-corporation', 'colorado-llc', 'colorado-corporation', 'delaware-llc', 'undecided'] as const;
 export const EIN_STATUSES = ['not_applied', 'applied', 'received'] as const;
-export const SECTION_83B_DAYS = 30;
+export { SECTION_83B_DAYS };
 
 export type StartupEntityType = (typeof STARTUP_ENTITY_TYPES)[number];
 export type EinStatus = (typeof EIN_STATUSES)[number];
@@ -154,7 +155,6 @@ interface ClauseRow {
 }
 
 const DAY_MS = 86_400_000;
-const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CLAUSE_ID = /^[a-z0-9][a-z0-9-]{1,79}$/;
 const OPTION_KEY = /^[a-zA-Z0-9_-]{1,40}$/;
 const DETAIL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
@@ -170,35 +170,19 @@ const ENTITY_LABELS: Readonly<Record<StartupEntityType, string>> = {
   undecided: 'Undecided',
 };
 
-function parseUtcDayMs(day: string): number | null {
-  const match = ISO_DAY.exec(day);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  const ms = Date.UTC(year, month - 1, date);
-  const check = new Date(ms);
-  return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === date ? ms : null;
-}
-
 function isDay(value: unknown): value is string {
-  return typeof value === 'string' && parseUtcDayMs(value) !== null;
-}
-
-function addCalendarDays(day: string, days: number): string | null {
-  const ms = parseUtcDayMs(day);
-  return ms === null ? null : new Date(ms + days * DAY_MS).toISOString().slice(0, 10);
+  return typeof value === 'string' && parseIsoDayMs(value) !== null;
 }
 
 function nextDay(day: string): string {
-  const ms = parseUtcDayMs(day);
+  const ms = parseIsoDayMs(day);
   return ms === null ? day : new Date(ms + DAY_MS).toISOString().slice(0, 10);
 }
 
 function daysRemaining(dueDate: string | null, today: string): number | null {
   if (!dueDate) return null;
-  const due = parseUtcDayMs(dueDate);
-  const now = parseUtcDayMs(today);
+  const due = parseIsoDayMs(dueDate);
+  const now = parseIsoDayMs(today);
   return due === null || now === null ? null : Math.round((due - now) / DAY_MS);
 }
 
@@ -242,60 +226,6 @@ function splitProfileJson(text: string): { details: StartupProfileDetails; found
 function nextFounderRevision(current: string): string {
   const n = /^(?:0|[1-9]\d{0,15})$/.test(current) ? Number(current) : 0;
   return Number.isSafeInteger(n) ? String(n + 1) : '1';
-}
-
-const EQUITY_EVENT_DATE_KEYS = [
-  'equityEventDate',
-  'equity_event_date',
-  'equityTransferDate',
-  'equity_transfer_date',
-  'transferDate',
-  'transfer_date',
-  'stockPurchaseDate',
-  'stock_purchase_date',
-  'founderStockPurchaseDate',
-  'founder_stock_purchase_date',
-  'purchaseDate',
-  'purchase_date',
-  'equityIssuanceDate',
-  'equity_issuance_date',
-  'stockIssuanceDate',
-  'stock_issuance_date',
-  'issuanceDate',
-  'issuance_date',
-  'issueDate',
-  'issue_date',
-] as const;
-
-function recordEventDate(record: Record<string, unknown>): string | null {
-  let earliest: string | null = null;
-  for (const key of EQUITY_EVENT_DATE_KEYS) {
-    const value = record[key];
-    if (isDay(value) && (earliest === null || value < earliest)) earliest = value;
-  }
-  return earliest;
-}
-
-function equityEventDate(details: StartupProfileDetails): string | null {
-  const dates: string[] = [];
-  const profileDate = recordEventDate(details as Record<string, unknown>);
-  if (profileDate) dates.push(profileDate);
-  if (Array.isArray(details.founders)) {
-    for (const founder of details.founders) {
-      if (typeof founder !== 'object' || founder === null || Array.isArray(founder)) continue;
-      const founderDate = recordEventDate(founder as Record<string, unknown>);
-      if (founderDate) dates.push(founderDate);
-    }
-  }
-  if (dates.length === 0) return null;
-  dates.sort();
-  return dates[0]!;
-}
-
-function effective83bDue(details: StartupProfileDetails, override: string | null): string | null {
-  if (override) return override;
-  const eventDate = equityEventDate(details);
-  return eventDate ? addCalendarDays(eventDate, SECTION_83B_DAYS) : null;
 }
 
 function profileWithCompany(row: ProfileRow, company: CompanyRecord): ProfileRow {

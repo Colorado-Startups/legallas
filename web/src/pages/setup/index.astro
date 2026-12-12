@@ -68,10 +68,15 @@ import '../../styles/setup.css';
                 <input class="c-input u-mono" type="number" name="authorizedShares" min="1" step="1" placeholder="10000000" />
               </label>
 
-              <label class="stp-field stp-field--wide" for="equityEventDate">
-                <span class="t-caption">Equity transfer / purchase / issuance date (83(b))</span>
-                <input class="c-input u-mono" type="date" id="equityEventDate" name="equityEventDate" />
-              </label>
+              <div class="stp-field stp-field--wide">
+                <label class="stp-field" for="equityEventDate">
+                  <span class="t-caption">Equity transfer / purchase / issuance date (83(b))</span>
+                  <input class="c-input u-mono" type="date" id="equityEventDate" name="equityEventDate" />
+                </label>
+                <p class="t-caption stp-founders__hint" data-stp-equity-note>
+                  Starts the 30-day Section 83(b) clock (weekend/holiday moves to next business day).
+                </p>
+              </div>
 
               <label class="stp-field stp-field--wide">
                 <span class="t-caption">Registered agent name</span>

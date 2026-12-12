@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure TypeScript domain model for the Chambers Atelier progression arc and statutory clocks.
 // Zero DOM, network, or Node built-in dependencies so unit tests and browser bundles share one source of truth.
+import {
+  SECTION_83B_DAYS,
+  addCalendarDays,
+  earliestEquityEvent,
+  parseIsoDayMs,
+  section83bDueDate,
+} from '../../../worker/section-83b.ts';
+
+export { SECTION_83B_DAYS, addCalendarDays, parseIsoDayMs };
 
 export const ENTITY_TYPES = [
   'colorado-llc',
@@ -211,70 +220,12 @@ export const ENTITY_LABELS: Readonly<Record<StartupEntityType, string>> = {
 };
 
 const DAY_MS = 86_400_000;
-const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-export const SECTION_83B_DAYS = 30;
 export const FORM_D_DAYS = 15;
 export const ENDOWED_STEP_LABEL = 'Private room active';
 
-const EQUITY_EVENT_KEYS = [
-  'equityEventDate', 'equity_event_date', 'equityTransferDate', 'equity_transfer_date', 'transferDate', 'transfer_date',
-  'stockPurchaseDate', 'stock_purchase_date', 'founderStockPurchaseDate', 'founder_stock_purchase_date', 'purchaseDate', 'purchase_date',
-  'equityIssuanceDate', 'equity_issuance_date', 'stockIssuanceDate', 'stock_issuance_date', 'issuanceDate', 'issuance_date', 'issueDate', 'issue_date',
-] as const;
-
-function equityEventLabel(key: string): string {
-  const lower = key.toLowerCase();
-  if (lower.includes('transfer')) return 'equity transfer';
-  if (lower.includes('purchase')) return 'stock purchase';
-  return lower.includes('issu') ? 'equity issuance' : 'equity event';
-}
-
-function earliestEquityEvent(details: Readonly<Record<string, unknown>> | undefined): { date: string; label: string } | null {
-  if (!details) return null;
-  let best: { date: string; label: string } | null = null;
-  const scan = (record: Readonly<Record<string, unknown>>) => {
-    for (const key of EQUITY_EVENT_KEYS) {
-      const val = record[key];
-      if (typeof val === 'string' && parseIsoDayMs(val) !== null && (best === null || val < best.date)) {
-        best = { date: val, label: equityEventLabel(key) };
-      }
-    }
-  };
-  scan(details);
-  if (Array.isArray(details.founders)) {
-    for (const founder of details.founders) {
-      if (typeof founder === 'object' && founder !== null && !Array.isArray(founder)) {
-        scan(founder as Readonly<Record<string, unknown>>);
-      }
-    }
-  }
-  return best;
-}
-
 const DEADLINE_NOTICE =
   'AI can miss or misread a deadline. Check the date and how it is counted yourself, and have your own lawyer review before you rely on it.';
-
-/** Parses a strict YYYY-MM-DD calendar date into UTC midnight milliseconds. */
-export function parseIsoDayMs(day: string | null | undefined): number | null {
-  if (typeof day !== 'string') return null;
-  const match = ISO_DAY.exec(day);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  const ms = Date.UTC(year, month - 1, date);
-  const check = new Date(ms);
-  return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === date
-    ? ms
-    : null;
-}
-
-/** Adds calendar days to an ISO YYYY-MM-DD string. */
-export function addCalendarDays(day: string, days: number): string | null {
-  const ms = parseIsoDayMs(day);
-  return ms === null ? null : new Date(ms + days * DAY_MS).toISOString().slice(0, 10);
-}
 
 /** Computes whole calendar days from today until dueDate (negative when overdue). */
 export function diffCalendarDays(dueDate: string | null, today: string | null | undefined): number | null {
@@ -370,7 +321,9 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
   const filed83b = Boolean(profile.election83bFiled || has83bItem);
   const equityEvent = earliestEquityEvent(profile.details);
   const overrideDue = parseIsoDayMs(profile.election83bDue) !== null ? (profile.election83bDue as string) : null;
-  const due83b = overrideDue ?? (equityEvent ? addCalendarDays(equityEvent.date, SECTION_83B_DAYS) : null);
+  const eventAdjustedDue = equityEvent ? section83bDueDate(equityEvent.date) : null;
+  const eventRawDue = equityEvent ? addCalendarDays(equityEvent.date, SECTION_83B_DAYS) : null;
+  const due83b = overrideDue ?? eventAdjustedDue;
   const days83b = diffCalendarDays(due83b, today);
   let state83b: StatutoryClockState;
   if (isProfitsInterest && (entity === 'colorado-llc' || entity === 'delaware-llc')) {
@@ -378,11 +331,13 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
   } else {
     state83b = classifyCountdown(filed83b, due83b, today, 10);
   }
-  const eventDerivedDue = equityEvent ? addCalendarDays(equityEvent.date, SECTION_83B_DAYS) : null;
-  const matchesEventDue = Boolean(equityEvent && due83b && eventDerivedDue === due83b);
+  const matchesEventDue = Boolean(equityEvent && due83b && (due83b === eventAdjustedDue || due83b === eventRawDue));
   let basis83b: string;
   if (matchesEventDue && equityEvent) {
-    basis83b = `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date} (IRS Form 15620 mail postmark).`;
+    basis83b =
+      due83b === eventAdjustedDue && eventRawDue && eventAdjustedDue !== eventRawDue
+        ? `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date}, shifted from ${eventRawDue} to the next business day under 26 U.S.C. 7503 (IRS Form 15620 mail postmark).`
+        : `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date} (IRS Form 15620 mail postmark).`;
   } else if (due83b) {
     basis83b = equityEvent
       ? `Using explicit Section 83(b) due date override ${due83b} (${equityEvent.label} date ${equityEvent.date}; IRS Form 15620 mail postmark).`
