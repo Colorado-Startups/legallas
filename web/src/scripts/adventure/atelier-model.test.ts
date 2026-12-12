@@ -249,6 +249,16 @@ test('statutory clocks compute real 30-day 83(b), 15-day Form D, CO/DE annual re
   assert.equal(postJuneteenthClock?.dueDate, '2024-06-20');
   assert.match(postJuneteenthClock?.basis ?? '', /shifted from 2024-06-19/);
 
+  // Conservative Federal/D.C. baseline + 26 CFR 301.7503-1(b) IRS filing-center holiday caveat (#231).
+  const stateHolidayCaveatSnap = emptySnapshot();
+  stateHolidayCaveatSnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2026-06-01', reportMonth: 6, details: { transferDate: '2026-06-24' } };
+  const stateHolidayCaveatClock = computeStatutoryClocks(stateHolidayCaveatSnap, '2026-07-01').find((c) => c.id === 'section-83b');
+  assert.equal(stateHolidayCaveatClock?.dueDate, '2026-07-24');
+  assert.match(stateHolidayCaveatClock?.basis ?? '', /Federal\/D\.C\. legal holidays as the conservative baseline/);
+  assert.match(stateHolidayCaveatClock?.basis ?? '', /26 CFR 301\.7503-1\(b\)/);
+  assert.match(stateHolidayCaveatClock?.basis ?? '', /Austin TX, Kansas City MO, or Ogden UT/);
+  assert.match(overrideClock?.basis ?? '', /26 CFR 301\.7503-1\(b\)/);
+
   assert.deepEqual([cFormD?.dueDate, cFormD?.daysRemaining, cFormD?.state], ['2026-11-25', 0, 'urgent']);
   assert.equal(clocksUrgent.find((c) => c.id === 'de-corp-franchise-tax')?.dueDate, '2027-03-01');
   assert.equal(clocksUrgent.find((c) => c.id === 'co-periodic-report')?.dueDate, '2027-01-31');

@@ -332,16 +332,18 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
     state83b = classifyCountdown(filed83b, due83b, today, 10);
   }
   const matchesEventDue = Boolean(equityEvent && due83b && (due83b === eventAdjustedDue || due83b === eventRawDue));
+  const holidayCaveat83b =
+    'Uses Federal/D.C. legal holidays as the conservative baseline; IRS processing-center statewide holidays under 26 CFR 301.7503-1(b) (Austin TX, Kansas City MO, or Ogden UT) may allow a later postmark.';
   let basis83b: string;
   if (matchesEventDue && equityEvent) {
     basis83b =
       due83b === eventAdjustedDue && eventRawDue && eventAdjustedDue !== eventRawDue
-        ? `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date}, shifted from ${eventRawDue} to the next business day under 26 U.S.C. 7503 (IRS Form 15620 mail postmark).`
-        : `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date} (IRS Form 15620 mail postmark).`;
+        ? `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date}, shifted from ${eventRawDue} to the next business day under 26 U.S.C. 7503 (IRS Form 15620 mail postmark). ${holidayCaveat83b}`
+        : `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date} (IRS Form 15620 mail postmark). ${holidayCaveat83b}`;
   } else if (due83b) {
     basis83b = equityEvent
-      ? `Using explicit Section 83(b) due date override ${due83b} (${equityEvent.label} date ${equityEvent.date}; IRS Form 15620 mail postmark).`
-      : `Using explicit Section 83(b) due date override ${due83b} (IRS Form 15620 mail postmark).`;
+      ? `Using explicit Section 83(b) due date override ${due83b} (${equityEvent.label} date ${equityEvent.date}; IRS Form 15620 mail postmark). ${holidayCaveat83b}`
+      : `Using explicit Section 83(b) due date override ${due83b} (IRS Form 15620 mail postmark). ${holidayCaveat83b}`;
   } else {
     basis83b =
       'Waiting on an equity transfer, purchase, or issuance date (or explicit 83(b) due date). Formation date alone does not start the 30-day clock.';

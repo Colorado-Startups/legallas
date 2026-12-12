@@ -274,8 +274,8 @@
      "id": "read",
      "name": "Read",
      "tools": [
-      "LegallasExtract",
-      "Vision OCR"
+      "pdfjs-dist",
+      "macOS Vision OCR"
      ],
      "rule": "Every file's words reach the index, or the file is named.",
      "rule_ref": "quality-speed/pages/sync/PLAN.md",

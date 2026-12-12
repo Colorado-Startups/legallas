@@ -26,7 +26,7 @@ export const DEFAULT_TOOL_PREFIX = 'legallas_';
 const NAME = /^[^<>&"'\p{Cc}]{1,40}$/u;
 /**
  * A tool prefix: a lower-case letter, up to 15 more letters or digits, and an underscore. Every tool name then fits
- * Microsoft's `^[A-Za-z0-9_]+$` and Claude's 64-character limit, and Sources/LegallasMCP accepts the same pattern.
+ * Microsoft's `^[A-Za-z0-9_]+$` and Claude's 64-character limit, and the MCP server accepts the same pattern.
  */
 export const TOOL_PREFIX_PATTERN = /^[a-z][a-z0-9]{0,15}_$/;
 
