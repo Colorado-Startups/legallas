@@ -56,9 +56,9 @@ test('readStartupProfile falls back to company_settings before the first profile
   assert.equal(profile.entityType, 'colorado-corporation');
   assert.equal(profile.formationDate, '2026-01-15');
   assert.equal(profile.reportMonth, 1);
-  assert.equal(profile.election83bDue, '2026-02-14');
-  assert.equal(profile.daysLeft, 13);
-  assert.equal(profile.emberStatus, 'open');
+  assert.equal(profile.election83bDue, null);
+  assert.equal(profile.daysLeft, null);
+  assert.equal(profile.emberStatus, 'unscheduled');
   assert.equal(profile.updatedBy, 'founder@example.test');
 });
 
@@ -90,7 +90,7 @@ test('saveStartupProfile appends, merges partial writes and synchronizes company
     NOW,
   );
   assert.equal(first.companyName, 'Harbor Labs, Inc.');
-  assert.equal(first.election83bDue, '2026-02-14');
+  assert.equal(first.election83bDue, null);
   assert.equal(first.updatedBy, OWNER.email);
 
   const company = sqlite.prepare('SELECT entity_type, formation_date, report_month FROM company_settings ORDER BY id DESC LIMIT 1').get() as Record<string, unknown>;
@@ -108,28 +108,29 @@ test('saveStartupProfile appends, merges partial writes and synchronizes company
   assert.equal(sqlite.prepare('SELECT entity_type FROM company_settings ORDER BY id DESC LIMIT 1').get()?.entity_type, 'colorado-llc');
 });
 
-test('a newer checklist save overrides the profile and its derived 83(b) clock', async () => {
+test('a newer checklist save overrides company facts without fabricating or shifting the 83(b) clock (#217)', async () => {
   const { db, sqlite } = testDb();
   await saveStartupProfile(db, OWNER, {
     companyName: 'Harbor Labs, Inc.', entityType: 'delaware-c-corporation',
     formationDate: '2026-01-01', reportMonth: 1,
   }, NOW);
-  assert.equal((await readStartupProfile(db, TODAY)).emberStatus, 'overdue');
+  assert.equal((await readStartupProfile(db, TODAY)).emberStatus, 'unscheduled');
   await saveCompany(db, OWNER, {
     entityType: 'colorado-llc', formationDate: '2026-02-01', reportMonth: 3,
   }, new Date('2026-02-03T12:00:00.000Z'));
   const view = await readStartupProfile(db, '2026-02-05');
   assert.deepEqual([view.entityType, view.formationDate, view.reportMonth], ['colorado-llc', '2026-02-01', 3]);
-  assert.deepEqual([view.election83bDue, view.daysLeft, view.emberStatus], ['2026-03-03', 26, 'open']);
+  assert.deepEqual([view.election83bDue, view.daysLeft, view.emberStatus], [null, null, 'unscheduled']);
   assert.equal(view.companyName, 'Harbor Labs, Inc.');
 
-  const saved = await saveStartupProfile(db, OWNER, { details: { vestingYears: 4 } }, new Date('2026-02-04T12:00:00.000Z'));
+  const saved = await saveStartupProfile(db, OWNER, { details: { vestingYears: 4, transferDate: '2026-01-05' } }, new Date('2026-02-04T12:00:00.000Z'));
   assert.deepEqual([saved.entityType, saved.formationDate, saved.reportMonth], ['colorado-llc', '2026-02-01', 3]);
+  assert.equal(saved.election83bDue, '2026-02-04');
   assert.equal((await readCompany(db)).entityType, 'colorado-llc');
   await saveCompany(db, OWNER, { entityType: null, formationDate: null, reportMonth: null }, new Date('2026-02-05T12:00:00.000Z'));
   const cleared = await readStartupProfile(db, '2026-02-06');
   assert.deepEqual([cleared.entityType, cleared.formationDate, cleared.reportMonth], ['undecided', null, null]);
-  assert.deepEqual([cleared.election83bDue, cleared.daysLeft, cleared.emberStatus], [null, null, 'unscheduled']);
+  assert.deepEqual([cleared.election83bDue, cleared.daysLeft, cleared.emberStatus], ['2026-02-04', -2, 'overdue']);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
 });
 
@@ -177,18 +178,51 @@ test('profile and checklist rows commit atomically; unchanged company facts avoi
   assert.equal((await readCompany(db)).entityType, 'colorado-llc');
 });
 
-test('the 83(b) clock derives thirty calendar days and reports every ember state', async () => {
-  const state = async (formationDate: string | null, today: string, filed = false, override: string | null = null) => {
+test('the 83(b) clock derives thirty calendar days from explicit transfer/purchase/issuance dates, ignores formationDate and grants, picks earliest across profile and founders, and respects overrides (#217)', async () => {
+  const state = async (
+    formationDate: string | null,
+    today: string,
+    filed = false,
+    override: string | null = null,
+    details: Record<string, unknown> = {},
+  ) => {
     const { db } = testDb();
-    const profile = await saveStartupProfile(db, OWNER, { formationDate, election83bDue: override, election83bFiled: filed }, new Date(`${today}T12:00:00.000Z`));
+    const profile = await saveStartupProfile(db, OWNER, { formationDate, election83bDue: override, election83bFiled: filed, details }, new Date(`${today}T12:00:00.000Z`));
     return { due: profile.election83bDue, daysLeft: profile.daysLeft, status: profile.emberStatus };
   };
   assert.deepEqual(await state(null, '2026-02-01'), { due: null, daysLeft: null, status: 'unscheduled' });
-  assert.deepEqual(await state('2026-01-01', '2026-01-21'), { due: '2026-01-31', daysLeft: 10, status: 'urgent' });
-  assert.deepEqual(await state('2026-01-01', '2026-01-20'), { due: '2026-01-31', daysLeft: 11, status: 'open' });
-  assert.deepEqual(await state('2026-01-01', '2026-02-01'), { due: '2026-01-31', daysLeft: -1, status: 'overdue' });
-  assert.deepEqual(await state('2026-01-01', '2026-02-01', true), { due: '2026-01-31', daysLeft: -1, status: 'filed' });
-  assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-20'), { due: '2026-02-20', daysLeft: 19, status: 'open' });
+  assert.deepEqual(await state('2026-01-01', '2026-01-21'), { due: null, daysLeft: null, status: 'unscheduled' });
+  assert.deepEqual(await state('2026-01-01', '2026-01-21', true), { due: null, daysLeft: null, status: 'filed' });
+  // Option grants alone never start an 83(b) clock and never mask a later share transfer.
+  assert.deepEqual(await state('2025-12-15', '2026-02-05', false, null, { grantDate: '2026-01-01', optionGrantDate: '2026-01-02', equityGrantDate: '2026-01-03' }), { due: null, daysLeft: null, status: 'unscheduled' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-20', false, null, { grantDate: '2026-02-01', transferDate: '2026-02-15' }), { due: '2026-03-17', daysLeft: 25, status: 'open' });
+  assert.deepEqual(await state('2025-12-15', '2026-01-21', false, null, { transferDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 10, status: 'urgent' });
+  assert.deepEqual(await state('2025-12-15', '2026-01-20', false, null, { purchaseDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: 11, status: 'open' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-01', false, null, { issuanceDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'overdue' });
+  assert.deepEqual(await state('2025-12-15', '2026-02-01', true, null, { issueDate: '2026-01-01' }), { due: '2026-01-31', daysLeft: -1, status: 'filed' });
+  // Earliest date across profile-level details and all founder entries (with option grants ignored).
+  assert.deepEqual(
+    await state('2025-12-15', '2026-02-05', false, null, {
+      transferDate: '2026-02-15',
+      founders: [{ name: 'Avery Founder', optionGrantDate: '2026-01-05', purchaseDate: '2026-02-01' }, { name: 'Jordan Founder', transferDate: '2026-02-10' }],
+    }),
+    { due: '2026-03-03', daysLeft: 26, status: 'open' },
+  );
+  assert.deepEqual(
+    await state('2025-12-15', '2026-02-05', false, null, {
+      transferDate: '2026-02-01',
+      founders: [{ name: 'Avery Founder', purchaseDate: '2026-02-20' }],
+    }),
+    { due: '2026-03-03', daysLeft: 26, status: 'open' },
+  );
+  // When one founder has both purchaseDate and a later transferDate, the earlier key wins regardless of key order.
+  assert.deepEqual(
+    await state('2025-12-15', '2026-02-05', false, null, {
+      founders: [{ name: 'Avery Founder', transferDate: '2026-02-15', purchaseDate: '2026-02-01' }],
+    }),
+    { due: '2026-03-03', daysLeft: 26, status: 'open' },
+  );
+  assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-20', { transferDate: '2026-01-05' }), { due: '2026-02-20', daysLeft: 19, status: 'open' });
 });
 
 test('parseProfileInput rejects printed numbers at the top level and inside nested details', () => {
@@ -320,4 +354,155 @@ test('mergedProfile preserves structured founder attributes on partial or name-o
     await assert.rejects(saveStartupProfile(db, OWNER, { details: { founders: ambiguous } }, new Date('2026-02-12T12:00:00.000Z')), (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400);
   }
   assert.deepEqual((await saveStartupProfile(db, OWNER, { details: { founders: [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] } }, new Date('2026-02-13T12:00:00.000Z'))).details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }]);
+});
+
+test('mergeFounders preserves attributes on rename via previousName/previousIndex and strips transient metadata (#219)', async () => {
+  const { db } = testDb();
+  const initial = await saveStartupProfile(
+    db,
+    OWNER,
+    input({ details: { founders: [{ name: 'Avry Founder', previousName: 'Ignored', previousIndex: 0, email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' }] } }),
+    NOW,
+  );
+  assert.deepEqual(initial.details.founders, [{ name: 'Avry Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' }]);
+
+  await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      details: {
+        founders: [
+          { name: 'Avry Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' },
+          { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' },
+        ],
+      },
+    }),
+    new Date('2026-02-02T12:00:00.000Z'),
+  );
+
+  // Concurrent save shifts Avry from index 0 to index 1; previousName still locates Avry without touching Sam.
+  await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      details: {
+        founders: [
+          { name: 'Sam Founder', email: 'sam@example.test' },
+          { name: 'Avry Founder' },
+          { name: 'Jordan Founder' },
+        ],
+      },
+    }),
+    new Date('2026-02-03T12:00:00.000Z'),
+  );
+  const shiftedRename = await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      details: {
+        founders: [
+          { name: 'Avery Founder', previousName: 'Avry Founder', previousIndex: 0 },
+          { name: 'Jordan Founder' },
+        ],
+      },
+    }),
+    new Date('2026-02-04T12:00:00.000Z'),
+  );
+  assert.deepEqual(shiftedRename.details.founders, [
+    { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St', role: 'CEO' },
+    { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' },
+  ]);
+
+  // If the prior founder was replaced in another tab, rename metadata must not steal the new founder's attributes.
+  await saveStartupProfile(
+    db,
+    OWNER,
+    input({ details: { founders: [{ name: 'Taylor Founder', email: 'taylor@example.test' }, { name: 'Jordan Founder' }] } }),
+    new Date('2026-02-05T12:00:00.000Z'),
+  );
+  const noSteal = await saveStartupProfile(
+    db,
+    OWNER,
+    input({ details: { founders: [{ name: 'Avery Founder', previousName: 'Avry Founder', previousIndex: 0 }, { name: 'Jordan Founder' }] } }),
+    new Date('2026-02-06T12:00:00.000Z'),
+  );
+  assert.deepEqual(noSteal.details.founders, [
+    { name: 'Avery Founder' },
+    { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' },
+  ]);
+
+  // Duplicate-name disambiguation via previousIndex preserves each founder's attributes.
+  await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      details: {
+        founders: [
+          { name: 'Alex Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' },
+          { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' },
+        ],
+      },
+    }),
+    new Date('2026-02-07T12:00:00.000Z'),
+  );
+  const disambiguated = await saveStartupProfile(
+    db,
+    OWNER,
+    input({ details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim' }] } }),
+    new Date('2026-02-08T12:00:00.000Z'),
+  );
+  assert.deepEqual(disambiguated.details.founders, [
+    { name: 'Alex A. Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' },
+    { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' },
+  ]);
+
+  // Concurrent prepend makes a stale previousIndex miss its target across duplicate names: reject cleanly instead of picking arbitrarily.
+  await saveStartupProfile(
+    db,
+    OWNER,
+    input({
+      details: {
+        founders: [
+          { name: 'Sam Lee', email: 'sam@example.test' },
+          { name: 'Alex Kim', email: 'alex1@example.test' },
+          { name: 'Alex Kim', email: 'alex2@example.test' },
+        ],
+      },
+    }),
+    new Date('2026-02-09T12:00:00.000Z'),
+  );
+  await assert.rejects(
+    saveStartupProfile(
+      db,
+      OWNER,
+      input({ details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }] } }),
+      new Date('2026-02-10T12:00:00.000Z'),
+    ),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400,
+  );
+
+  // Explicit isNew skips fallback inheritance (even when an unused same-named founder exists) and stale founderBaseline fails closed with 409.
+  const addedSameName = await saveStartupProfile(
+    db,
+    OWNER,
+    input({ details: { founders: [{ name: 'Sam Lee' }, { name: 'Alex Kim', isNew: true }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 2 }] } }),
+    new Date('2026-02-11T12:00:00.000Z'),
+  );
+  assert.deepEqual(addedSameName.details.founders, [
+    { name: 'Sam Lee', email: 'sam@example.test' },
+    { name: 'Alex Kim' },
+    { name: 'Alex Kim', email: 'alex2@example.test' },
+  ]);
+  await assert.rejects(
+    saveStartupProfile(
+      db,
+      OWNER,
+      input({
+        founderBaseline: ['Alex Kim', 'Alex Kim'],
+        details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Sam Lee', isNew: true }] },
+      }),
+      new Date('2026-02-12T12:00:00.000Z'),
+    ),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
 });

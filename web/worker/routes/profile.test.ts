@@ -86,13 +86,13 @@ test('PUT /api/profile is owner-only, saves the profile, syncs company_settings 
   const response = await call(OWNER, 'PUT', '/api/profile', PROFILE);
   assert.equal(response.status, 200);
   const body = (await response.json()) as {
-    profile: { companyName: string; entityType: string; election83bDue: string; details: Record<string, unknown> };
+    profile: { companyName: string; entityType: string; election83bDue: string | null; details: Record<string, unknown> };
     editable: boolean;
     fieldMap: Record<string, string>;
   };
   assert.equal(body.profile.companyName, 'Harbor Labs, Inc.');
   assert.equal(body.profile.entityType, 'delaware-c-corporation');
-  assert.equal(body.profile.election83bDue, '2026-02-14');
+  assert.equal(body.profile.election83bDue, null);
   assert.equal(body.profile.details.incorporatorName, 'Avery Founder');
   assert.equal(body.editable, true);
   assert.equal(body.fieldMap.COMPANY_NAME, 'Harbor Labs, Inc.');
@@ -107,6 +107,43 @@ test('PUT /api/profile is owner-only, saves the profile, syncs company_settings 
   const undecided = await call(OWNER, 'PUT', '/api/profile', { entityType: 'undecided' });
   assert.equal(undecided.status, 200);
   assert.equal(sqlite.prepare('SELECT entity_type FROM company_settings ORDER BY id DESC LIMIT 1').get()?.entity_type, null);
+});
+
+test('PUT /api/profile derives 83(b) due date from explicit equity date and preserves founder attrs on rename (#217, #219)', async () => {
+  const { call } = room();
+  await call(OWNER, 'PUT', '/api/profile', {
+    formationDate: '2026-01-10',
+    details: {
+      founders: [
+        { name: 'Avry Founder', email: 'avery@example.test', mailingAddress: '100 Pine St' },
+        { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' },
+      ],
+    },
+  });
+
+  const withPurchase = await call(OWNER, 'PUT', '/api/profile', { details: { purchaseDate: '2026-01-20' } });
+  assert.equal(withPurchase.status, 200);
+  const purchaseBody = (await withPurchase.json()) as { profile: { election83bDue: string | null } };
+  assert.equal(purchaseBody.profile.election83bDue, '2026-02-19');
+
+  const withOverride = await call(OWNER, 'PUT', '/api/profile', { election83bDue: '2026-02-25' });
+  assert.equal(withOverride.status, 200);
+  assert.equal(((await withOverride.json()) as { profile: { election83bDue: string | null } }).profile.election83bDue, '2026-02-25');
+
+  const renamed = await call(OWNER, 'PUT', '/api/profile', {
+    details: {
+      founders: [
+        { name: 'Avery Founder', previousName: 'Avry Founder', previousIndex: 0 },
+        { name: 'Jordan Founder' },
+      ],
+    },
+  });
+  assert.equal(renamed.status, 200);
+  const renamedBody = (await renamed.json()) as { profile: { details: { founders: Array<Record<string, unknown>> } } };
+  assert.deepEqual(renamedBody.profile.details.founders, [
+    { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St' },
+    { name: 'Jordan Founder', email: 'jordan@example.test', mailingAddress: '200 Market St' },
+  ]);
 });
 
 test('PUT /api/profile rejects printed numbers with 422 and invalid input with 400', async () => {

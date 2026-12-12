@@ -98,10 +98,16 @@ import '../../styles/setup.css';
                 <input class="c-input" type="text" name="governingState" maxlength="80" placeholder="Delaware" />
               </label>
 
-              <label class="stp-field stp-field--wide">
-                <span class="t-caption">Founders (comma-separated names)</span>
-                <input class="c-input" type="text" name="founders" maxlength="400" placeholder="Avery Founder, Jordan Founder" />
-              </label>
+              <div class="stp-field stp-field--wide">
+                <div class="stp-founders__head">
+                  <span class="t-caption">Founders</span>
+                  <button type="button" class="c-button c-button--quiet" data-stp-add-founder>Add founder</button>
+                </div>
+                <div class="stp-founders" data-stp-founders></div>
+                <p class="t-caption stp-founders__hint">
+                  Edit a row to fix spelling and keep saved contact or equity dates. Use Remove and Add founder when replacing someone.
+                </p>
+              </div>
 
               <label class="stp-field">
                 <span class="t-caption">Vesting years</span>

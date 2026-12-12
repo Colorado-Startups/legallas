@@ -68,6 +68,8 @@ const previewEl = root.querySelector<HTMLElement>('[data-stp-preview]')!;
 const previewTitleEl = root.querySelector<HTMLElement>('[data-stp-preview-title]')!;
 const previewMetaEl = root.querySelector<HTMLElement>('[data-stp-preview-meta]')!;
 const previewBodyEl = root.querySelector<HTMLElement>('[data-stp-preview-body]')!;
+const foundersListEl = root.querySelector<HTMLElement>('[data-stp-founders]');
+const addFounderBtn = root.querySelector<HTMLButtonElement>('[data-stp-add-founder]');
 
 const EMBER_LABELS: Readonly<Record<EmberStatus, string>> = {
   unscheduled: '83(b) unscheduled',
@@ -78,6 +80,8 @@ const EMBER_LABELS: Readonly<Record<EmberStatus, string>> = {
 };
 
 let currentPayload: ProfilePayload | null = null;
+let formBaseline: FormBaseline | null = null;
+let activeFounderRows: FounderRowState[] | null = null;
 let currentTier: TierFilter = 'recommended';
 let searchQuery = '';
 const selectedPaths = new Set<string>();
@@ -95,18 +99,235 @@ function setMeter(pipsHost: HTMLElement, labelHost: HTMLElement, filled: number,
   labelHost.textContent = `${filled} of ${total} ${suffix}`;
 }
 
-export function founderNamesText(profile: StartupProfileView): string {
+export interface FounderRowState {
+  name: string;
+  previousName?: string;
+  previousIndex?: number;
+  metaHint?: string;
+}
+
+export interface FormBaseline {
+  fields: Record<string, string | number | null>;
+  details: Record<string, string | number | null>;
+  election83bFiled: boolean;
+  foundersText: string;
+  renderedFounders: Array<{ name: string; previousIndex: number }>;
+  founderBaseline: string[];
+}
+
+const FIELD_SPECS = [
+  { key: 'companyName', section: 'top', parse: normalizeText },
+  { key: 'entityType', section: 'top', parse: normalizeEntity },
+  { key: 'formationDate', section: 'top', parse: normalizeText },
+  { key: 'authorizedShares', section: 'top', parse: normalizeNum },
+  { key: 'registeredAgentName', section: 'top', parse: normalizeText },
+  { key: 'registeredAgentStreet', section: 'top', parse: normalizeText },
+  { key: 'principalStreet', section: 'top', parse: normalizeText },
+  { key: 'principalMailing', section: 'top', parse: normalizeText },
+  { key: 'incorporatorName', section: 'details', parse: normalizeText },
+  { key: 'governingState', section: 'details', parse: normalizeText },
+  { key: 'vestingYears', section: 'details', parse: normalizeNum },
+  { key: 'cliffMonths', section: 'details', parse: normalizeNum },
+  { key: 'optionPoolPct', section: 'details', parse: normalizeNum },
+  { key: 'targetRaiseUsd', section: 'details', parse: normalizeNum },
+  { key: 'valuationCapUsd', section: 'details', parse: normalizeNum },
+] as const;
+
+function normalizeText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function normalizeNum(value: unknown): number | string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : trimmed;
+}
+
+function normalizeEntity(value: unknown): string {
+  return normalizeText(value) ?? 'undecided';
+}
+
+export function founderNameList(profile: StartupProfileView): string[] {
   const founders: unknown = profile.details?.founders ?? profile.details?.founderNames;
-  if (typeof founders === 'string') return founders.trim();
-  if (!Array.isArray(founders)) return '';
+  if (typeof founders === 'string') {
+    return founders.split(',').map((name) => name.trim()).filter(Boolean);
+  }
+  if (!Array.isArray(founders)) return [];
   return founders
     .map((f: unknown) => {
       if (typeof f === 'string') return f.trim();
       if (typeof f === 'object' && f !== null && 'name' in f && typeof f.name === 'string') return f.name.trim();
       return '';
     })
-    .filter(Boolean)
-    .join(', ');
+    .filter(Boolean);
+}
+
+export function founderNamesText(profile: StartupProfileView): string {
+  const founders: unknown = profile.details?.founders ?? profile.details?.founderNames;
+  if (typeof founders === 'string') return founders.trim();
+  return founderNameList(profile).join(', ');
+}
+
+export function baselineFromProfile(profile: StartupProfileView): FormBaseline {
+  const fields: Record<string, string | number | null> = {};
+  const details: Record<string, string | number | null> = {};
+  const rawProfile = profile as unknown as Record<string, unknown>;
+  const rawDetails = profile.details ?? {};
+  for (const spec of FIELD_SPECS) {
+    if (spec.section === 'top') fields[spec.key] = spec.parse(rawProfile[spec.key]);
+    else details[spec.key] = spec.parse(rawDetails[spec.key]);
+  }
+  const rawFounders: unknown = profile.details?.founders ?? profile.details?.founderNames;
+  const founderBaseline = Array.isArray(rawFounders)
+    ? rawFounders.map((entry) =>
+        typeof entry === 'string'
+          ? entry.trim()
+          : typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string'
+            ? entry.name.trim()
+            : '',
+      )
+    : founderNameList(profile);
+  const renderedFounders = founderRowsFromProfile(profile).map((row) => ({
+    name: row.name,
+    previousIndex: row.previousIndex!,
+  }));
+  return {
+    fields,
+    details,
+    election83bFiled: Boolean(profile.election83bFiled),
+    foundersText: founderNamesText(profile),
+    renderedFounders,
+    founderBaseline,
+  };
+}
+
+function captureFormBaseline(profile: StartupProfileView, filedBox: HTMLInputElement | null): FormBaseline {
+  const baseline = baselineFromProfile(profile);
+  if (typeof FormData !== 'undefined' && typeof HTMLFormElement !== 'undefined' && formEl instanceof HTMLFormElement) {
+    const rendered = new FormData(formEl);
+    for (const spec of FIELD_SPECS) {
+      const raw = rendered.get(spec.key);
+      if (raw === null) continue;
+      if (spec.section === 'top') baseline.fields[spec.key] = spec.parse(raw);
+      else baseline.details[spec.key] = spec.parse(raw);
+    }
+    if (filedBox) baseline.election83bFiled = Boolean(filedBox.checked);
+  }
+  return baseline;
+}
+
+const FOUNDER_DATE_KEYS = [
+  'equityTransferDate',
+  'equity_transfer_date',
+  'transferDate',
+  'transfer_date',
+  'stockPurchaseDate',
+  'stock_purchase_date',
+  'founderStockPurchaseDate',
+  'founder_stock_purchase_date',
+  'purchaseDate',
+  'purchase_date',
+  'equityIssuanceDate',
+  'equity_issuance_date',
+  'stockIssuanceDate',
+  'stock_issuance_date',
+  'issuanceDate',
+  'issuance_date',
+  'issueDate',
+  'issue_date',
+] as const;
+
+function founderMetaHint(entry: unknown): string {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return '';
+  const record = entry as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof record.email === 'string' && record.email.trim()) parts.push(record.email.trim());
+  if (typeof record.mailingAddress === 'string' && record.mailingAddress.trim()) parts.push(record.mailingAddress.trim());
+  for (const key of FOUNDER_DATE_KEYS) {
+    const val = record[key];
+    if (typeof val === 'string' && val.trim()) {
+      parts.push(`equity ${val.trim()}`);
+      break;
+    }
+  }
+  if (parts.length > 0) return parts.join(' · ');
+  const hasExtra = Object.entries(record).some(([k, v]) => k !== 'name' && v !== undefined && v !== null && v !== '');
+  return hasExtra ? 'Saved details attached' : '';
+}
+
+export function founderRowsFromProfile(profile: StartupProfileView): FounderRowState[] {
+  const raw: unknown = profile.details?.founders ?? profile.details?.founderNames;
+  if (typeof raw === 'string') {
+    return raw
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean)
+      .map((name, i) => ({ name, previousName: name, previousIndex: i }));
+  }
+  if (!Array.isArray(raw)) return [];
+  const rows: FounderRowState[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    const name =
+      typeof entry === 'string'
+        ? entry.trim()
+        : typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string'
+          ? entry.name.trim()
+          : '';
+    if (!name) continue;
+    const metaHint = founderMetaHint(entry);
+    rows.push({ name, previousName: name, previousIndex: i, ...(metaHint ? { metaHint } : {}) });
+  }
+  return rows;
+}
+
+function renderFounderRows(editable = Boolean(currentPayload?.editable)): void {
+  if (!foundersListEl) return;
+  const rows = activeFounderRows ?? [];
+  if (rows.length === 0) {
+    foundersListEl.replaceChildren(el('p', { class: 't-caption stp-founders__hint' }, 'No founders added yet.'));
+    return;
+  }
+  foundersListEl.replaceChildren(
+    ...rows.map((row, index) => {
+      const input = el('input', {
+        class: 'c-input',
+        type: 'text',
+        maxlength: '160',
+        placeholder: 'Avery Founder',
+        'aria-label': `Founder ${index + 1} name`,
+        'data-stp-founder-name': String(index),
+      });
+      input.value = row.name;
+      input.disabled = !editable;
+      input.addEventListener('input', () => {
+        row.name = input.value;
+      });
+
+      const removeBtn = el(
+        'button',
+        { type: 'button', class: 'c-button c-button--quiet', 'data-stp-founder-remove': String(index) },
+        'Remove',
+      );
+      removeBtn.disabled = !editable;
+      removeBtn.addEventListener('click', () => {
+        activeFounderRows?.splice(index, 1);
+        renderFounderRows(editable);
+      });
+
+      const children: HTMLElement[] = [input, removeBtn];
+      if (row.metaHint) {
+        children.push(el('p', { class: 't-caption stp-founder__meta' }, row.metaHint));
+      }
+      return el('div', { class: 'stp-founder', 'data-stp-founder-row': String(index) }, ...children);
+    }),
+  );
 }
 
 function hydrateForm(payload: ProfilePayload): void {
@@ -125,7 +346,6 @@ function hydrateForm(payload: ProfilePayload): void {
   setVal('principalMailing', profile.principalMailing);
   setVal('incorporatorName', profile.details.incorporatorName as string | null | undefined);
   setVal('governingState', profile.details.governingState as string | null | undefined);
-  setVal('founders', founderNamesText(profile));
   setVal('vestingYears', profile.details.vestingYears as number | string | null | undefined);
   setVal('cliffMonths', profile.details.cliffMonths as number | string | null | undefined);
   setVal('optionPoolPct', profile.details.optionPoolPct as number | string | null | undefined);
@@ -134,6 +354,10 @@ function hydrateForm(payload: ProfilePayload): void {
 
   const filedBox = formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null;
   if (filedBox) filedBox.checked = profile.election83bFiled;
+  activeFounderRows = founderRowsFromProfile(profile);
+  renderFounderRows(editable);
+  if (addFounderBtn) addFounderBtn.disabled = !editable;
+  formBaseline = captureFormBaseline(profile, filedBox);
 
   emberEl.setAttribute('data-ember', profile.emberStatus);
   const dueNote = profile.election83bDue && !profile.election83bFiled ? ` (due ${profile.election83bDue})` : '';
@@ -294,52 +518,101 @@ function renderList(): void {
   );
 }
 
-function foundersPayload(foundersRaw: string, currentProfile?: StartupProfileView | null): StartupFounder[] | undefined {
-  const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
-  if (currentProfile) {
-    const currentNames = founderNamesText(currentProfile);
-    if (foundersRaw === currentNames || names.join(', ') === currentNames) return undefined;
+export function foundersPayloadFromRows(
+  rows: readonly FounderRowState[],
+  baseline?: FormBaseline | null,
+): StartupFounder[] | undefined {
+  const active = rows
+    .map((row) => ({ ...row, name: row.name.trim() }))
+    .filter((row) => row.name !== '');
+  if (baseline) {
+    const unchanged =
+      active.length === baseline.renderedFounders.length &&
+      active.every(
+        (row, i) =>
+          row.name === baseline.renderedFounders[i]!.name &&
+          row.previousIndex === baseline.renderedFounders[i]!.previousIndex,
+      );
+    if (unchanged) return undefined;
   }
+  const baseCounts = new Map<string, number>();
+  const prevSource = baseline
+    ? baseline.renderedFounders.map((row) => row.name)
+    : rows.flatMap((row) => (row.previousName ? [row.previousName] : []));
+  for (const baseName of prevSource) {
+    const key = baseName.toLowerCase();
+    baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
+  }
+  return active.map((row): StartupFounder => {
+    if (row.previousIndex === undefined) {
+      return { name: row.name, isNew: true };
+    }
+    if (row.previousName !== undefined) {
+      const prevKey = row.previousName.trim().toLowerCase();
+      if (row.name !== row.previousName || (baseCounts.get(prevKey) ?? 0) > 1) {
+        return { name: row.name, previousName: row.previousName, previousIndex: row.previousIndex };
+      }
+    }
+    return { name: row.name };
+  });
+}
+
+function foundersPayload(
+  foundersRaw: string,
+  currentProfile?: StartupProfileView | null,
+  baseline?: FormBaseline | null,
+): StartupFounder[] | undefined {
+  const names = foundersRaw.split(',').map((name) => name.trim()).filter(Boolean);
+  const baseText = baseline ? baseline.foundersText : currentProfile ? founderNamesText(currentProfile) : null;
+  if (baseText !== null && (foundersRaw === baseText || names.join(', ') === baseText)) return undefined;
+  // Flat comma-separated strings carry no per-founder identity; never guess renames by similarity.
   return names.map((name) => ({ name }));
 }
 
 export function readFormPayload(
   data: Pick<FormData, 'get'> = new FormData(formEl),
-  election83bFiled = Boolean((formEl.elements.namedItem('election83bFiled') as HTMLInputElement | null)?.checked),
+  election83bFiled = Boolean((formEl?.elements?.namedItem('election83bFiled') as HTMLInputElement | null)?.checked),
   currentProfile: StartupProfileView | null | undefined = currentPayload?.profile,
+  baseline: FormBaseline | null | undefined = currentProfile && currentProfile === currentPayload?.profile && formBaseline
+    ? formBaseline
+    : currentProfile
+      ? baselineFromProfile(currentProfile)
+      : null,
+  founderRows: readonly FounderRowState[] | null | undefined = data.get('founders') === null &&
+  currentProfile &&
+  currentProfile === currentPayload?.profile
+    ? activeFounderRows
+    : null,
 ): Record<string, unknown> {
-  const str = (key: string) => {
-    const val = data.get(key);
-    return typeof val === 'string' ? val.trim() : '';
-  };
-  const numOrNull = (key: string) => {
-    const raw = str(key);
-    if (!raw) return null;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : raw;
-  };
-  const founders = foundersPayload(str('founders'), currentProfile);
-  return {
-    companyName: str('companyName') || null,
-    entityType: str('entityType') || 'undecided',
-    formationDate: str('formationDate') || null,
-    authorizedShares: numOrNull('authorizedShares'),
-    registeredAgentName: str('registeredAgentName') || null,
-    registeredAgentStreet: str('registeredAgentStreet') || null,
-    principalStreet: str('principalStreet') || null,
-    principalMailing: str('principalMailing') || null,
-    election83bFiled,
-    details: {
-      incorporatorName: str('incorporatorName') || null,
-      governingState: str('governingState') || null,
-      ...(founders === undefined ? {} : { founders }),
-      vestingYears: numOrNull('vestingYears'),
-      cliffMonths: numOrNull('cliffMonths'),
-      optionPoolPct: numOrNull('optionPoolPct'),
-      targetRaiseUsd: numOrNull('targetRaiseUsd'),
-      valuationCapUsd: numOrNull('valuationCapUsd'),
-    },
-  };
+  const out: Record<string, unknown> = {};
+  const detailsOut: Record<string, unknown> = {};
+  for (const spec of FIELD_SPECS) {
+    const raw = data.get(spec.key);
+    if (raw === null) continue;
+    const val = spec.parse(raw);
+    const baseVal = spec.section === 'top' ? baseline?.fields[spec.key] : baseline?.details[spec.key];
+    if (!baseline || val !== baseVal) {
+      if (spec.section === 'top') out[spec.key] = val;
+      else detailsOut[spec.key] = val;
+    }
+  }
+  const filed = Boolean(election83bFiled);
+  if (!baseline || filed !== baseline.election83bFiled) {
+    out.election83bFiled = filed;
+  }
+  const rawFounders = data.get('founders');
+  const founders =
+    typeof rawFounders === 'string'
+      ? foundersPayload(rawFounders.trim(), currentProfile, baseline)
+      : founderRows
+        ? foundersPayloadFromRows(founderRows, baseline)
+        : undefined;
+  if (founders !== undefined) {
+    detailsOut.founders = founders;
+    if (baseline) out.founderBaseline = baseline.founderBaseline;
+  }
+  if (Object.keys(detailsOut).length > 0) out.details = detailsOut;
+  return out;
 }
 
 async function saveProfile(event: Event): Promise<void> {
@@ -363,9 +636,11 @@ async function saveProfile(event: Event): Promise<void> {
       profileStatusEl.textContent =
         res.status === 422
           ? 'Blocked: remove printed IDs or tax numbers before saving.'
-          : body.error === 'ambiguous_founders'
-            ? 'Cannot match founders with the same name here; update founders in Proposals.'
-            : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
+          : body.error === 'stale_founders'
+            ? 'Founders changed in another tab; reload and try again.'
+            : body.error === 'ambiguous_founders'
+              ? 'Cannot match founders with the same name here; update founders in Proposals.'
+              : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
       return;
     }
     currentPayload = body;
@@ -512,6 +787,14 @@ async function init(): Promise<void> {
   renderList();
 
   formEl.addEventListener('submit', (e) => void saveProfile(e));
+  addFounderBtn?.addEventListener('click', () => {
+    if (!currentPayload?.editable) return;
+    activeFounderRows ??= [];
+    activeFounderRows.push({ name: '' });
+    renderFounderRows(true);
+    const inputs = foundersListEl?.querySelectorAll<HTMLInputElement>('[data-stp-founder-name]');
+    inputs?.[inputs.length - 1]?.focus();
+  });
   savePacketBtn.addEventListener('click', () => void saveSelectedPacket());
   downloadPacketBtn.addEventListener('click', () => void downloadCombinedPacket());
   root.querySelector<HTMLButtonElement>('[data-stp-select-recommended]')!.addEventListener('click', () => {
