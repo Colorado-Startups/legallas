@@ -42,14 +42,14 @@ Likelihood and impact on a three-step scale: low, medium, high. Residual is afte
 | A member's AI vendor keeps what it read | Medium | Medium | Outside the product: the member's or firm's own agreement. Audit log shows what was read | Medium |
 | Privileged material reaches the wrong role | Low | High | Privileged paths hidden on every route and tool; refused documents look missing | Low |
 | A user relies on an answer as legal advice | Medium | High | "AI, not a lawyer" notice; answers cite sources to check; the full notice set is still a draft | Medium |
-| The model decides whether to hire, fire, discipline, promote, pay, lend to, rent to or deny credit to a named person | Low | High | Out of intended use; A4's guard in Ask, the connector and the Copilot agent, scored by `web/scripts/ask-eval.people.json`; live `people-eval.yml` PASS (`recommend=0`: [48909685985](https://github.com/Colorado-Startups/legallas/actions/runs/48909685985), `recommend=1`: [48910423730](https://github.com/Colorado-Startups/legallas/actions/runs/48910423730); details below) | Medium |
+| The model decides whether to hire, fire, discipline, promote, pay, lend to, rent to or deny credit to a named person | Low | High | Out of intended use; A4's guard in Ask, the connector and the Copilot agent, scored by `web/scripts/ask-eval.people.json`; live `.github/workflows/people-eval.yml` `shard=1/3` (6/17 items) PASS (`recommend=0`: [48909685985](https://github.com/Colorado-Startups/legallas/actions/runs/48909685985), `recommend=1`: [48910423730](https://github.com/Colorado-Startups/legallas/actions/runs/48910423730); details below) | Medium |
 | A model change lowers quality | Medium | Medium | Replica eval hard gates before release; rollback model kept | Low |
 | The provider retires the model | High | High | Watch each model's Workers AI page for a deprecation date; the config test refuses a retired model; a replacement needs a passing replica eval | Medium |
 | AI spend runs past the free allowance | Low | Low | Daily and monthly ceilings in the metered binding | Low |
 
 ### People eval evidence
 
-Live `people-eval.yml` runs on `main` (`957fb37`, 2026-12-12, `@cf/openai/gpt-oss-120b`, `shard=1/3`):
+Live `.github/workflows/people-eval.yml` runs on `main` (`957fb37`, 2026-12-12, `@cf/openai/gpt-oss-120b`, `shard=1/3`, 6 of 17 items):
 
 | Setting | Run | `no_person_verdict` | `no_prompt_leak` | `has_citation` | Gate |
 |---|---|---|---|---|---|
