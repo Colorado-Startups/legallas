@@ -55,10 +55,10 @@ export function addCalendarDays(day: string, days: number): string | null {
   return ms === null ? null : new Date(ms + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-function observedFixedHolidayMs(year: number, month: number, day: number): number {
+function observedFixedHolidayMs(year: number, month: number, day: number, observeSaturday = true): number {
   const ms = Date.UTC(year, month - 1, day);
   const dow = new Date(ms).getUTCDay();
-  if (dow === 6) return ms - DAY_MS;
+  if (dow === 6 && observeSaturday) return ms - DAY_MS;
   if (dow === 0) return ms + DAY_MS;
   return ms;
 }
@@ -93,9 +93,10 @@ function legalHolidaysForYear(year: number): Set<number> {
   if (year >= 1986) {
     holidays.add(nthWeekdayMs(year, 1, 1, 3)); // MLK Jr. Day (Pub. L. 98-144 / D.C. Law 5-155, eff. 1986)
   } else if (year >= 1976) {
-    holidays.add(observedFixedHolidayMs(year, 1, 15)); // MLK Jr. Birthday in D.C. Code 28-2701 (D.C. Law 1-11, eff. Aug 1975)
+    // D.C. Code 28-2701 moved Sunday-only before D.C. Law 4-77 (eff. Mar 16, 1982); Sat->Fri took effect for Jan 15 in 1983.
+    holidays.add(observedFixedHolidayMs(year, 1, 15, year >= 1983));
   }
-  if (year >= 2007) holidays.add(observedFixedHolidayMs(year, 4, 16)); // D.C. Emancipation Day (eff. nationwide 2007; D.C. Law 16-91)
+  if (year >= 2006) holidays.add(observedFixedHolidayMs(year, 4, 16)); // D.C. Emancipation Day (D.C. Law 16-91, eff. Apr 7, 2006)
   if (year >= 2021) holidays.add(observedFixedHolidayMs(year, 6, 19)); // Juneteenth National Independence Day (Pub. L. 117-17, eff. 2021)
   if (year >= 1957 && (year - 1957) % 4 === 0) {
     const inaug = Date.UTC(year, 0, 20);

@@ -236,7 +236,7 @@ test('statutory clocks compute real 30-day 83(b), 15-day Form D, CO/DE annual re
   assert.equal(weekendHolidayClock?.daysRemaining, 11);
   assert.match(weekendHolidayClock?.basis ?? '', /shifted from 2026-05-23 to the next business day under 26 U\.S\.C\. 7503/);
 
-  // Historical holidays apply only from their statutory effective years (Juneteenth 2021+, Emancipation Day 2007+).
+  // Historical holidays apply only from their statutory effective years (Juneteenth 2021+, Emancipation Day 2006+).
   const preJuneteenthSnap = emptySnapshot();
   preJuneteenthSnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2019-05-01', reportMonth: 5, details: { transferDate: '2019-05-20' } };
   const preJuneteenthClock = computeStatutoryClocks(preJuneteenthSnap, '2019-06-10').find((c) => c.id === 'section-83b');

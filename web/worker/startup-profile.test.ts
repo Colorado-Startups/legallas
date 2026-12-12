@@ -216,15 +216,17 @@ test('the 83(b) clock derives thirty calendar days from explicit transfer/purcha
   assert.deepEqual(await state('2019-05-01', '2019-06-01', false, null, { transferDate: '2019-05-20' }), { due: '2019-06-19', daysLeft: 18, status: 'open' });
   assert.deepEqual(await state('2021-05-01', '2021-06-01', false, null, { transferDate: '2021-05-19' }), { due: '2021-06-21', daysLeft: 20, status: 'open' });
   assert.deepEqual(await state('2024-05-01', '2024-06-01', false, null, { transferDate: '2024-05-20' }), { due: '2024-06-20', daysLeft: 19, status: 'open' });
-  // D.C. Emancipation Day (eff. 2007): 2005-03-16 (Fri Apr 15) and 2006-03-18 (Mon Apr 17) stay unshifted; 2007-03-17 (Mon Apr 16) and 2016-03-16 (observed Fri Apr 15) shift.
+  // D.C. Emancipation Day (D.C. Law 16-91, eff. Apr 7, 2006): 2005-03-16 (Fri Apr 15) stays unshifted; 2006-03-18 (observed Mon Apr 17), 2007-03-17 (Mon Apr 16), and 2016-03-16 (observed Fri Apr 15) shift.
   assert.deepEqual(await state('2005-03-01', '2005-04-01', false, null, { transferDate: '2005-03-16' }), { due: '2005-04-15', daysLeft: 14, status: 'open' });
-  assert.deepEqual(await state('2006-03-01', '2006-04-01', false, null, { transferDate: '2006-03-18' }), { due: '2006-04-17', daysLeft: 16, status: 'open' });
+  assert.deepEqual(await state('2006-03-01', '2006-04-01', false, null, { transferDate: '2006-03-18' }), { due: '2006-04-18', daysLeft: 17, status: 'open' });
   assert.deepEqual(await state('2007-03-01', '2007-04-01', false, null, { transferDate: '2007-03-17' }), { due: '2007-04-17', daysLeft: 16, status: 'open' });
   assert.deepEqual(await state('2016-03-01', '2016-04-01', false, null, { transferDate: '2016-03-16' }), { due: '2016-04-18', daysLeft: 17, status: 'open' });
-  // MLK Jr. Day: unshifted pre-1976 (1975-01-15), Jan 15 in DC 1976-1985 (1980-01-15 -> 1980-01-16, while 3rd Mon Jan 1982-01-18 stays), 3rd Mon Jan from 1986 (1986-01-20 -> 1986-01-21); 1985-01-20 Sun Inauguration Day observes Mon 1985-01-21 -> Tue 1985-01-22.
+  // MLK Jr. Day: unshifted pre-1976 (1975-01-15), Sunday-only rule 1976-1982 (1976-12-15 -> Fri 1977-01-14 stays, 1980-01-15 -> 1980-01-16 shifts, 1982-01-18 stays), Sat->Fri from D.C. Law 4-77 (1982-12-15 -> Fri 1983-01-14 shifts to Mon 1983-01-17), 3rd Mon Jan from 1986 (1986-01-20 -> 1986-01-21); 1985-01-20 Sun Inauguration Day observes Mon 1985-01-21 -> Tue 1985-01-22.
   assert.deepEqual(await state('1974-12-01', '1975-01-01', false, null, { transferDate: '1974-12-16' }), { due: '1975-01-15', daysLeft: 14, status: 'open' });
+  assert.deepEqual(await state('1976-12-01', '1977-01-01', false, null, { transferDate: '1976-12-15' }), { due: '1977-01-14', daysLeft: 13, status: 'open' });
   assert.deepEqual(await state('1979-12-01', '1980-01-01', false, null, { transferDate: '1979-12-16' }), { due: '1980-01-16', daysLeft: 15, status: 'open' });
   assert.deepEqual(await state('1981-12-01', '1982-01-01', false, null, { transferDate: '1981-12-19' }), { due: '1982-01-18', daysLeft: 17, status: 'open' });
+  assert.deepEqual(await state('1982-12-01', '1983-01-01', false, null, { transferDate: '1982-12-15' }), { due: '1983-01-17', daysLeft: 16, status: 'open' });
   assert.deepEqual(await state('1984-12-01', '1985-01-01', false, null, { transferDate: '1984-12-22' }), { due: '1985-01-22', daysLeft: 21, status: 'open' });
   assert.deepEqual(await state('1985-12-01', '1986-01-01', false, null, { transferDate: '1985-12-21' }), { due: '1986-01-21', daysLeft: 20, status: 'open' });
   // Uniform Monday Holiday Act (1971) & Veterans Day (4th Mon Oct 1971-1977, Nov 11 otherwise) & Inauguration Day (2017-01-20 -> 2017-01-23).
