@@ -424,8 +424,7 @@ export function buildAtelierBlueprintSvgDescriptor(
     const pct = tier ? tier.pct : 0;
     const selected = selectedWingId === spec.id;
     const classes = ['atelier-wing', `atelier-wing--${state}`];
-    if (state === 'gap') classes.push('c-fog');
-    if (selected) classes.push('c-select');
+    if (selected) classes.push('atelier-wing--selected');
 
     return {
       id: spec.id,

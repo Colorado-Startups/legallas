@@ -173,8 +173,10 @@ function bindBatchControls(ctrl: BatchControls, checkboxes: HTMLInputElement[]):
       syncState();
       return;
     }
-    ctrl.noteEl.textContent = batchSummary(res.value.approved, res.value.rejected, res.value.failed, ctrl.noun);
+    const summary = batchSummary(res.value.approved, res.value.rejected, res.value.failed, ctrl.noun);
+    ctrl.noteEl.textContent = summary;
     await ctrl.onDone();
+    ctrl.noteEl.textContent = summary;
   };
 
   ctrl.approveBtn.onclick = () => void runBatch('approve');

@@ -2,10 +2,9 @@
 // Formation Packet and template saveback route (POST /api/setup/packet). Owner-only (setCompany).
 // room.ts has already verified Access, loaded the member row, and enforced same-origin headers on writes.
 import { canPerform } from '../auth.ts';
-import { readLimited } from '../comments.ts';
 import type { RequestContext } from '../env.ts';
 import { sanitizeUploadName } from '../files-upload.ts';
-import { errorJson, json } from '../http.ts';
+import { errorJson, json, readLimited } from '../http.ts';
 import { holdsPrintedNumber } from '../printed-number.ts';
 import type { Route } from '../router.ts';
 import { templatePath as allowTemplatePath } from '../../src/scripts/template-page-model.ts';
