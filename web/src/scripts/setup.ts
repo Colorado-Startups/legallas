@@ -111,7 +111,8 @@ export interface FormBaseline {
   details: Record<string, string | number | null>;
   election83bFiled: boolean;
   foundersText: string;
-  founders: string[];
+  renderedFounders: Array<{ name: string; previousIndex: number }>;
+  founderBaseline: string[];
 }
 
 const FIELD_SPECS = [
@@ -182,12 +183,27 @@ export function baselineFromProfile(profile: StartupProfileView): FormBaseline {
     if (spec.section === 'top') fields[spec.key] = spec.parse(rawProfile[spec.key]);
     else details[spec.key] = spec.parse(rawDetails[spec.key]);
   }
+  const rawFounders: unknown = profile.details?.founders ?? profile.details?.founderNames;
+  const founderBaseline = Array.isArray(rawFounders)
+    ? rawFounders.map((entry) =>
+        typeof entry === 'string'
+          ? entry.trim()
+          : typeof entry === 'object' && entry !== null && 'name' in entry && typeof entry.name === 'string'
+            ? entry.name.trim()
+            : '',
+      )
+    : founderNameList(profile);
+  const renderedFounders = founderRowsFromProfile(profile).map((row) => ({
+    name: row.name,
+    previousIndex: row.previousIndex!,
+  }));
   return {
     fields,
     details,
     election83bFiled: Boolean(profile.election83bFiled),
     foundersText: founderNamesText(profile),
-    founders: founderNameList(profile),
+    renderedFounders,
+    founderBaseline,
   };
 }
 
@@ -511,18 +527,27 @@ export function foundersPayloadFromRows(
     .filter((row) => row.name !== '');
   if (baseline) {
     const unchanged =
-      active.length === baseline.founders.length &&
-      active.every((row, i) => row.name === baseline.founders[i] && row.previousIndex === i);
+      active.length === baseline.renderedFounders.length &&
+      active.every(
+        (row, i) =>
+          row.name === baseline.renderedFounders[i]!.name &&
+          row.previousIndex === baseline.renderedFounders[i]!.previousIndex,
+      );
     if (unchanged) return undefined;
   }
   const baseCounts = new Map<string, number>();
-  const prevSource = baseline ? baseline.founders : rows.flatMap((row) => (row.previousName ? [row.previousName] : []));
+  const prevSource = baseline
+    ? baseline.renderedFounders.map((row) => row.name)
+    : rows.flatMap((row) => (row.previousName ? [row.previousName] : []));
   for (const baseName of prevSource) {
     const key = baseName.toLowerCase();
     baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
   }
   return active.map((row): StartupFounder => {
-    if (row.previousIndex !== undefined && row.previousName !== undefined) {
+    if (row.previousIndex === undefined) {
+      return { name: row.name, isNew: true };
+    }
+    if (row.previousName !== undefined) {
       const prevKey = row.previousName.trim().toLowerCase();
       if (row.name !== row.previousName || (baseCounts.get(prevKey) ?? 0) > 1) {
         return { name: row.name, previousName: row.previousName, previousIndex: row.previousIndex };
@@ -582,7 +607,12 @@ export function readFormPayload(
       : founderRows
         ? foundersPayloadFromRows(founderRows, baseline)
         : undefined;
-  if (founders !== undefined) detailsOut.founders = founders;
+  if (founders !== undefined) {
+    detailsOut.founders = founders;
+    if (baseline && typeof rawFounders !== 'string' && founders.some((f) => f.previousIndex !== undefined)) {
+      out.founderBaseline = baseline.founderBaseline;
+    }
+  }
   if (Object.keys(detailsOut).length > 0) out.details = detailsOut;
   return out;
 }
@@ -608,9 +638,11 @@ async function saveProfile(event: Event): Promise<void> {
       profileStatusEl.textContent =
         res.status === 422
           ? 'Blocked: remove printed IDs or tax numbers before saving.'
-          : body.error === 'ambiguous_founders'
-            ? 'Cannot match founders with the same name here; update founders in Proposals.'
-            : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
+          : body.error === 'stale_founders'
+            ? 'Founders changed in another tab; reload and try again.'
+            : body.error === 'ambiguous_founders'
+              ? 'Cannot match founders with the same name here; update founders in Proposals.'
+              : `Could not save (${body.field ?? body.error ?? 'invalid input'}).`;
       return;
     }
     currentPayload = body;

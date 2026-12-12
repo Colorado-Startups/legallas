@@ -22,9 +22,10 @@ export interface StartupFounder {
   purchaseDate?: string | null;
   issuanceDate?: string | null;
   issueDate?: string | null;
-  /** Transient rename hints used during mergeFounders and stripped before saving. */
+  /** Transient matching/baseline hints used during mergeFounders and stripped before saving. */
   previousName?: string;
   previousIndex?: number;
+  isNew?: boolean;
   [key: string]: unknown;
 }
 
@@ -98,6 +99,7 @@ export interface StartupProfileInput {
   einStatus?: EinStatus;
   election83bDue?: string | null;
   election83bFiled?: boolean;
+  founderBaseline?: string[];
   details?: StartupProfileDetails;
 }
 
@@ -111,9 +113,9 @@ export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: 'inval
 
 export class ProfileSaveError extends Error {
   readonly field = 'details';
-  readonly code: 'details_too_large' | 'ambiguous_founders';
-  readonly status: 400;
-  constructor(code: 'details_too_large' | 'ambiguous_founders', status: 400) {
+  readonly code: 'details_too_large' | 'ambiguous_founders' | 'stale_founders';
+  readonly status: 400 | 409;
+  constructor(code: 'details_too_large' | 'ambiguous_founders' | 'stale_founders', status: 400 | 409) {
     super(code);
     this.name = 'ProfileSaveError';
     this.code = code;
@@ -245,11 +247,12 @@ const EQUITY_EVENT_DATE_KEYS = [
 ] as const;
 
 function recordEventDate(record: Record<string, unknown>): string | null {
+  let earliest: string | null = null;
   for (const key of EQUITY_EVENT_DATE_KEYS) {
     const value = record[key];
-    if (isDay(value)) return value;
+    if (isDay(value) && (earliest === null || value < earliest)) earliest = value;
   }
-  return null;
+  return earliest;
 }
 
 function equityEventDate(details: StartupProfileDetails): string | null {
@@ -485,6 +488,7 @@ const COLUMN_KEYS = new Set([
   'einStatus', 'ein_status',
   'election83bDue', 'election_83b_due',
   'election83bFiled', 'election_83b_filed',
+  'founderBaseline', 'founder_baseline',
   'details', 'profileJson', 'profile_json',
 ]);
 
@@ -569,6 +573,14 @@ export function parseProfileInput(raw: Record<string, unknown>, today: string): 
   if (filed.present) {
     if (typeof filed.value === 'boolean') input.election83bFiled = filed.value;
     else return invalid('election83bFiled');
+  }
+
+  const base = sent(raw, 'founderBaseline', 'founder_baseline');
+  if (base.present) {
+    if (!Array.isArray(base.value) || base.value.length > 50 || !base.value.every((v) => typeof v === 'string' && v.length <= 160)) {
+      return invalid('founderBaseline');
+    }
+    input.founderBaseline = base.value.map((v) => v.trim());
   }
 
   const details: StartupProfileDetails = {};
@@ -692,7 +704,7 @@ const isNameOnlyFounder = (entry: unknown): boolean =>
 const hasFounderAttrs = (entry: unknown): boolean =>
   typeof entry === 'object' && entry !== null && !Array.isArray(entry) && Object.entries(entry).some(([k, v]) => k !== 'name' && v !== undefined && v !== null);
 
-const FOUNDER_MATCH_META_KEYS = new Set(['previousName', 'previousIndex']);
+const FOUNDER_MATCH_META_KEYS = new Set(['previousName', 'previousIndex', 'isNew']);
 
 function stripFounderMeta(entry: unknown): unknown {
   if (typeof entry === 'string') return entry;
@@ -704,15 +716,24 @@ function stripFounderMeta(entry: unknown): unknown {
   return out;
 }
 
-function founderMatchMeta(entry: unknown): { previousName: string; previousIndex: number | null; hasMeta: boolean } {
+function founderMatchMeta(entry: unknown): { previousName: string; previousIndex: number | null; isNew: boolean; hasMeta: boolean } {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-    return { previousName: '', previousIndex: null, hasMeta: false };
+    return { previousName: '', previousIndex: null, isNew: false, hasMeta: false };
   }
   const record = entry as Record<string, unknown>;
   const previousName = typeof record.previousName === 'string' ? record.previousName.trim().toLowerCase() : '';
   const rawIdx = record.previousIndex;
   const previousIndex = typeof rawIdx === 'number' && Number.isInteger(rawIdx) && rawIdx >= 0 ? rawIdx : null;
-  return { previousName, previousIndex, hasMeta: previousName !== '' || previousIndex !== null };
+  const isNew = record.isNew === true;
+  return { previousName, previousIndex, isNew, hasMeta: isNew || previousName !== '' || previousIndex !== null };
+}
+
+function founderKeySequenceMatch(existing: readonly unknown[], baseline: readonly string[]): boolean {
+  if (existing.length !== baseline.length) return false;
+  for (let i = 0; i < existing.length; i += 1) {
+    if (founderMergeKey(existing[i]) !== baseline[i]!.trim().toLowerCase()) return false;
+  }
+  return true;
 }
 
 function countFounderKeys(entries: readonly unknown[], skip?: ReadonlySet<number>): { counts: Map<string, number>; attrs: Map<string, boolean> } {
@@ -744,22 +765,27 @@ function matchUniqueByKey(
   return existing.findIndex((candidate, j) => !used.has(j) && founderMergeKey(candidate) === key);
 }
 
-function mergeFounders(existing: unknown, incoming: unknown): unknown {
+function mergeFounders(existing: unknown, incoming: unknown, founderBaseline?: readonly string[]): unknown {
   if (!Array.isArray(incoming)) return incoming;
   const cleaned = incoming.map(stripFounderMeta);
-  if (!Array.isArray(existing) || existing.length === 0) return cleaned;
-
-  const { counts: existingCounts, attrs: existingAttrs } = countFounderKeys(existing);
   const metaList = incoming.map(founderMatchMeta);
+  const existingList = Array.isArray(existing) ? existing : [];
+  if (founderBaseline !== undefined && metaList.some((m) => m.previousIndex !== null) && !founderKeySequenceMatch(existingList, founderBaseline)) {
+    throw new ProfileSaveError('stale_founders', 409);
+  }
+  if (existingList.length === 0) return cleaned;
+
+  const { counts: existingCounts, attrs: existingAttrs } = countFounderKeys(existingList);
   const matchedIdx = new Array<number>(incoming.length).fill(-1);
   const used = new Set<number>();
 
-  // Pass 1: resolve entries carrying rename metadata (previousIndex / previousName).
+  // Pass 1: resolve entries carrying rename metadata (previousIndex / previousName); skip explicit new rows.
   const unresolvedPrevNameCounts = new Map<string, number>();
   for (let i = 0; i < incoming.length; i += 1) {
     const meta = metaList[i]!;
-    if (meta.previousIndex !== null && meta.previousIndex < existing.length && !used.has(meta.previousIndex)) {
-      if (!meta.previousName || founderMergeKey(existing[meta.previousIndex]) === meta.previousName) {
+    if (meta.isNew) continue;
+    if (meta.previousIndex !== null && meta.previousIndex < existingList.length && !used.has(meta.previousIndex)) {
+      if (!meta.previousName || founderMergeKey(existingList[meta.previousIndex]) === meta.previousName) {
         matchedIdx[i] = meta.previousIndex;
         used.add(meta.previousIndex);
         continue;
@@ -773,30 +799,29 @@ function mergeFounders(existing: unknown, incoming: unknown): unknown {
     }
   }
   for (let i = 0; i < incoming.length; i += 1) {
-    if (matchedIdx[i]! >= 0) continue;
     const meta = metaList[i]!;
-    if (!meta.previousName) continue;
-    const idx = matchUniqueByKey(existing, used, existingCounts, existingAttrs, unresolvedPrevNameCounts, meta.previousName, cleaned[i]);
+    if (meta.isNew || matchedIdx[i]! >= 0 || !meta.previousName) continue;
+    const idx = matchUniqueByKey(existingList, used, existingCounts, existingAttrs, unresolvedPrevNameCounts, meta.previousName, cleaned[i]);
     if (idx >= 0) {
       matchedIdx[i] = idx;
       used.add(idx);
     }
   }
 
-  // Pass 2: match remaining entries by current name (unrenamed entries first, then rename fallbacks).
-  const { counts: remExistingCounts, attrs: remExistingAttrs } = countFounderKeys(existing, used);
+  // Pass 2: match remaining entries by current name (unrenamed entries first, then rename fallbacks; never match isNew rows).
+  const { counts: remExistingCounts, attrs: remExistingAttrs } = countFounderKeys(existingList, used);
   const remIncomingCounts = new Map<string, number>();
   for (let i = 0; i < cleaned.length; i += 1) {
-    if (matchedIdx[i]! >= 0) continue;
+    if (metaList[i]!.isNew || matchedIdx[i]! >= 0) continue;
     const key = founderMergeKey(cleaned[i]);
     if (key) remIncomingCounts.set(key, (remIncomingCounts.get(key) ?? 0) + 1);
   }
   for (const wantMeta of [false, true]) {
     for (let i = 0; i < cleaned.length; i += 1) {
-      if (matchedIdx[i]! >= 0 || metaList[i]!.hasMeta !== wantMeta) continue;
+      if (metaList[i]!.isNew || matchedIdx[i]! >= 0 || metaList[i]!.hasMeta !== wantMeta) continue;
       const key = founderMergeKey(cleaned[i]);
       if (!key) continue;
-      const idx = matchUniqueByKey(existing, used, remExistingCounts, remExistingAttrs, remIncomingCounts, key, cleaned[i]);
+      const idx = matchUniqueByKey(existingList, used, remExistingCounts, remExistingAttrs, remIncomingCounts, key, cleaned[i]);
       if (idx >= 0) {
         matchedIdx[i] = idx;
         used.add(idx);
@@ -807,18 +832,18 @@ function mergeFounders(existing: unknown, incoming: unknown): unknown {
   return cleaned.map((clean, i) => {
     const idx = matchedIdx[i]!;
     if (idx < 0) return clean;
-    const prev = existing[idx];
+    const prev = existingList[idx];
     if (typeof prev !== 'object' || prev === null || Array.isArray(prev)) return clean;
     if (typeof clean === 'string') return { ...prev, name: clean.trim() };
     return typeof clean === 'object' && clean !== null && !Array.isArray(clean) ? { ...prev, ...definedEntries(clean as Record<string, unknown>) } : clean;
   });
 }
 
-function mergedDetails(current: StartupProfileDetails, incoming: StartupProfileDetails | undefined): StartupProfileDetails {
+function mergedDetails(current: StartupProfileDetails, incoming: StartupProfileDetails | undefined, founderBaseline?: readonly string[]): StartupProfileDetails {
   if (incoming === undefined) return current;
   const next: StartupProfileDetails = { ...current, ...definedEntries(incoming) };
   if (incoming.founders !== undefined) {
-    next.founders = mergeFounders(current.founders, incoming.founders) as StartupFounder[];
+    next.founders = mergeFounders(current.founders, incoming.founders, founderBaseline) as StartupFounder[];
   }
   return next;
 }
@@ -838,7 +863,7 @@ function mergedProfile(current: StoredProfile, input: StartupProfileInput): Stor
     einStatus: input.einStatus !== undefined ? input.einStatus : current.einStatus,
     election83bDue: input.election83bDue !== undefined ? input.election83bDue : current.election83bDue,
     election83bFiled: input.election83bFiled !== undefined ? input.election83bFiled : current.election83bFiled,
-    details: mergedDetails(current.details, input.details),
+    details: mergedDetails(current.details, input.details, input.founderBaseline),
   };
 }
 

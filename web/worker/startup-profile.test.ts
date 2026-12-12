@@ -215,6 +215,13 @@ test('the 83(b) clock derives thirty calendar days from explicit transfer/purcha
     }),
     { due: '2026-03-03', daysLeft: 26, status: 'open' },
   );
+  // When one founder has both purchaseDate and a later transferDate, the earlier key wins regardless of key order.
+  assert.deepEqual(
+    await state('2025-12-15', '2026-02-05', false, null, {
+      founders: [{ name: 'Avery Founder', transferDate: '2026-02-15', purchaseDate: '2026-02-01' }],
+    }),
+    { due: '2026-03-03', daysLeft: 26, status: 'open' },
+  );
   assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-20', { transferDate: '2026-01-05' }), { due: '2026-02-20', daysLeft: 19, status: 'open' });
 });
 
@@ -472,5 +479,30 @@ test('mergeFounders preserves attributes on rename via previousName/previousInde
       new Date('2026-02-10T12:00:00.000Z'),
     ),
     (err: unknown) => err instanceof ProfileSaveError && err.code === 'ambiguous_founders' && err.status === 400,
+  );
+
+  // Explicit isNew skips fallback inheritance (even when an unused same-named founder exists) and stale founderBaseline fails closed with 409.
+  const addedSameName = await saveStartupProfile(
+    db,
+    OWNER,
+    input({ details: { founders: [{ name: 'Sam Lee' }, { name: 'Alex Kim', isNew: true }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 2 }] } }),
+    new Date('2026-02-11T12:00:00.000Z'),
+  );
+  assert.deepEqual(addedSameName.details.founders, [
+    { name: 'Sam Lee', email: 'sam@example.test' },
+    { name: 'Alex Kim' },
+    { name: 'Alex Kim', email: 'alex2@example.test' },
+  ]);
+  await assert.rejects(
+    saveStartupProfile(
+      db,
+      OWNER,
+      input({
+        founderBaseline: ['Alex Kim', 'Alex Kim'],
+        details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Sam Lee', isNew: true }] },
+      }),
+      new Date('2026-02-12T12:00:00.000Z'),
+    ),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
   );
 });
