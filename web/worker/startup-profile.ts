@@ -577,7 +577,11 @@ export function parseProfileInput(raw: Record<string, unknown>, today: string): 
 
   const base = sent(raw, 'founderBaseline', 'founder_baseline');
   if (base.present) {
-    if (!Array.isArray(base.value) || base.value.length > 50 || !base.value.every((v) => typeof v === 'string' && v.length <= 160)) {
+    if (
+      !Array.isArray(base.value) ||
+      !base.value.every((v) => typeof v === 'string') ||
+      JSON.stringify(base.value).length > MAX_DETAILS_CHARS * 2
+    ) {
       return invalid('founderBaseline');
     }
     input.founderBaseline = base.value.map((v) => v.trim());

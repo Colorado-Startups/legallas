@@ -310,6 +310,29 @@ test('readFormPayload preserves founder attributes on row edit and creates fresh
   const savedHidden = await saveStartupProfile(db, owner, parsedUnrelated.value, new Date('2026-01-27T00:00:00.000Z'));
   assert.deepEqual(savedHidden.details.founders, [{ name: '', transferDate: '2026-01-10' }, { name: 'Jordan Founder' }]);
   assert.equal(savedHidden.election83bDue, '2026-02-09');
+
+  // Rosters larger than 50 names stay editable when removing a founder while still catching stale baselines.
+  const largeDb = testDb().db;
+  const largeSeed = await saveStartupProfile(
+    largeDb,
+    owner,
+    { details: { founders: Array.from({ length: 51 }, (_, i) => ({ name: `Founder ${i + 1}`, email: `f${i + 1}@example.test` })) } },
+    new Date('2026-01-27T00:00:00.000Z'),
+  );
+  const trimmedRows = founderRowsFromProfile(largeSeed);
+  trimmedRows.pop();
+  const trimPayload = readFormPayload(fd({}), false, largeSeed, undefined, trimmedRows);
+  assert.equal((trimPayload.founderBaseline as string[]).length, 51);
+  const parsedTrim = parseProfileInput(trimPayload, '2026-01-28');
+  assert.equal(parsedTrim.ok, true);
+  if (!parsedTrim.ok) throw new Error('expected valid >50-name baseline payload');
+  const trimmedSaved = await saveStartupProfile(largeDb, owner, parsedTrim.value, new Date('2026-01-28T00:00:00.000Z'));
+  assert.equal(trimmedSaved.details.founders?.length, 50);
+  assert.equal((trimmedSaved.details.founders?.[49] as Record<string, unknown>)?.email, 'f50@example.test');
+  await assert.rejects(
+    saveStartupProfile(largeDb, owner, parsedTrim.value, new Date('2026-01-29T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
 });
 
 test('duplicate founder names keep row identity, reject flat ambiguity and stale concurrent deletes cleanly (#219)', async () => {
