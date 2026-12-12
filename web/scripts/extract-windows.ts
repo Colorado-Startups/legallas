@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// PDF and image text on Windows, where LegallasExtract (macOS Vision) can't run: the text layer through the room's own
-// pdfjs-dist, and OCR through the Windows OCR API for pages whose layer can't be trusted, and for images. PowerShell 5.1
-// ships with every Windows and can reach that API, so nothing is installed. The rules for which pages go to OCR, and which
-// text wins, are PageTextExtractor.swift's, so a Windows founder's index reads like a Mac founder's. The one difference:
-// the Mac measures a page's ink to find a scan under a thin layer, and this asks instead whether the page holds an image.
+// PDF and image text via pdfjs-dist for text layers and built-in OS OCR for images and doubtful PDF pages:
+// PowerShell + Windows OCR on Windows, and osascript JXA + Apple Vision + PDFKit on macOS. On Linux or without an OS
+// engine, clean text layers still extract while pages needing OCR fail closed with ExtractorUnavailable.
+// The rules for which pages go to OCR, and which text wins, keep a Mac and Windows founder's index aligned: this reads
+// a page's PDF layer and asks whether the page holds an image to catch scans under a thin layer.
 //
 // stdout carries document text and goes nowhere but the parser. Errors carry a short code, never a file name or text.
 import { execFile, spawn } from 'node:child_process';
@@ -272,6 +272,153 @@ if ([string]::IsNullOrEmpty($env:LEGALLAS_OCR_PAGES)) {
 /** PowerShell's own arguments: it reads the whole script from stdin as one block, with no profile. */
 export const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-Command', '& ([scriptblock]::Create([Console]::In.ReadToEnd()))'];
 
+/** osascript reads the JXA script from stdin and receives file path, DPI and page numbers in `run(argv)`. */
+export const MACOS_OCR_ARGS = ['-l', 'JavaScript', '-'] as const;
+
+/**
+ * macOS Apple Vision + PDFKit OCR from osascript on stdin. Its file path, DPI and pages arrive through `argv`, never
+ * interpolated into JavaScript. Uses Vision accurate revision 2 (headless osascript stalls in the default ANE path).
+ */
+export const MACOS_OCR_SCRIPT = String.raw`
+ObjC.import('Foundation');
+ObjC.import('Vision');
+ObjC.import('PDFKit');
+ObjC.import('CoreGraphics');
+ObjC.import('ImageIO');
+
+function flattenOverWhite(cg) {
+  var alpha = Number($.CGImageGetAlphaInfo(cg));
+  if (alpha === 0 || alpha === 5 || alpha === 6) return null;
+  var w = Number($.CGImageGetWidth(cg));
+  var h = Number($.CGImageGetHeight(cg));
+  if (!(w > 0 && h > 0)) return null;
+  var cs = $.CGColorSpaceCreateWithName($.kCGColorSpaceSRGB);
+  var ctx = $.CGBitmapContextCreate(null, w, h, 8, 0, cs, 5);
+  $.CGColorSpaceRelease(cs);
+  if (!(Number($.CGBitmapContextGetWidth(ctx)) > 0)) return null;
+  try {
+    var rect = $.CGRectMake(0, 0, w, h);
+    $.CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
+    $.CGContextFillRect(ctx, rect);
+    $.CGContextDrawImage(ctx, rect, cg);
+    var out = $.CGBitmapContextCreateImage(ctx);
+    return Number($.CGImageGetWidth(out)) > 0 ? out : null;
+  } finally {
+    $.CGContextRelease(ctx);
+  }
+}
+
+function recognizeCg(cg, orientation) {
+  var flat = flattenOverWhite(cg);
+  var target = flat || cg;
+  try {
+    var req = $.VNRecognizeTextRequest.alloc.init;
+    req.recognitionLevel = $.VNRequestTextRecognitionLevelAccurate;
+    req.revision = 2;
+    req.usesLanguageCorrection = true;
+    req.recognitionLanguages = $.NSArray.arrayWithObject($('en-US'));
+    var handler = $.VNImageRequestHandler.alloc.initWithCGImageOrientationOptions(target, orientation || 1, $.NSDictionary.dictionary);
+    var err = Ref();
+    var ok = handler.performRequestsError($.NSArray.arrayWithObject(req), err);
+    if (!ok) throw new Error(err[0] ? ObjC.unwrap(err[0].localizedDescription) : 'ocr failed');
+    var obs = req.results;
+    var lines = [];
+    if (obs) {
+      for (var i = 0; i < obs.count; i++) {
+        var cand = obs.objectAtIndex(i).topCandidates(1);
+        if (cand.count > 0) lines.push(ObjC.unwrap(cand.objectAtIndex(0).string));
+      }
+    }
+    return lines.join('\n');
+  } finally {
+    if (flat) $.CGImageRelease(flat);
+  }
+}
+
+function renderPdfPage(page, dpi, maxSide) {
+  var box = page.boundsForBox($.kPDFDisplayBoxCropBox);
+  var rot = Number(page.rotation) || 0;
+  var w = (rot % 180 === 0) ? box.size.width : box.size.height;
+  var h = (rot % 180 === 0) ? box.size.height : box.size.width;
+  var longest = Math.max(w, h);
+  if (!(longest > 0)) throw new Error('empty page bounds');
+  var scale = Math.min(dpi / 72.0, maxSide / longest);
+  var pxW = Math.ceil(w * scale);
+  var pxH = Math.ceil(h * scale);
+  var cs = $.CGColorSpaceCreateDeviceGray();
+  var ctx = $.CGBitmapContextCreate(null, pxW, pxH, 8, 0, cs, 0);
+  $.CGColorSpaceRelease(cs);
+  if (!(Number($.CGBitmapContextGetWidth(ctx)) > 0)) throw new Error('bitmap context failed');
+  try {
+    $.CGContextSetGrayFillColor(ctx, 1, 1);
+    $.CGContextFillRect(ctx, $.CGRectMake(0, 0, pxW, pxH));
+    $.CGContextSetInterpolationQuality(ctx, 3);
+    $.CGContextScaleCTM(ctx, scale, scale);
+    page.drawWithBoxToContext($.kPDFDisplayBoxCropBox, ctx);
+    var img = $.CGBitmapContextCreateImage(ctx);
+    if (!(Number($.CGImageGetWidth(img)) > 0)) throw new Error('bitmap image failed');
+    return img;
+  } finally {
+    $.CGContextRelease(ctx);
+  }
+}
+
+function run(argv) {
+  var file = String((argv && argv[0]) || '');
+  if (!file) throw new Error('missing file');
+  var dpi = Number(argv[1]) || 300;
+  var pagesCsv = String(argv[2] || '');
+  var url = $.NSURL.fileURLWithPath(file);
+  var out = [];
+  if (!pagesCsv) {
+    var src = $.CGImageSourceCreateWithURL(url, null);
+    if (!(Number($.CGImageSourceGetCount(src)) > 0)) throw new Error('image open failed');
+    var cg = $.CGImageSourceCreateImageAtIndex(src, 0, null);
+    if (!(Number($.CGImageGetWidth(cg)) > 0)) throw new Error('image decode failed');
+    try {
+      var props = $.CGImageSourceCopyPropertiesAtIndex(src, 0, null);
+      var unwrapped = props ? ObjC.unwrap(props) : null;
+      var orientation = (unwrapped && Number(unwrapped.Orientation)) || 1;
+      out.push({ n: 1, text: recognizeCg(cg, orientation) });
+    } finally {
+      $.CGImageRelease(cg);
+    }
+  } else {
+    var doc = $.PDFDocument.alloc.initWithURL(url);
+    if (!doc || doc.isNil()) throw new Error('pdf open failed');
+    var pageCount = Number(doc.pageCount);
+    if (!(pageCount > 0)) throw new Error('pdf has no pages');
+    var parts = pagesCsv.split(',');
+    for (var i = 0; i < parts.length; i++) {
+      var n = Number(parts[i]);
+      if (!Number.isInteger(n) || n < 1 || n > pageCount) throw new Error('page out of range');
+      var page = doc.pageAtIndex(n - 1);
+      if (!page || page.isNil()) throw new Error('page missing');
+      var img = renderPdfPage(page, dpi, 8000);
+      try {
+        out.push({ n: n, text: recognizeCg(img, 1) });
+      } finally {
+        $.CGImageRelease(img);
+      }
+    }
+  }
+  return JSON.stringify(out);
+}
+`;
+
+export interface OcrCommandSpec {
+  command: string;
+  args: readonly string[];
+  stdin: string;
+  env?: NodeJS.ProcessEnv;
+  windowsHide?: boolean;
+  timeoutMs: number;
+  unavailableMessage: string;
+  onExitCode?: (code: number | null) => Error | undefined;
+}
+
+export type OcrScriptRunner = (spec: OcrCommandSpec) => Promise<Map<number, string>>;
+
 /** The script's answer, checked. */
 export function parseOcrOutput(stdout: string): Map<number, string> {
   const parsed: unknown = JSON.parse(stdout);
@@ -286,13 +433,14 @@ export function parseOcrOutput(stdout: string): Map<number, string> {
   return pages;
 }
 
-function runOcr(file: string, pages: readonly number[] | null, timeoutMs: number): Promise<Map<number, string>> {
+/** Runs an OCR script over stdin within size and time bounds, failing closed on error or non-zero exit. */
+export function spawnOcrScript(spec: OcrCommandSpec): Promise<Map<number, string>> {
   return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', POWERSHELL_ARGS, {
-      env: { ...process.env, LEGALLAS_OCR_FILE: path.resolve(file), LEGALLAS_OCR_PAGES: pages?.join(',') ?? '', LEGALLAS_OCR_DPI: String(OCR_DPI) },
+    const child = spawn(spec.command, spec.args, {
+      env: spec.env,
       stdio: ['pipe', 'pipe', 'ignore'],
-      windowsHide: true,
-      timeout: timeoutMs,
+      windowsHide: spec.windowsHide,
+      timeout: spec.timeoutMs,
     });
     const chunks: Buffer[] = [];
     let size = 0;
@@ -303,10 +451,11 @@ function runOcr(file: string, pages: readonly number[] | null, timeoutMs: number
       if (tooLarge) child.kill();
       else chunks.push(chunk);
     });
-    child.on('error', () => reject(new ExtractorUnavailable('no PowerShell here to reach the Windows OCR API')));
+    child.on('error', () => reject(new ExtractorUnavailable(spec.unavailableMessage)));
     child.stdin.on('error', () => undefined);
     child.on('close', (code, signal) => {
-      if (code === NO_LANGUAGE) return reject(new ExtractorUnavailable('Windows has no OCR language installed. Add one in Settings, under Time & language, then Language'));
+      const customError = code !== 0 ? spec.onExitCode?.(code) : undefined;
+      if (customError) return reject(customError);
       if (tooLarge) return reject(new Error('ocr failed: too-large'));
       if (signal) return reject(new Error('ocr failed: timeout'));
       if (code !== 0) return reject(new Error('ocr failed: unreadable'));
@@ -316,20 +465,50 @@ function runOcr(file: string, pages: readonly number[] | null, timeoutMs: number
         reject(new Error('ocr failed: unreadable'));
       }
     });
-    child.stdin.end(WINDOWS_OCR_SCRIPT);
+    child.stdin.end(spec.stdin);
   });
 }
 
-/** The Windows OCR API, a batch of pages to a run, each run within the per-file limit the Mac has. */
-export function windowsOcr(timeoutMs = EXTRACT_TIMEOUT_MS): Ocr {
+function batchedOcr(run: Ocr): Ocr {
   return async (file, pages) => {
-    if (pages === null) return runOcr(file, null, timeoutMs);
+    if (pages === null) return run(file, null);
     const read = new Map<number, string>();
     for (let start = 0; start < pages.length; start += OCR_BATCH) {
-      for (const [n, text] of await runOcr(file, pages.slice(start, start + OCR_BATCH), timeoutMs)) read.set(n, text);
+      for (const [n, text] of await run(file, pages.slice(start, start + OCR_BATCH))) read.set(n, text);
     }
     return read;
   };
+}
+
+/** The Windows OCR API, a batch of pages to a run, each run within the per-file limit. */
+export function windowsOcr(timeoutMs = EXTRACT_TIMEOUT_MS, runScript: OcrScriptRunner = spawnOcrScript): Ocr {
+  return batchedOcr((file, pages) =>
+    runScript({
+      command: 'powershell.exe',
+      args: POWERSHELL_ARGS,
+      stdin: WINDOWS_OCR_SCRIPT,
+      env: { ...process.env, LEGALLAS_OCR_FILE: path.resolve(file), LEGALLAS_OCR_PAGES: pages?.join(',') ?? '', LEGALLAS_OCR_DPI: String(OCR_DPI) },
+      windowsHide: true,
+      timeoutMs,
+      unavailableMessage: 'no PowerShell here to reach the Windows OCR API',
+      onExitCode: (code) => (code === NO_LANGUAGE
+        ? new ExtractorUnavailable('Windows has no OCR language installed. Add one in Settings, under Time & language, then Language')
+        : undefined),
+    }),
+  );
+}
+
+/** Built-in macOS Apple Vision + PDFKit OCR via osascript JXA, batched per run within the per-file limit. */
+export function macosOcr(timeoutMs = EXTRACT_TIMEOUT_MS, runScript: OcrScriptRunner = spawnOcrScript): Ocr {
+  return batchedOcr((file, pages) =>
+    runScript({
+      command: '/usr/bin/osascript',
+      args: [...MACOS_OCR_ARGS, path.resolve(file), String(OCR_DPI), pages?.join(',') ?? ''],
+      stdin: MACOS_OCR_SCRIPT,
+      timeoutMs,
+      unavailableMessage: 'no osascript here to reach Apple Vision OCR',
+    }),
+  );
 }
 
 /** A file's pages: an image is always OCR, as one page. A PDF keeps its layer unless it can't be trusted. */
@@ -349,16 +528,26 @@ export function windowsExtractor(ocr: Ocr = windowsOcr(), layers: PdfLayers = pd
   };
 }
 
-/** Text-layer PDF extraction via pdfjs-dist without Swift or Windows OCR; scanned pages and images fail closed with ExtractorUnavailable. */
+/** macOS extraction: pdfjs-dist for clean text layers, Apple Vision via osascript for images and doubtful PDF pages. */
+export function macosExtractor(ocr: Ocr = macosOcr(), layers: PdfLayers = pdfjsLayers): ExtractPages {
+  return windowsExtractor(ocr, layers);
+}
+
+/** Text-layer PDF extraction via pdfjs-dist without an OS OCR engine; scanned pages and images fail closed with ExtractorUnavailable. */
 export function pdfjsTextExtractor(layers: PdfLayers = pdfjsLayers): ExtractPages {
   return windowsExtractor(async () => {
-    throw new ExtractorUnavailable('no OCR engine available without LegallasExtract or Windows OCR');
+    throw new ExtractorUnavailable('no OCR engine available without Windows or macOS OCR');
   }, layers);
 }
 
 /** What reads PDFs and images on this computer. */
-export function platformExtractor(platform: NodeJS.Platform = process.platform): ExtractPages {
-  return platform === 'win32' ? windowsExtractor() : pdfjsTextExtractor();
+export function platformExtractor(
+  platform: NodeJS.Platform = process.platform,
+  extractors: { win32?: () => ExtractPages; darwin?: () => ExtractPages; other?: () => ExtractPages } = {},
+): ExtractPages {
+  if (platform === 'win32') return (extractors.win32 ?? windowsExtractor)();
+  if (platform === 'darwin') return (extractors.darwin ?? macosExtractor)();
+  return (extractors.other ?? pdfjsTextExtractor)();
 }
 
 // The child's side of pdfjsLayers: this file, run as its own process. Its only output is one line of JSON, so pdf.js's

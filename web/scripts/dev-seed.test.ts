@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { COUNSEL_EMAIL, configJson, devIdentity, LOCAL_STATE, migrationHint, parseSeedArgs, seedPaths, seedSql, UPLOAD } from './dev-seed.ts';
+import { fixtureFiles, loadFixtureInputs } from './dev-fixture.ts';
+import { COUNSEL_EMAIL, configJson, devIdentity, FIXTURE_EXTRACT_CACHE, LOCAL_STATE, migrationHint, parseSeedArgs, preloadFixtureCache, seedPaths, seedSql, UPLOAD } from './dev-seed.ts';
+import { cachedExtractor, EXTRACTOR_VERSION } from './extract.ts';
+import { scanRead } from './pii-scan.ts';
+import { kindOf } from './diff.ts';
 import { parseSyncConfig } from './config.ts';
 
 const OWNER = 'dev-owner@example.test';
@@ -81,4 +87,30 @@ test('seedSql skips comments whose document is not in the room yet', () => {
   const db = schemaDb();
   db.exec(seedSql(OWNER, 10, 'e'));
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM comments').get() as { n: number }).n, 1, 'only the comment on the upload');
+});
+
+test('preloadFixtureCache installs committed fixture entries so fresh dev:seed needs no OCR for fixture PDFs or the receipt PNG', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'legallas-seed-cache-'));
+  try {
+    assert.equal(await preloadFixtureCache(dir, path.join(dir, 'missing')), 0);
+    const copied = await preloadFixtureCache(dir, FIXTURE_EXTRACT_CACHE);
+    assert.ok(copied > 0);
+    const files = fixtureFiles(await loadFixtureInputs()).filter((f) => scanRead(kindOf(f.rel).kind, f.rel) === 'extractor');
+    assert.ok(files.some((f) => f.rel.endsWith('.png')), 'fixture includes the PNG receipt');
+    const cached = cachedExtractor(async () => {
+      throw new Error('should read from preloaded extract cache');
+    }, dir, EXTRACTOR_VERSION);
+    for (const file of files) {
+      const sha = createHash('sha256').update(file.bytes).digest('hex');
+      const pages = await cached(file.rel, sha);
+      assert.ok(pages.length >= 1, file.rel);
+    }
+    const [firstFile] = files;
+    assert.ok(firstFile);
+    const firstSha = createHash('sha256').update(firstFile.bytes).digest('hex');
+    const mode = (await stat(path.join(dir, 'text', `${firstSha}.json`))).mode & 0o777;
+    assert.equal(mode, 0o600);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

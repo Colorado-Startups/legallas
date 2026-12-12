@@ -29,7 +29,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NEXT_CONTROL_SEQ_SQL } from '../worker/files-catalog.ts';
 import { NOTICE_VERSION } from '../worker/full-notice.ts';
@@ -128,6 +128,25 @@ async function resetLocal(paths: SeedPaths, log: (line: string) => void): Promis
 export function configJson(paths: SeedPaths): string {
   const config = { sourceRoot: paths.source, inboxDir: paths.inbox, cacheDir: paths.cache, matterTitle: 'Doe v. Harbor Labs, Inc.', controlPrefix: 'DOE' };
   return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+/** Committed extract-cache entries for the built-in fixtures (`<cacheDir>/text/<sha256>.json`). */
+export const FIXTURE_EXTRACT_CACHE = path.resolve(WEB_DIR, '..', 'quality-speed', 'pages', 'data-room', 'extract-cache');
+const CACHE_ENTRY = /^[0-9a-f]{64}\.json$/;
+
+/** Preloads committed fixture text/OCR entries into `<cacheDir>/text/` so fresh built-in seeding skips OCR. */
+export async function preloadFixtureCache(cacheDir: string, sourceDir = FIXTURE_EXTRACT_CACHE): Promise<number> {
+  if (!existsSync(sourceDir)) return 0;
+  const names = (await readdir(sourceDir)).filter((name) => CACHE_ENTRY.test(name));
+  if (names.length === 0) return 0;
+  const target = path.join(cacheDir, 'text');
+  await mkdir(target, { recursive: true, mode: 0o700 });
+  for (const name of names) {
+    const dst = path.join(target, name);
+    await copyFile(path.join(sourceDir, name), dst);
+    await chmod(dst, 0o600);
+  }
+  return names.length;
 }
 
 
@@ -306,6 +325,10 @@ async function main(): Promise<void> {
   }
   await mkdir(paths.inbox, { recursive: true, mode: 0o700 });
   await mkdir(paths.cache, { recursive: true, mode: 0o700 });
+  if (!source) {
+    const cached = await preloadFixtureCache(paths.cache);
+    if (cached > 0) log(`Extract cache: preloaded ${cached} fixture entries.`);
+  }
   await writeFile(paths.config, configJson(source ? { ...paths, source } : paths));
   log(`Config: ${paths.config}`);
 
