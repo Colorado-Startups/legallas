@@ -29,6 +29,7 @@ test('clientKindOf reads the app from its redirect hosts', () => {
   assert.equal(clientKindOf(['https://platform.openai.com/apps-manage/oauth']), 'desktop');
   assert.equal(clientKindOf(['https://grok.com/oauth/callback']), 'desktop');
   assert.equal(clientKindOf(['https://accounts.x.ai/callback']), 'desktop');
+  assert.equal(clientKindOf(['https://www.cursor.com/agents/mcp/oauth/callback']), 'desktop');
   assert.equal(clientKindOf(['https://cursor.sh/oauth/callback']), 'desktop');
 });
 

@@ -100,7 +100,8 @@ test('DESKTOP_APPS defines all 12 desktop and admin apps with verified schemas',
   assert.equal(byId['grok-build']!.configPath, '~/.grok/config.toml (fallback: ~/.cursor/mcp.json)');
   assert.match(grokBuild, /^\[mcp_servers\.legallas\]\n/);
   assert.ok(grokBuild.includes(`url = "${MCP_RESOURCE}"`));
-  assert.ok(grokBuild.includes(`Authorization = "Bearer ${TOKEN}"`));
+  assert.ok(grokBuild.includes(`headers = { Authorization = "Bearer ${TOKEN}" }`));
+  assert.ok(!grokBuild.includes('http_headers'));
   assert.equal(byId['grok-build']!.cliCommand, `grok mcp add --transport http --header "Authorization: Bearer lgl_YOUR_TOKEN" ${SERVER_NAME} ${MCP_RESOURCE}`);
 
   const lmstudio = JSON.parse(byId.lmstudio!.renderSnippet(TOKEN));

@@ -273,10 +273,17 @@ test('Decision 15 (2026-12-11): OpenAI and SpaceX/xAI callbacks are permitted wh
     'https://platform.openai.com/apps-manage/oauth',
     'https://grok.com/oauth/callback',
     'https://accounts.x.ai/callback',
+    'https://www.cursor.com/agents/mcp/oauth/callback',
   ]) {
     assert.equal(isAllowedRedirect(uri, none), true, uri);
   }
   assert.equal(isAllowedRedirect('https://chatgpt.com/connector/oauth/../evil', none), false);
+  // Grok Build desktop registration submits both the static HTTPS callback and loopback: loopback stays opt-in.
+  assert.equal(isAllowedRedirect('http://localhost:8787/callback', none), false);
+  const withLoopback = { MCP_REDIRECT_ALLOW: 'http://localhost,http://127.0.0.1' };
+  for (const uri of ['https://www.cursor.com/agents/mcp/oauth/callback', 'http://localhost:8787/callback']) {
+    assert.equal(isAllowedRedirect(uri, withLoopback), true, uri);
+  }
   assert.equal(isAllowedRedirect('https://cursor.sh/oauth/callback', { MCP_REDIRECT_ALLOW: 'https://cursor.sh/oauth/callback' }), true);
 });
 

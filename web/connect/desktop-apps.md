@@ -151,7 +151,7 @@ extensions:
 ```toml
 [mcp_servers.legallas]
 url = "https://mcp.room.example.com/mcp"
-http_headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
+headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
 ```
 
 ## 9. Grok Build (ex-Cursor)
@@ -163,7 +163,7 @@ http_headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
 ```toml
 [mcp_servers.legallas]
 url = "https://mcp.room.example.com/mcp"
-http_headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
+headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
 ```
 
 ## 10. LM Studio

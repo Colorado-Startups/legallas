@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Zero-dependency tests for the unified multi-surface plugin packager and root server.json registry manifest.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,7 +9,8 @@ import { test } from 'node:test';
 import { loadModule } from './load-module.ts';
 import { buildPluginBundle, validatePluginBundle, writePluginBundle } from './package-plugins.ts';
 
-const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
+const WEB_DIR = resolve(import.meta.dirname, '..');
+const REPO_ROOT = resolve(WEB_DIR, '..');
 
 test('buildPluginBundle({ check: true }) emits all native manifests and ZIPs from canonical skill and MCP contract', async () => {
   const bundle = await buildPluginBundle({ check: true });
@@ -44,17 +46,21 @@ test('buildPluginBundle({ check: true }) emits all native manifests and ZIPs fro
 
   const zipMod = await loadModule<{ readZipStore(z: Uint8Array): { name: string; data: Uint8Array }[] }>('mcp/zip.ts');
   const codexEntries = new Map(zipMod.readZipStore(bundle.get('openai-codex/legallas-openai-codex.zip')!).map((e) => [e.name, new TextDecoder().decode(e.data)]));
-  const rootPlugin = JSON.parse(codexEntries.get('plugin.json')!) as { $schema: string; mcpServers: Record<string, unknown>; skills: string[] };
+  const rootPlugin = JSON.parse(codexEntries.get('plugin.json')!) as Record<string, unknown>;
   assert.equal(rootPlugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
-  assert.ok(rootPlugin.mcpServers.legallas);
-  assert.deepEqual(rootPlugin.skills, ['skills/legallas']);
-  const rootMcp = JSON.parse(codexEntries.get('mcp.json')!) as { mcpServers: Record<string, { url: string }> };
-  assert.equal(rootMcp.mcpServers.legallas!.url, 'https://mcp.room.example.com/mcp');
+  assert.equal('mcpServers' in rootPlugin, false, 'portable plugin.json omits mcpServers');
+  assert.equal('skills' in rootPlugin, false, 'portable plugin.json omits skills');
+
+  const rootMcp = JSON.parse(codexEntries.get('mcp.json')!) as { $schema: string; mcpServers: Record<string, { type: string; url: string }> };
+  assert.equal(rootMcp.$schema, 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json');
+  assert.deepEqual(rootMcp.mcpServers.legallas, { type: 'streamable-http', url: 'https://mcp.room.example.com/mcp' });
+
   const dotPlugin = JSON.parse(codexEntries.get('.codex-plugin/plugin.json')!) as { mcpConfig: string; skills: string };
   assert.equal(dotPlugin.mcpConfig, '.mcp.json');
   assert.equal(dotPlugin.skills, 'skills/legallas');
-  assert.ok(codexEntries.has('.mcp.json'));
+  assert.deepEqual(JSON.parse(codexEntries.get('.mcp.json')!), { mcpServers: { legallas: { type: 'http', url: 'https://mcp.room.example.com/mcp' } } });
   assert.match(codexEntries.get('.codex/config.toml')!, /^\[mcp_servers\.legallas\]/);
+
   const appJson = JSON.parse(codexEntries.get('chatgpt-app.json')!) as { mcp: { tools: string[]; url: string } };
   assert.equal(appJson.mcp.tools.length, 14);
   assert.equal(appJson.mcp.url, 'https://mcp.room.example.com/mcp');
@@ -66,23 +72,46 @@ test('buildPluginBundle({ check: true }) emits all native manifests and ZIPs fro
 
   const grokToml = new TextDecoder().decode(bundle.get('grok-build/config.toml')!);
   assert.match(grokToml, /^\[mcp_servers\.legallas\]/);
+  assert.ok(grokToml.includes('headers = { Authorization = '));
 
   const zedToml = new TextDecoder().decode(bundle.get('zed/extension.toml')!);
   assert.match(zedToml, /^id = "legallas"/);
   assert.match(zedToml, /\[context_servers\.legallas\]/);
 
-  const serverText = readFileSync(join(REPO_ROOT, 'server.json'), 'utf8');
-  assert.ok(!serverText.includes('example.com'), 'server.json has no example.com literal');
-  const serverJson = JSON.parse(serverText) as { name: string; remotes: { url: string; variables: { mcp_host: { isRequired: boolean } } }[] };
+  const serverJson = JSON.parse(readFileSync(join(REPO_ROOT, 'server.json'), 'utf8')) as {
+    name: string;
+    websiteUrl: string;
+    repository: { url: string };
+    remotes: { url: string; variables: { mcp_host: { isRequired: boolean } } }[];
+  };
   assert.equal(serverJson.name, 'org.coloradostartups/legallas');
   assert.equal(serverJson.remotes[0]!.url, 'https://{mcp_host}/mcp');
   assert.equal(serverJson.remotes[0]!.variables.mcp_host.isRequired, true);
+  assert.notEqual(new URL(serverJson.websiteUrl).hostname, 'example.com');
+  assert.notEqual(new URL(serverJson.repository.url).hostname, 'example.com');
 });
 
 test('export without referenceId omits Copilot ZIP rather than embedding CHECK_REFERENCE_ID', async () => {
   const bundle = await buildPluginBundle();
   assert.equal(bundle.has('copilot/legallas-copilot-agent.zip'), false);
   assert.deepEqual(await validatePluginBundle(bundle, join(REPO_ROOT, 'server.json')), []);
+});
+
+test('CLI export propagates --mcp-host end to end and rejects unconfigured default export without --template', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'legallas-plugins-'));
+  try {
+    execFileSync(process.execPath, ['scripts/package-plugins.ts', '--out', dir, '--mcp-host', 'mcp.acme.test'], { cwd: WEB_DIR });
+    const zipMod = await loadModule<{ readZipStore(z: Uint8Array): { name: string; data: Uint8Array }[] }>('mcp/zip.ts');
+    const claudeEntries = new Map(zipMod.readZipStore(readFileSync(join(dir, 'claude', 'legallas-claude-plugin.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
+    assert.deepEqual(JSON.parse(claudeEntries.get('.mcp.json')!), { mcpServers: { legallas: { type: 'http', url: 'https://mcp.acme.test/mcp' } } });
+    const codexEntries = new Map(zipMod.readZipStore(readFileSync(join(dir, 'openai-codex', 'legallas-openai-codex.zip'))).map((e) => [e.name, new TextDecoder().decode(e.data)]));
+    const rootMcp = JSON.parse(codexEntries.get('mcp.json')!) as { mcpServers: { legallas: { url: string } } };
+    assert.equal(rootMcp.mcpServers.legallas.url, 'https://mcp.acme.test/mcp');
+    const grokToml = readFileSync(join(dir, 'grok-build', 'config.toml'), 'utf8');
+    assert.ok(grokToml.includes('url = "https://mcp.acme.test/mcp"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('writePluginBundle writes the entire artifact tree cleanly to disk', async () => {

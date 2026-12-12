@@ -2,7 +2,9 @@
 // Single-source packager emitting thin native manifests and ZIP bundles from canonical web/connect/skill/legallas/
 // (skill-data.generated.ts) and web/mcp/contract.ts. Run with:
 //   node scripts/package-plugins.ts --check
-//   node scripts/package-plugins.ts --out dist/plugins [--reference-id <id>]
+//   node scripts/package-plugins.ts --out dist/plugins --mcp-host mcp.example.test [--reference-id <id>]
+//   node --import ./scripts/room-preload.ts scripts/package-plugins.ts --out dist/plugins
+import './room-preload.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +15,7 @@ interface DesktopApp { id: string; renderSnippet(token: string): string }
 interface ContractMod {
   ALL_TOOL_NAMES: readonly string[];
   CONNECT_PATH: string;
+  MCP_HOST: string;
   MCP_ORIGIN: string;
   MCP_RESOURCE: string;
   SERVER_NAME: string;
@@ -46,6 +49,8 @@ const jsonBytes = (value: unknown): Uint8Array => enc(`${JSON.stringify(value, n
 
 const EM_DASH = '\u2014';
 const SPACED_EN_DASH = ' \u2013 ';
+const PORTABLE_PLUGIN_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
+const PORTABLE_MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
 const SECRET_LEAK_PATTERNS: readonly [string, RegExp][] = [
   ['real personal bearer token', /\blgl_(?!YOUR_TOKEN\b)[A-Za-z0-9]{10,}\b/],
   ['private key header', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
@@ -55,6 +60,7 @@ const SECRET_LEAK_PATTERNS: readonly [string, RegExp][] = [
 export interface PackagerOptions {
   token?: string;
   referenceId?: string;
+  mcpHost?: string;
   /** Reserved strictly for `--check` validation; never used when exporting artifacts with `--out`. */
   check?: boolean;
 }
@@ -69,7 +75,19 @@ function localCasePatterns(): RegExp[] {
     .map((line) => new RegExp(line, 'i'));
 }
 
+function isExampleHost(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === 'example.com' || host.endsWith('.example.com');
+  } catch {
+    return false;
+  }
+}
+
 export async function buildPluginBundle(options: PackagerOptions = {}): Promise<Map<string, Uint8Array>> {
+  if (options.mcpHost?.trim()) {
+    (globalThis as Record<string, unknown>).ROOM_MCP_HOST = options.mcpHost.trim();
+  }
   const [contract, claude, copilot, zip, configs, namesMod, stored] = await Promise.all([
     loadModule<ContractMod>('mcp/contract.ts'),
     loadModule<ClaudePluginMod>('mcp/claude-plugin.ts'),
@@ -98,18 +116,20 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
   };
 
   // 1. OpenAI ChatGPT Apps / Codex Desktop ZIP (portable root plugin.json + mcp.json AND .codex-plugin/ + .mcp.json)
-  const mcpJson = { mcpServers: { [contract.SERVER_NAME]: { type: 'http', url: contract.MCP_RESOURCE } } };
   const portablePlugin = {
-    $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+    $schema: PORTABLE_PLUGIN_SCHEMA,
     name: stored.STORED_NAME,
     version: contract.SERVER_VERSION,
     description: 'AI agent for legal work, not a lawyer or law firm. Streamable HTTP MCP and room kits.',
     author: { name: 'Colorado Startups' },
     license: 'Apache-2.0',
     homepage: `${contract.MCP_ORIGIN}${contract.CONNECT_PATH}`,
-    mcpServers: mcpJson.mcpServers,
-    skills: [`skills/${claude.SKILL_NAME}`],
   };
+  const portableMcp = {
+    $schema: PORTABLE_MCP_SCHEMA,
+    mcpServers: { [contract.SERVER_NAME]: { type: 'streamable-http', url: contract.MCP_RESOURCE } },
+  };
+  const codexMcp = { mcpServers: { [contract.SERVER_NAME]: { type: 'http', url: contract.MCP_RESOURCE } } };
   const codexPlugin = {
     name: stored.STORED_NAME,
     version: contract.SERVER_VERSION,
@@ -130,9 +150,9 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
   };
   const codexZip = zip.zipStore([
     { name: 'plugin.json', data: jsonBytes(portablePlugin) },
-    { name: 'mcp.json', data: jsonBytes(mcpJson) },
+    { name: 'mcp.json', data: jsonBytes(portableMcp) },
     { name: '.codex-plugin/plugin.json', data: jsonBytes(codexPlugin) },
-    { name: '.mcp.json', data: jsonBytes(mcpJson) },
+    { name: '.mcp.json', data: jsonBytes(codexMcp) },
     { name: '.codex/config.toml', data: enc(`${snippet('codex')}\n`) },
     { name: 'chatgpt-app.json', data: jsonBytes(chatgptApp) },
     ...claude.skillEntries(names, 'skills/'),
@@ -244,6 +264,8 @@ export async function validatePluginBundle(
     name?: string;
     version?: string;
     description?: string;
+    websiteUrl?: string;
+    repository?: { url?: string };
     remotes?: { type?: string; url?: string; variables?: Record<string, { isRequired?: boolean; format?: string }> }[];
   };
   if (server.name !== 'org.coloradostartups/legallas') problems.push('server.json: invalid registry name');
@@ -259,7 +281,9 @@ export async function validatePluginBundle(
   if (remote?.variables?.mcp_host?.isRequired !== true || remote?.variables?.mcp_host?.format !== 'string') {
     problems.push('server.json: variables.mcp_host must be required string');
   }
-  if (serverText.includes('example.com')) problems.push('server.json: must not contain reserved example.com literal');
+  for (const fieldUrl of [server.websiteUrl, server.repository?.url, remote?.url?.replace('{mcp_host}', 'room.invalid')]) {
+    if (fieldUrl && isExampleHost(fieldUrl)) problems.push(`server.json: reserved example host in ${fieldUrl}`);
+  }
   checkText('server.json', serverText);
 
   for (const [path, bytes] of bundle) {
@@ -280,6 +304,12 @@ export async function validatePluginBundle(
       for (const req of ['plugin.json', 'mcp.json', '.codex-plugin/plugin.json', '.mcp.json', '.codex/config.toml', 'chatgpt-app.json']) {
         if (!entries.has(req)) problems.push(`${zipPath}: missing ${req}`);
       }
+      const rootPlugin = JSON.parse(entries.get('plugin.json') ?? '{}') as Record<string, unknown>;
+      if (rootPlugin.$schema !== PORTABLE_PLUGIN_SCHEMA) problems.push(`${zipPath}: plugin.json missing portable $schema`);
+      if ('skills' in rootPlugin || 'mcpServers' in rootPlugin) problems.push(`${zipPath}: plugin.json has unsupported fields`);
+      const rootMcp = JSON.parse(entries.get('mcp.json') ?? '{}') as { $schema?: string; mcpServers?: Record<string, { type?: string }> };
+      if (rootMcp.$schema !== PORTABLE_MCP_SCHEMA) problems.push(`${zipPath}: mcp.json missing portable $schema`);
+      if (rootMcp.mcpServers?.[contract.SERVER_NAME]?.type !== 'streamable-http') problems.push(`${zipPath}: mcp.json must use streamable-http`);
     }
   }
 
@@ -305,8 +335,19 @@ function argValue(argv: readonly string[], flag: string): string | undefined {
 
 async function main(argv: readonly string[]): Promise<number> {
   const check = argv.includes('--check');
+  const template = argv.includes('--template');
+  const mcpHost = argValue(argv, '--mcp-host')?.trim();
+  const configuredHost = (globalThis as Record<string, unknown>).ROOM_MCP_HOST;
+  if (!check && !template && !mcpHost && (typeof configuredHost !== 'string' || !configuredHost.trim())) {
+    console.error('Pass --mcp-host <hostname> (or configure room.config.json / legallas.config.json, or pass --template) to export plugins.');
+    return 2;
+  }
   const referenceId = argValue(argv, '--reference-id') ?? process.env.LEGALLAS_OAUTH_REFERENCE_ID ?? '';
-  const bundle = await buildPluginBundle({ check, ...(referenceId.trim() ? { referenceId: referenceId.trim() } : {}) });
+  const bundle = await buildPluginBundle({
+    check,
+    ...(mcpHost ? { mcpHost } : {}),
+    ...(referenceId.trim() ? { referenceId: referenceId.trim() } : {}),
+  });
   const problems = await validatePluginBundle(bundle, join(REPO_ROOT, 'server.json'), { requireCopilot: check });
   if (problems.length > 0) {
     console.error(`Plugin packaging failed:\n- ${problems.join('\n- ')}`);

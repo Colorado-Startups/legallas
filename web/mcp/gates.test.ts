@@ -152,6 +152,7 @@ test('ORIGIN_ALLOW: exact entries and host-plus-subdomain entries, https only', 
     'https://platform.openai.com',
     'https://grok.com',
     'https://accounts.x.ai',
+    'https://www.cursor.com',
   ]) {
     assert.equal(isAllowedOrigin(origin), true, origin);
   }

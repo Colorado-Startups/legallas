@@ -197,7 +197,7 @@ export const DESKTOP_APPS: readonly DesktopAppConfig[] = [
       [
         `[mcp_servers.${SERVER_NAME}]`,
         `url = ${JSON.stringify(MCP_RESOURCE)}`,
-        `http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+        `headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
       ].join('\n'),
   },
   {
@@ -214,7 +214,7 @@ export const DESKTOP_APPS: readonly DesktopAppConfig[] = [
       [
         `[mcp_servers.${SERVER_NAME}]`,
         `url = ${JSON.stringify(MCP_RESOURCE)}`,
-        `http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+        `headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
       ].join('\n'),
   },
   {

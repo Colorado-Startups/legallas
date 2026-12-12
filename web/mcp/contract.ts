@@ -85,6 +85,7 @@ export const DEFAULT_REDIRECT_ALLOW: readonly string[] = [
   'https://platform.openai.com/apps-manage/oauth',
   'https://grok.com/oauth/callback',
   'https://accounts.x.ai/callback',
+  'https://www.cursor.com/agents/mcp/oauth/callback',
 ];
 
 /**
@@ -104,6 +105,7 @@ export const ORIGIN_ALLOW: readonly string[] = [
   'https://platform.openai.com',
   'https://grok.com',
   'https://accounts.x.ai',
+  'https://www.cursor.com',
 ];
 
 /** Dynamic registrations expire after this long unused; the library renews an active one (D6's 30 days). */

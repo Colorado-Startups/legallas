@@ -152,7 +152,7 @@ const GEMINI_HOSTS = new Set(['vertexaisearch.cloud.google.com', 'gemini.google.
 const GEMINI_SUFFIXES = ['.vertexaisearch.cloud.google.com', '.gemini.google.com'];
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1']);
 const OPENAI_HOSTS = new Set(['chatgpt.com', 'platform.openai.com', 'openai.com', 'chat.com']);
-const XAI_HOSTS = new Set(['grok.com', 'accounts.x.ai', 'x.ai', 'cursor.com', 'cursor.sh']);
+const XAI_HOSTS = new Set(['grok.com', 'accounts.x.ai', 'x.ai', 'cursor.com', 'www.cursor.com', 'cursor.sh']);
 const MICROSOFT_HOSTS = new Set(['teams.microsoft.com', 'global.consent.azure-apim.net']);
 const MICROSOFT_SUFFIXES = ['.microsoft.com', '.office.com', '.cloud.microsoft', '.azure-apim.net'];
 
