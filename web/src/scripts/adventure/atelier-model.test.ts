@@ -182,40 +182,54 @@ test('6-tier progression endows Step 1 on arrival, never resets to 0%, and suppo
 });
 
 test('statutory clocks compute real 30-day 83(b), 15-day Form D, CO/DE annual reports, and Legal Hold', () => {
-  const snap = emptySnapshot();
-  snap.profile = {
+  // Profile with only formationDate (or option grant dates) leaves 83(b) unscheduled without fabricating formationDate + 30 days (#229).
+  const formationOnly = emptySnapshot();
+  formationOnly.profile = {
     entityType: 'delaware-c-corporation',
-    formationDate: '2026-11-01',
+    formationDate: '2026-10-15',
     reportMonth: 11,
     registeredAgentName: 'DE Agent',
     firstSaleDate: '2026-11-10',
     transactsInColorado: true,
+    details: { grantDate: '2026-11-01', optionGrantDate: '2026-11-02' },
   };
+  const c83bUnscheduled = computeStatutoryClocks(formationOnly, '2026-11-25').find((c) => c.id === 'section-83b');
+  assert.deepEqual([c83bUnscheduled?.dueDate, c83bUnscheduled?.triggerDate, c83bUnscheduled?.daysRemaining, c83bUnscheduled?.state], [null, null, null, 'unscheduled']);
+  assert.doesNotMatch(c83bUnscheduled?.basis ?? '', /2026-10-15/);
 
-  // Day 24 after formation (6 days left for 83(b), 1 day left for Form D)
+  // Equity transfer event drives 30-day 83(b) clock and cites equity transfer date instead of formationDate (#229).
+  const snap = emptySnapshot();
+  snap.profile = { ...formationOnly.profile, election83bDue: '2026-12-01', details: { transferDate: '2026-11-01' } };
   const clocksUrgent = computeStatutoryClocks(snap, '2026-11-25');
   const c83b = clocksUrgent.find((c) => c.id === 'section-83b');
   const cFormD = clocksUrgent.find((c) => c.id === 'sec-form-d');
-  const cDeTax = clocksUrgent.find((c) => c.id === 'de-corp-franchise-tax');
-  const cCoReport = clocksUrgent.find((c) => c.id === 'co-periodic-report');
+  assert.deepEqual([c83b?.dueDate, c83b?.triggerDate, c83b?.daysRemaining, c83b?.state], ['2026-12-01', '2026-11-01', 6, 'urgent']);
+  assert.match(c83b?.basis ?? '', /equity transfer date 2026-11-01/);
+  assert.doesNotMatch(c83b?.basis ?? '', /2026-10-15/);
 
-  assert.equal(c83b?.dueDate, '2026-12-01');
-  assert.equal(c83b?.daysRemaining, 6);
-  assert.equal(c83b?.state, 'urgent');
+  // Founder-level purchaseDate and explicit election83bDue override each cite their real basis, never formationDate.
+  const purchaseSnap = emptySnapshot();
+  purchaseSnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2026-10-15', reportMonth: 11, details: { founders: [{ name: 'Avery Founder', purchaseDate: '2026-11-01' }] } };
+  const purchaseClock = computeStatutoryClocks(purchaseSnap, '2026-11-25').find((c) => c.id === 'section-83b');
+  assert.equal(purchaseClock?.dueDate, '2026-12-01');
+  assert.match(purchaseClock?.basis ?? '', /stock purchase date 2026-11-01/);
+  assert.doesNotMatch(purchaseClock?.basis ?? '', /2026-10-15/);
 
-  assert.equal(cFormD?.dueDate, '2026-11-25');
-  assert.equal(cFormD?.daysRemaining, 0);
-  assert.equal(cFormD?.state, 'urgent');
+  const overrideSnap = emptySnapshot();
+  overrideSnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2026-10-15', reportMonth: 11, election83bDue: '2026-12-10' };
+  const overrideClock = computeStatutoryClocks(overrideSnap, '2026-11-25').find((c) => c.id === 'section-83b');
+  assert.equal(overrideClock?.dueDate, '2026-12-10');
+  assert.match(overrideClock?.basis ?? '', /explicit Section 83\(b\) due date override 2026-12-10/);
+  assert.doesNotMatch(overrideClock?.basis ?? '', /2026-10-15/);
 
-  assert.equal(cDeTax?.dueDate, '2027-03-01');
-  assert.equal(cCoReport?.dueDate, '2027-01-31');
+  assert.deepEqual([cFormD?.dueDate, cFormD?.daysRemaining, cFormD?.state], ['2026-11-25', 0, 'urgent']);
+  assert.equal(clocksUrgent.find((c) => c.id === 'de-corp-franchise-tax')?.dueDate, '2027-03-01');
+  assert.equal(clocksUrgent.find((c) => c.id === 'co-periodic-report')?.dueDate, '2027-01-31');
 
-  // Past deadlines become overdue
   const clocksOverdue = computeStatutoryClocks(snap, '2026-12-05');
   assert.equal(clocksOverdue.find((c) => c.id === 'section-83b')?.state, 'overdue');
   assert.equal(clocksOverdue.find((c) => c.id === 'sec-form-d')?.state, 'overdue');
 
-  // Delaware LLC annual tax is June 1 and Rev. Proc. 2001-43 marks 83(b) not-applicable
   const llcSnap = emptySnapshot();
   llcSnap.profile.entityType = 'delaware-llc';
   llcSnap.profile.formationDate = '2026-05-01';

@@ -146,6 +146,32 @@ test('PUT /api/profile derives 83(b) due date from explicit equity date and pres
   ]);
 });
 
+test('PUT /api/profile returns 409 stale_founders when concurrent same-name remove+re-add rotates founderRevision (#228)', async () => {
+  const { call } = room();
+  await call(OWNER, 'PUT', '/api/profile', {
+    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', transferDate: '2026-01-10' }, { name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }] },
+  });
+  const tabA = (await (await call(OWNER, 'GET', '/api/profile')).json()) as { profile: { founderRevision: string } };
+  const tabBRes = await call(OWNER, 'PUT', '/api/profile', {
+    founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: tabA.profile.founderRevision,
+    details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Alex Kim', isNew: true }] },
+  });
+  assert.equal(tabBRes.status, 200);
+  const tabBBody = (await tabBRes.json()) as { profile: { founderRevision: string } };
+  assert.notEqual(tabBBody.profile.founderRevision, tabA.profile.founderRevision);
+
+  const staleRes = await call(OWNER, 'PUT', '/api/profile', {
+    founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: tabA.profile.founderRevision,
+    details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }] },
+  });
+  assert.equal(staleRes.status, 409);
+  assert.deepEqual(await staleRes.json(), { error: 'stale_founders', field: 'details' });
+  const latest = (await (await call(OWNER, 'GET', '/api/profile')).json()) as { profile: { details: { founders: Array<Record<string, unknown>> } } };
+  assert.deepEqual(latest.profile.details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }, { name: 'Alex Kim' }]);
+});
+
 test('PUT /api/profile rejects printed numbers with 422 and invalid input with 400', async () => {
   const { call, sqlite } = room();
   const top = await call(OWNER, 'PUT', '/api/profile', { companyName: 'Harbor Labs 123-45-6789' });

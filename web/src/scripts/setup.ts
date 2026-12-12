@@ -113,6 +113,7 @@ export interface FormBaseline {
   foundersText: string;
   renderedFounders: Array<{ name: string; previousIndex: number }>;
   founderBaseline: string[];
+  founderRevision?: string;
 }
 
 const FIELD_SPECS = [
@@ -204,6 +205,7 @@ export function baselineFromProfile(profile: StartupProfileView): FormBaseline {
     foundersText: founderNamesText(profile),
     renderedFounders,
     founderBaseline,
+    ...(typeof profile.founderRevision === 'string' ? { founderRevision: profile.founderRevision } : {}),
   };
 }
 
@@ -609,7 +611,10 @@ export function readFormPayload(
         : undefined;
   if (founders !== undefined) {
     detailsOut.founders = founders;
-    if (baseline) out.founderBaseline = baseline.founderBaseline;
+    if (baseline) {
+      out.founderBaseline = baseline.founderBaseline;
+      if (baseline.founderRevision !== undefined) out.founderRevision = baseline.founderRevision;
+    }
   }
   if (Object.keys(detailsOut).length > 0) out.details = detailsOut;
   return out;

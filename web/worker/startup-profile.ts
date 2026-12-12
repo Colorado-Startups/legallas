@@ -71,6 +71,7 @@ export interface StartupProfileView {
   daysLeft: number | null;
   emberStatus: EmberStatus;
   details: StartupProfileDetails;
+  founderRevision?: string;
   updatedBy: string | null;
   updatedAt: string | null;
 }
@@ -100,6 +101,7 @@ export interface StartupProfileInput {
   election83bDue?: string | null;
   election83bFiled?: boolean;
   founderBaseline?: string[];
+  founderRevision?: string;
   details?: StartupProfileDetails;
 }
 
@@ -157,6 +159,8 @@ const CLAUSE_ID = /^[a-z0-9][a-z0-9-]{1,79}$/;
 const OPTION_KEY = /^[a-zA-Z0-9_-]{1,40}$/;
 const DETAIL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 const MAX_DETAILS_CHARS = 16_384;
+const FOUNDER_REVISION_KEY = '_founderRevision';
+const FOUNDER_REVISION = /^[A-Za-z0-9_-]{1,64}$/;
 
 const ENTITY_LABELS: Readonly<Record<StartupEntityType, string>> = {
   'delaware-c-corporation': 'Delaware C corporation',
@@ -225,6 +229,21 @@ function detailsFromJson(text: string): StartupProfileDetails {
   }
 }
 
+function splitProfileJson(text: string): { details: StartupProfileDetails; founderRevision: string } {
+  const parsed = detailsFromJson(text);
+  const rawRev = (parsed as Record<string, unknown>)[FOUNDER_REVISION_KEY];
+  const founderRevision = typeof rawRev === 'string' && FOUNDER_REVISION.test(rawRev) ? rawRev : '0';
+  if (FOUNDER_REVISION_KEY in parsed) {
+    delete (parsed as Record<string, unknown>)[FOUNDER_REVISION_KEY];
+  }
+  return { details: parsed, founderRevision };
+}
+
+function nextFounderRevision(current: string): string {
+  const n = /^(?:0|[1-9]\d{0,15})$/.test(current) ? Number(current) : 0;
+  return Number.isSafeInteger(n) ? String(n + 1) : '1';
+}
+
 const EQUITY_EVENT_DATE_KEYS = [
   'equityTransferDate',
   'equity_transfer_date',
@@ -289,7 +308,7 @@ function profileWithCompany(row: ProfileRow, company: CompanyRecord): ProfileRow
 
 function toProfile(row: ProfileRow, today: string): StartupProfileView {
   const formationDate = row.formation_date;
-  const details = detailsFromJson(row.profile_json);
+  const { details, founderRevision } = splitProfileJson(row.profile_json);
   const due = effective83bDue(details, row.election_83b_due);
   const daysLeft = daysRemaining(due, today);
   return {
@@ -309,6 +328,7 @@ function toProfile(row: ProfileRow, today: string): StartupProfileView {
     daysLeft,
     emberStatus: countdownStatus(daysLeft, row.election_83b_filed === 1),
     details,
+    founderRevision,
     updatedBy: row.updated_by,
     updatedAt: row.updated_at,
   };
@@ -334,6 +354,7 @@ function fallbackProfile(company: CompanyRecord, today: string): StartupProfileV
     daysLeft,
     emberStatus: countdownStatus(daysLeft, false),
     details: {},
+    founderRevision: '0',
     updatedBy: company.setBy,
     updatedAt: company.setAt,
   };
@@ -489,6 +510,7 @@ const COLUMN_KEYS = new Set([
   'election83bDue', 'election_83b_due',
   'election83bFiled', 'election_83b_filed',
   'founderBaseline', 'founder_baseline',
+  'founderRevision', 'founder_revision',
   'details', 'profileJson', 'profile_json',
 ]);
 
@@ -587,6 +609,14 @@ export function parseProfileInput(raw: Record<string, unknown>, today: string): 
     input.founderBaseline = base.value.map((v) => v.trim());
   }
 
+  const rev = sent(raw, 'founderRevision', 'founder_revision');
+  if (rev.present) {
+    if (typeof rev.value !== 'string') return invalid('founderRevision');
+    const trimmed = rev.value.trim();
+    if (!FOUNDER_REVISION.test(trimmed)) return invalid('founderRevision');
+    input.founderRevision = trimmed;
+  }
+
   const details: StartupProfileDetails = {};
   let detailsTouched = false;
   for (const container of ['profileJson', 'details'] as const) {
@@ -645,9 +675,11 @@ interface StoredProfile {
   election83bDue: string | null;
   election83bFiled: boolean;
   details: StartupProfileDetails;
+  founderRevision: string;
 }
 
 function storedFromRow(row: ProfileRow): StoredProfile {
+  const { details, founderRevision } = splitProfileJson(row.profile_json);
   return {
     companyName: row.company_name,
     entityType: entityType(row.entity_type),
@@ -662,7 +694,8 @@ function storedFromRow(row: ProfileRow): StoredProfile {
     einStatus: einStatus(row.ein_status),
     election83bDue: row.election_83b_due,
     election83bFiled: row.election_83b_filed === 1,
-    details: detailsFromJson(row.profile_json),
+    details,
+    founderRevision,
   };
 }
 
@@ -682,6 +715,7 @@ function storedFromCompany(company: CompanyRecord): StoredProfile {
     election83bDue: null,
     election83bFiled: false,
     details: {},
+    founderRevision: '0',
   };
 }
 
@@ -775,14 +809,36 @@ function storedFounderEntries(details: StartupProfileDetails): unknown[] {
   return Array.isArray(raw) ? raw : [];
 }
 
-function mergeFounders(existing: unknown, incoming: unknown, founderBaseline?: readonly string[]): unknown {
-  if (!Array.isArray(incoming)) return incoming;
-  const cleaned = incoming.map(stripFounderMeta);
-  const metaList = incoming.map(founderMatchMeta);
+function didFoundersChange(existing: readonly unknown[], incoming: unknown, merged: unknown): boolean {
+  if (!Array.isArray(merged) || !Array.isArray(incoming)) {
+    return JSON.stringify(existing) !== JSON.stringify(merged);
+  }
+  if (existing.length !== merged.length) return true;
+  for (let i = 0; i < incoming.length; i += 1) {
+    const meta = founderMatchMeta(incoming[i]);
+    if (meta.isNew) return true;
+    if (meta.previousIndex !== null && meta.previousIndex !== i) return true;
+    if (meta.previousName && meta.previousName !== founderMergeKey(merged[i])) return true;
+  }
+  return JSON.stringify(existing) !== JSON.stringify(merged);
+}
+
+function mergeFounders(
+  existing: unknown,
+  incoming: unknown,
+  founderBaseline?: readonly string[],
+  founderRevision?: { expected?: string; current: string },
+): unknown {
   const existingList = Array.isArray(existing) ? existing : [];
+  if (founderRevision?.expected !== undefined && founderRevision.expected !== founderRevision.current) {
+    throw new ProfileSaveError('stale_founders', 409);
+  }
   if (founderBaseline !== undefined && !founderKeySequenceMatch(existingList, founderBaseline)) {
     throw new ProfileSaveError('stale_founders', 409);
   }
+  if (!Array.isArray(incoming)) return incoming;
+  const cleaned = incoming.map(stripFounderMeta);
+  const metaList = incoming.map(founderMatchMeta);
   if (existingList.length === 0) return cleaned;
 
   const { counts: existingCounts, attrs: existingAttrs } = countFounderKeys(existingList);
@@ -849,16 +905,36 @@ function mergeFounders(existing: unknown, incoming: unknown, founderBaseline?: r
   });
 }
 
-function mergedDetails(current: StartupProfileDetails, incoming: StartupProfileDetails | undefined, founderBaseline?: readonly string[]): StartupProfileDetails {
-  if (incoming === undefined) return current;
-  const next: StartupProfileDetails = { ...current, ...definedEntries(incoming) };
-  if (incoming.founders !== undefined) {
-    next.founders = mergeFounders(storedFounderEntries(current), incoming.founders, founderBaseline) as StartupFounder[];
+function mergedDetailsAndRevision(
+  current: StoredProfile,
+  input: StartupProfileInput,
+): { details: StartupProfileDetails; founderRevision: string } {
+  if (input.founderRevision !== undefined && input.founderRevision !== current.founderRevision) {
+    throw new ProfileSaveError('stale_founders', 409);
   }
-  return next;
+  const incoming = input.details;
+  if (incoming === undefined) return { details: current.details, founderRevision: current.founderRevision };
+  const next: StartupProfileDetails = { ...current.details, ...definedEntries(incoming) };
+  let foundersMutated = false;
+  if (incoming.founders !== undefined) {
+    const existingList = storedFounderEntries(current.details);
+    const merged = mergeFounders(existingList, incoming.founders, input.founderBaseline, {
+      expected: input.founderRevision,
+      current: current.founderRevision,
+    });
+    next.founders = merged as StartupFounder[];
+    foundersMutated = didFoundersChange(existingList, incoming.founders, merged);
+  } else if (incoming.founderNames !== undefined) {
+    foundersMutated = JSON.stringify(storedFounderEntries(current.details)) !== JSON.stringify(storedFounderEntries(next));
+  }
+  return {
+    details: next,
+    founderRevision: foundersMutated ? nextFounderRevision(current.founderRevision) : current.founderRevision,
+  };
 }
 
 function mergedProfile(current: StoredProfile, input: StartupProfileInput): StoredProfile {
+  const { details, founderRevision } = mergedDetailsAndRevision(current, input);
   return {
     companyName: input.companyName !== undefined ? input.companyName : current.companyName,
     entityType: input.entityType !== undefined ? input.entityType : current.entityType,
@@ -873,7 +949,8 @@ function mergedProfile(current: StoredProfile, input: StartupProfileInput): Stor
     einStatus: input.einStatus !== undefined ? input.einStatus : current.einStatus,
     election83bDue: input.election83bDue !== undefined ? input.election83bDue : current.election83bDue,
     election83bFiled: input.election83bFiled !== undefined ? input.election83bFiled : current.election83bFiled,
-    details: mergedDetails(current.details, input.details, input.founderBaseline),
+    details,
+    founderRevision,
   };
 }
 
@@ -907,7 +984,10 @@ export async function buildProfileWriteStatements(
     reportMonth: company.reportMonth,
   } : merged;
   const at = now.toISOString();
-  const detailsJson = JSON.stringify(next.details ?? {});
+  const storedDetails = next.founderRevision !== '0'
+    ? { ...(next.details ?? {}), [FOUNDER_REVISION_KEY]: next.founderRevision }
+    : (next.details ?? {});
+  const detailsJson = JSON.stringify(storedDetails);
   if (detailsJson.length > MAX_DETAILS_CHARS) throw new ProfileSaveError('details_too_large', 400);
   const profileArgs: unknown[] = [
     next.companyName,

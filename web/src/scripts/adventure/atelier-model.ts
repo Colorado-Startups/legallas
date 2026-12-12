@@ -217,6 +217,40 @@ export const SECTION_83B_DAYS = 30;
 export const FORM_D_DAYS = 15;
 export const ENDOWED_STEP_LABEL = 'Private room active';
 
+const EQUITY_EVENT_KEYS = [
+  'equityTransferDate', 'equity_transfer_date', 'transferDate', 'transfer_date',
+  'stockPurchaseDate', 'stock_purchase_date', 'founderStockPurchaseDate', 'founder_stock_purchase_date', 'purchaseDate', 'purchase_date',
+  'equityIssuanceDate', 'equity_issuance_date', 'stockIssuanceDate', 'stock_issuance_date', 'issuanceDate', 'issuance_date', 'issueDate', 'issue_date',
+] as const;
+
+function equityEventLabel(key: string): string {
+  const lower = key.toLowerCase();
+  if (lower.includes('transfer')) return 'equity transfer';
+  return lower.includes('purchase') ? 'stock purchase' : 'equity issuance';
+}
+
+function earliestEquityEvent(details: Readonly<Record<string, unknown>> | undefined): { date: string; label: string } | null {
+  if (!details) return null;
+  let best: { date: string; label: string } | null = null;
+  const scan = (record: Readonly<Record<string, unknown>>) => {
+    for (const key of EQUITY_EVENT_KEYS) {
+      const val = record[key];
+      if (typeof val === 'string' && parseIsoDayMs(val) !== null && (best === null || val < best.date)) {
+        best = { date: val, label: equityEventLabel(key) };
+      }
+    }
+  };
+  scan(details);
+  if (Array.isArray(details.founders)) {
+    for (const founder of details.founders) {
+      if (typeof founder === 'object' && founder !== null && !Array.isArray(founder)) {
+        scan(founder as Readonly<Record<string, unknown>>);
+      }
+    }
+  }
+  return best;
+}
+
 const DEADLINE_NOTICE =
   'AI can miss or misread a deadline. Check the date and how it is counted yourself, and have your own lawyer review before you rely on it.';
 
@@ -333,7 +367,9 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
   const isProfitsInterest = clauses['irs-83b-election'] === 'llc-profits-interest';
   const has83bItem = isItemInPlace(checklistItems, 'founders.section-83b-election');
   const filed83b = Boolean(profile.election83bFiled || has83bItem);
-  const due83b = profile.election83bDue ?? (profile.formationDate ? addCalendarDays(profile.formationDate, SECTION_83B_DAYS) : null);
+  const equityEvent = earliestEquityEvent(profile.details);
+  const overrideDue = parseIsoDayMs(profile.election83bDue) !== null ? (profile.election83bDue as string) : null;
+  const due83b = overrideDue ?? (equityEvent ? addCalendarDays(equityEvent.date, SECTION_83B_DAYS) : null);
   const days83b = diffCalendarDays(due83b, today);
   let state83b: StatutoryClockState;
   if (isProfitsInterest && (entity === 'colorado-llc' || entity === 'delaware-llc')) {
@@ -341,18 +377,29 @@ export function computeStatutoryClocks(snapshot: AtelierSnapshot, today?: string
   } else {
     state83b = classifyCountdown(filed83b, due83b, today, 10);
   }
+  const eventDerivedDue = equityEvent ? addCalendarDays(equityEvent.date, SECTION_83B_DAYS) : null;
+  const matchesEventDue = Boolean(equityEvent && due83b && eventDerivedDue === due83b);
+  let basis83b: string;
+  if (matchesEventDue && equityEvent) {
+    basis83b = `Worked out as 30 calendar days after ${equityEvent.label} date ${equityEvent.date} (IRS Form 15620 mail postmark).`;
+  } else if (due83b) {
+    basis83b = equityEvent
+      ? `Using explicit Section 83(b) due date override ${due83b} (${equityEvent.label} date ${equityEvent.date}; IRS Form 15620 mail postmark).`
+      : `Using explicit Section 83(b) due date override ${due83b} (IRS Form 15620 mail postmark).`;
+  } else {
+    basis83b =
+      'Waiting on an equity transfer, purchase, or issuance date (or explicit 83(b) due date). Formation date alone does not start the 30-day clock.';
+  }
   clocks.push({
     id: 'section-83b',
     title: 'IRS Section 83(b) Election',
     statute: '26 U.S.C. 83(b); 26 CFR 1.83-2',
     state: state83b,
-    triggerDate: profile.formationDate,
+    triggerDate: equityEvent?.date ?? null,
     dueDate: due83b,
     ruleDays: SECTION_83B_DAYS,
     daysRemaining: days83b,
-    basis: profile.formationDate
-      ? `Worked out as 30 calendar days after transfer/formation date ${profile.formationDate} (IRS Form 15620 mail postmark).`
-      : 'Waiting on restricted stock transfer or formation date.',
+    basis: basis83b,
     notice: DEADLINE_NOTICE,
   });
 

@@ -181,6 +181,7 @@ test('readFormPayload preserves founder attributes on row edit and creates fresh
   const renamePayload = readFormPayload(fd({}), false, initial, undefined, rows);
   assert.deepEqual(renamePayload, {
     founderBaseline: ['Avry Founder', 'Jordan Founder'],
+    founderRevision: '1',
     details: {
       founders: [
         { name: 'Avery Founder', previousName: 'Avry Founder', previousIndex: 0 },
@@ -231,6 +232,7 @@ test('readFormPayload preserves founder attributes on row edit and creates fresh
   const addSame = readFormPayload(fd({}), false, oneAlex, undefined, [...founderRowsFromProfile(oneAlex), { name: 'Alex Kim' }]);
   assert.deepEqual(addSame, {
     founderBaseline: ['Alex Kim'],
+    founderRevision: oneAlex.founderRevision,
     details: { founders: [{ name: 'Alex Kim' }, { name: 'Alex Kim', isNew: true }] },
   });
   const parsedAddSame = parseProfileInput(addSame, '2026-01-25');
@@ -253,6 +255,7 @@ test('readFormPayload preserves founder attributes on row edit and creates fresh
   const staleAddOnly = readFormPayload(fd({}), false, averyOnly, undefined, [...founderRowsFromProfile(averyOnly), { name: 'Sam Lee' }]);
   assert.deepEqual(staleAddOnly, {
     founderBaseline: ['Avery Founder'],
+    founderRevision: '1',
     details: { founders: [{ name: 'Avery Founder' }, { name: 'Sam Lee', isNew: true }] },
   });
   await saveStartupProfile(
@@ -356,6 +359,7 @@ test('duplicate founder names keep row identity, reject flat ambiguity and stale
   const flatPayload = readFormPayload(fd({ founders: 'Sam Lee, Alex A. Kim, Alex Kim' }), false, seeded);
   assert.deepEqual(flatPayload, {
     founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: '1',
     details: {
       founders: [{ name: 'Sam Lee' }, { name: 'Alex A. Kim' }, { name: 'Alex Kim' }],
     },
@@ -374,6 +378,7 @@ test('duplicate founder names keep row identity, reject flat ambiguity and stale
   const rowPayload = readFormPayload(fd({}), false, seeded, undefined, [{ name: 'Sam Lee' }, ...rows]);
   assert.deepEqual(rowPayload, {
     founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: '1',
     details: {
       founders: [
         { name: 'Sam Lee', isNew: true },
@@ -382,43 +387,59 @@ test('duplicate founder names keep row identity, reject flat ambiguity and stale
       ],
     },
   });
-
   // Stale concurrent tab adding Sam Lee after another tab deleted the first Alex Kim must reject with 409 stale_founders.
   const staleAddPayload = readFormPayload(fd({}), false, seeded, undefined, [...founderRowsFromProfile(seeded), { name: 'Sam Lee' }]);
-  await saveStartupProfile(
-    db,
-    owner,
-    { details: { founders: [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] } },
-    new Date('2026-01-22T00:00:00.000Z'),
-  );
-  const parsedStale = parseProfileInput(staleAddPayload, '2026-01-23');
-  assert.equal(parsedStale.ok, true);
-  if (!parsedStale.ok) throw new Error('expected valid stale payload');
-  await assert.rejects(
-    saveStartupProfile(db, owner, parsedStale.value, new Date('2026-01-23T00:00:00.000Z')),
-    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
-  );
-  await saveStartupProfile(
-    db,
-    owner,
-    {
-      details: {
-        founders: [
-          { name: 'Alex Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' },
-          { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' },
-        ],
-      },
-    },
-    new Date('2026-01-24T00:00:00.000Z'),
-  );
-  const parsedRows = parseProfileInput(rowPayload, '2026-01-25');
+  const parsedRows = parseProfileInput(rowPayload, '2026-01-22');
   assert.equal(parsedRows.ok, true);
   if (!parsedRows.ok) throw new Error('expected valid row payload');
-  const savedRows = await saveStartupProfile(db, owner, parsedRows.value, new Date('2026-01-25T00:00:00.000Z'));
+  const savedRows = await saveStartupProfile(db, owner, parsedRows.value, new Date('2026-01-22T00:00:00.000Z'));
   assert.deepEqual(savedRows.details.founders, [
     { name: 'Sam Lee' },
     { name: 'Alex A. Kim', email: 'alex1@example.test', mailingAddress: '100 Pine St' },
     { name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' },
+  ]);
+  await saveStartupProfile(
+    db,
+    owner,
+    { details: { founders: [{ name: 'Alex Kim', email: 'alex2@example.test', mailingAddress: '200 Market St' }] } },
+    new Date('2026-01-23T00:00:00.000Z'),
+  );
+  const parsedStale = parseProfileInput(staleAddPayload, '2026-01-24');
+  assert.equal(parsedStale.ok, true);
+  if (!parsedStale.ok) throw new Error('expected valid stale payload');
+  await assert.rejects(
+    saveStartupProfile(db, owner, parsedStale.value, new Date('2026-01-24T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
+});
+
+test('two tabs loading same-name founders reject stale rename after remove + re-add (#228)', async () => {
+  const { db } = testDb();
+  const owner = { email: 'founder@example.test' };
+  const tabA = await saveStartupProfile(db, owner, {
+    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', transferDate: '2026-01-10' }, { name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }] },
+  }, new Date('2026-01-20T00:00:00.000Z'));
+  const tabB = await readStartupProfile(db, '2026-01-20');
+
+  const tabBRows = founderRowsFromProfile(tabB);
+  tabBRows.splice(0, 1);
+  tabBRows.push({ name: 'Alex Kim' });
+  const parsedB = parseProfileInput(readFormPayload(fd({}), false, tabB, undefined, tabBRows), '2026-01-21');
+  if (!parsedB.ok) throw new Error('expected valid Tab B payload');
+  const savedB = await saveStartupProfile(db, owner, parsedB.value, new Date('2026-01-21T00:00:00.000Z'));
+  assert.notEqual(savedB.founderRevision, tabA.founderRevision);
+
+  const tabARows = founderRowsFromProfile(tabA);
+  tabARows[0]!.name = 'Alex A. Kim';
+  const parsedA = parseProfileInput(readFormPayload(fd({}), false, tabA, undefined, tabARows), '2026-01-22');
+  if (!parsedA.ok) throw new Error('expected valid Tab A payload');
+  await assert.rejects(
+    saveStartupProfile(db, owner, parsedA.value, new Date('2026-01-22T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
+  assert.deepEqual((await readStartupProfile(db, '2026-01-22')).details.founders, [
+    { name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' },
+    { name: 'Alex Kim' },
   ]);
 });
 

@@ -506,3 +506,56 @@ test('mergeFounders preserves attributes on rename via previousName/previousInde
     (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
   );
 });
+
+test('founderRevision rotates on founder mutations, ignores unrelated edits, and rejects stale same-name remove+re-add (#228)', async () => {
+  const { db } = testDb();
+  const initial = await saveStartupProfile(db, OWNER, input({
+    companyName: 'Harbor Labs, Inc.',
+    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test', transferDate: '2026-01-10' }, { name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }] },
+  }), NOW);
+  assert.equal(initial.founderRevision, '1');
+
+  const unrelated = await saveStartupProfile(db, OWNER, input({ companyName: 'Harbor Labs, Corp.', details: { vestingYears: 4 } }), new Date('2026-02-02T00:00:00.000Z'));
+  assert.equal(unrelated.founderRevision, '1');
+  assert.deepEqual(parseProfileInput({ founderRevision: '' }, TODAY), { ok: false, error: 'invalid_request', field: 'founderRevision' });
+  assert.deepEqual(parseProfileInput({ founderRevision: 123 }, TODAY), { ok: false, error: 'invalid_request', field: 'founderRevision' });
+  assert.deepEqual(parseProfileInput({ details: { _founderRevision: '99' } }, TODAY), { ok: false, error: 'invalid_request', field: 'details._founderRevision' });
+
+  // Tab B removes first Alex Kim and adds new Alex Kim at end; ordered names stay ['Alex Kim', 'Alex Kim'].
+  const replaced = await saveStartupProfile(db, OWNER, input({
+    founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: initial.founderRevision,
+    details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Alex Kim', isNew: true }] },
+  }), new Date('2026-02-03T00:00:00.000Z'));
+  assert.equal(replaced.founderRevision, '2');
+  assert.deepEqual(replaced.details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }, { name: 'Alex Kim' }]);
+
+  // Tab A submits stale rename for original index 0 -> 409 stale_founders despite matching name array.
+  await assert.rejects(
+    saveStartupProfile(db, OWNER, input({
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: initial.founderRevision,
+      details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }] },
+    }), new Date('2026-02-04T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
+  assert.deepEqual((await readStartupProfile(db, TODAY)).details.founders, [{ name: 'Alex Kim', email: 'alex2@example.test', transferDate: '2026-01-20' }, { name: 'Alex Kim' }]);
+
+  // Bare same-name entries without extra attributes also rotate founderRevision on single-save remove + re-add.
+  const bareDb = testDb().db;
+  const bareSeed = await saveStartupProfile(bareDb, OWNER, input({ details: { founders: [{ name: 'Alex Kim' }, { name: 'Alex Kim' }] } }), NOW);
+  const bareReplaced = await saveStartupProfile(bareDb, OWNER, input({
+    founderBaseline: ['Alex Kim', 'Alex Kim'],
+    founderRevision: bareSeed.founderRevision,
+    details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Alex Kim', isNew: true }] },
+  }), new Date('2026-02-03T00:00:00.000Z'));
+  assert.notEqual(bareReplaced.founderRevision, bareSeed.founderRevision);
+  await assert.rejects(
+    saveStartupProfile(bareDb, OWNER, input({
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: bareSeed.founderRevision,
+      details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }] },
+    }), new Date('2026-02-04T00:00:00.000Z')),
+    (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
+  );
+});
