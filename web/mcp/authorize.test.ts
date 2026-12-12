@@ -184,7 +184,7 @@ test("a metadata-document client's unlisted callback reaches the owner's list fr
   const url = authorizeUrl({ client_id: 'https://connect.vendor.app/client.json', redirect_uri: callback });
   const refused = await handleAuthorize(await signedRequest(url, COUNSEL), env, withCapture);
   assert.equal(refused.status, 400);
-  assert.match(await refused.text(), /If this is one of those four, its sign-in callback is new to the room and nothing was sent to it: ask the owner to allow it, then connect again\./);
+  assert.match(await refused.text(), /If this is one of those apps, its sign-in callback is new to the room and nothing was sent to it: ask the owner to allow it, then connect again\./);
   await Promise.all(pending);
   assert.deepEqual((await refusedRedirects(env)).map((row) => row.uri), [callback]);
   assert.equal(await allowRefusedRedirect(env, callback), 'allowed');

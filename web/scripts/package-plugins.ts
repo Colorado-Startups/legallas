@@ -2,9 +2,8 @@
 // Single-source packager emitting thin native manifests and ZIP bundles from canonical web/connect/skill/legallas/
 // (skill-data.generated.ts) and web/mcp/contract.ts. Run with:
 //   node scripts/package-plugins.ts --check
-//   node scripts/package-plugins.ts --out dist/plugins --mcp-host mcp.example.test [--reference-id <id>]
-//   node --import ./scripts/room-preload.ts scripts/package-plugins.ts --out dist/plugins
-import './room-preload.ts';
+//   node scripts/package-plugins.ts --out dist/plugins --mcp-host mcp.acme.test [--reference-id <id>]
+//   node scripts/package-plugins.ts --out dist/plugins   (reads room.config.json / legallas.config.json via room-preload)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,16 +74,8 @@ function localCasePatterns(): RegExp[] {
     .map((line) => new RegExp(line, 'i'));
 }
 
-function isExampleHost(rawUrl: string): boolean {
-  try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
-    return host === 'example.com' || host.endsWith('.example.com');
-  } catch {
-    return false;
-  }
-}
-
 export async function buildPluginBundle(options: PackagerOptions = {}): Promise<Map<string, Uint8Array>> {
+  if (!options.check) await loadModule('scripts/room-preload.ts');
   if (options.mcpHost?.trim()) {
     (globalThis as Record<string, unknown>).ROOM_MCP_HOST = options.mcpHost.trim();
   }
@@ -164,7 +155,23 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
 
   // 3. Microsoft 365 Copilot ZIP (built when --reference-id / LEGALLAS_OAUTH_REFERENCE_ID is provided, or during --check)
   if (referenceId) {
-    out.set(`copilot/${copilot.PACKAGE_FILE_NAME}`, copilot.buildPackage(copilot.bundledPackage(), referenceId));
+    const pkgFiles = copilot.bundledPackage();
+    if (contract.MCP_HOST !== 'mcp.room.example.com') {
+      const configuredAppId = (globalThis as Record<string, unknown>).ROOM_COPILOT_APP_ID;
+      if (typeof configuredAppId === 'string' && configuredAppId.trim()) {
+        const roomPkg = await loadModule<{ ROOM_FILES: readonly string[]; roomPackageFile(name: string, text: string): string }>('connect/copilot/room-package.ts');
+        for (const name of roomPkg.ROOM_FILES) {
+          const raw = pkgFiles.get(name);
+          if (raw) pkgFiles.set(name, enc(roomPkg.roomPackageFile(name, dec(raw))));
+        }
+      } else {
+        for (const name of ['ai-plugin.json', 'manifest.json', 'declarativeAgent.json']) {
+          const raw = pkgFiles.get(name);
+          if (raw) pkgFiles.set(name, enc(dec(raw).replaceAll('mcp.room.example.com', contract.MCP_HOST)));
+        }
+      }
+    }
+    out.set(`copilot/${copilot.PACKAGE_FILE_NAME}`, copilot.buildPackage(pkgFiles, referenceId));
   }
 
   // 4. Antigravity plugin bundle (plugin.json, skills/, rules/AGENTS.md, mcp_config.json)
@@ -281,8 +288,11 @@ export async function validatePluginBundle(
   if (remote?.variables?.mcp_host?.isRequired !== true || remote?.variables?.mcp_host?.format !== 'string') {
     problems.push('server.json: variables.mcp_host must be required string');
   }
-  for (const fieldUrl of [server.websiteUrl, server.repository?.url, remote?.url?.replace('{mcp_host}', 'room.invalid')]) {
-    if (fieldUrl && isExampleHost(fieldUrl)) problems.push(`server.json: reserved example host in ${fieldUrl}`);
+  try {
+    if (new URL(server.websiteUrl ?? '').hostname !== 'github.com') problems.push('server.json: websiteUrl must point to github.com');
+    if (new URL(server.repository?.url ?? '').hostname !== 'github.com') problems.push('server.json: repository.url must point to github.com');
+  } catch {
+    problems.push('server.json: invalid websiteUrl or repository.url');
   }
   checkText('server.json', serverText);
 
@@ -336,6 +346,7 @@ function argValue(argv: readonly string[], flag: string): string | undefined {
 async function main(argv: readonly string[]): Promise<number> {
   const check = argv.includes('--check');
   const template = argv.includes('--template');
+  if (!check) await loadModule('scripts/room-preload.ts');
   const mcpHost = argValue(argv, '--mcp-host')?.trim();
   const configuredHost = (globalThis as Record<string, unknown>).ROOM_MCP_HOST;
   if (!check && !template && !mcpHost && (typeof configuredHost !== 'string' || !configuredHost.trim())) {

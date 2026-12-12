@@ -87,8 +87,8 @@ test('buildPluginBundle({ check: true }) emits all native manifests and ZIPs fro
   assert.equal(serverJson.name, 'org.coloradostartups/legallas');
   assert.equal(serverJson.remotes[0]!.url, 'https://{mcp_host}/mcp');
   assert.equal(serverJson.remotes[0]!.variables.mcp_host.isRequired, true);
-  assert.notEqual(new URL(serverJson.websiteUrl).hostname, 'example.com');
-  assert.notEqual(new URL(serverJson.repository.url).hostname, 'example.com');
+  assert.equal(new URL(serverJson.websiteUrl).hostname, 'github.com');
+  assert.equal(new URL(serverJson.repository.url).hostname, 'github.com');
 });
 
 test('export without referenceId omits Copilot ZIP rather than embedding CHECK_REFERENCE_ID', async () => {
