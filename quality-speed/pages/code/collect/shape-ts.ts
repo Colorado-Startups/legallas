@@ -3,9 +3,21 @@
 // package): which lines hold code, how many code lines each function spans, and every place the type system is
 // switched off. The compiler is passed in, so this module loads without it and its tests can run without an install.
 import type * as TS from 'typescript';
-import type { FileShape, FunctionShape } from './shape-swift.ts';
 
-export type { FileShape, FunctionShape };
+export interface FunctionShape {
+  name: string;
+  /** 1-based line of the declaration keyword. */
+  line: number;
+  /** Lines from the keyword to the closing brace that hold code: blank and comment-only lines do not count. */
+  codeLines: number;
+}
+
+export interface FileShape {
+  codeLines: number;
+  /** The 1-based numbers of the lines that hold code, ascending. */
+  codeLineNumbers: number[];
+  functions: FunctionShape[];
+}
 
 /** Where a file opts out of type checking. Each kind is one finding per occurrence. */
 export interface TypeEscapes {
@@ -15,7 +27,7 @@ export interface TypeEscapes {
   suppressions: number;
   /** A double assertion through `unknown` or `any` (`x as unknown as T`), which turns checking off for one value. */
   doubleAssertions: number;
-  /** A non-null assertion (`x!`): TypeScript's counterpart of a Swift force unwrap. */
+  /** Non-null assertions (`x!`). */
   nonNullAssertions: number;
 }
 

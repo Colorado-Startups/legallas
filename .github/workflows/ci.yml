@@ -1,6 +1,5 @@
 # Every change: the secret guard, workflow lint, the counsel room
-# (web/), the Swift package (LegallasCore, LegallasMCP, the app, extraction), the
-# Legallas.app bundle and the Quality and Speed site (quality-speed/).
+# (web/), and the Quality and Speed site (quality-speed/).
 #
 # `checks` runs on Linux, on GitHub-hosted ubuntu-latest. Blacksmith's free
 # minutes are off until Code-OS's org-wide meter exists (BLACKSMITH_ALLOWED in
@@ -19,34 +18,12 @@
 # 1-core runner too and leaves Blacksmith's free minutes to `checks`, which
 # holds no secret or write scope.
 #
-# The macOS jobs run on GitHub-hosted arm64 VMs (5 CPUs, no Neural Engine),
-# whose minutes cost about 10x Linux minutes. So they run only when
-# their paths change, and the concurrency group below cancels a pull request's
-# superseded run. Each takes a few minutes: there is no .build cache, because
-# the package has no remote dependencies and SwiftPM recompiles every freshly
-# checked-out file anyway (it compares modification times), so a restored
-# .build would only add upload and download time.
-#
-# `swift` runs on `xcode-27` (macOS 27 and Xcode 27; still a GitHub preview image) only when Swift paths change, on pull
-# requests and on the push to main: lint, the Debug and Release builds, the
-# tests, the app bundle and LegallasCore for iOS. A push to main skips all three
-# macOS jobs when `choose-runner` finds it is exactly what CI already passed on
-# the pull request's head, because they would only repeat that run at 10x the cost.
-#
-# Vision's accurate OCR (LegallasExtraction) fails on hosted macOS 27 VMs
-# (checked 2026-10-31: "nilError", on the virtual GPU and on the CPU) but runs
-# on hosted macOS 26 VMs. So `swift` skips LegallasExtractionTests with a notice
-# when its probe fails, and `swift-ocr` runs them on `macos-26`, where a failed
-# probe fails the job: every test runs on one of the two images. `swift-ocr`
-# also checks that the extractor still reads the sample room's fictional files
-# as committed in quality-speed/pages/data-room/extract-cache, which is what lets
-# that room seed on Linux.
-#
-# `office-mac` runs two web test files on hosted macOS when web/scripts or a file
-# their test imports changes (office= in changed-paths.sh): the office reader
+# `office-mac` runs two web test files on `xcode-27` (macOS 27 and Xcode 27; still a GitHub preview image) when
+# `web/scripts` or a file their test imports changes (office= in changed-paths.sh): the office reader
 # (web/scripts/office.ts) reads Word, RTF and OpenDocument files with macOS's
 # /usr/bin/textutil, which Linux lacks, so `checks` skips those tests there.
-# Node runs the one test file directly (no npm install), in seconds.
+# Node runs the test files directly (no npm install), in seconds. macOS
+# runners cost about 10x Linux minutes, so this job runs only when its paths change.
 #
 # `sync-windows` runs the sync engine's tests on hosted Windows when the engine
 # changes (sync= in changed-paths.sh), because a founder's OneDrive folder is on
@@ -67,10 +44,9 @@
 # runs and main run them as before. Anything it can't check runs them.
 #
 # `ci-ok` is the required check here: it passes only when `checks` succeeded
-# and `swift`, `swift-ocr`, `office-mac` and `sync-windows` each succeeded or
-# were skipped (nothing in their area changed; a skipped job costs nothing), and
-# `swift-ocr` passed whenever `swift` did. A web step with nothing to do for a
-# change is skipped inside `checks`.
+# and `office-mac` and `sync-windows` each succeeded or were skipped (nothing in
+# their area changed; a skipped job costs nothing). A web step with nothing to do
+# for a change is skipped inside `checks`.
 name: CI
 
 on:
@@ -162,7 +138,6 @@ jobs:
     outputs:
       office: ${{ steps.changed.outputs.office }}
       sync: ${{ steps.changed.outputs.sync }}
-      swift: ${{ steps.changed.outputs.swift }}
       office_passed: ${{ steps.passed.outputs.office }}
       sync_passed: ${{ steps.passed.outputs.sync }}
     steps:
@@ -353,155 +328,6 @@ jobs:
         working-directory: web
         run: node scripts/notices.ts "$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt" dist "$RUNNER_TEMP"/meta/*.json
 
-  swift:
-    needs: [choose-runner, checks]
-    if: >-
-      !cancelled() && needs.checks.result == 'success' &&
-      needs.checks.outputs.swift == 'true' && needs.choose-runner.outputs.tested != 'true' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The images ship no SwiftLint. This one is pinned and checked against
-      # the sha256 GitHub records for the release asset (`gh api
-      # repos/realm/SwiftLint/releases/tags/<version>` lists it as digest);
-      # Dependabot cannot bump it, so change the two together.
-      - name: Install SwiftLint
-        env:
-          SWIFTLINT_VERSION: 0.65.1
-          SWIFTLINT_SHA256: c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0
-        run: |
-          dir="$RUNNER_TEMP/swiftlint"
-          mkdir -p "$dir"
-          curl -fsSL --retry 3 -o "$dir/portable_swiftlint.zip" \
-            "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/portable_swiftlint.zip"
-          echo "$SWIFTLINT_SHA256  $dir/portable_swiftlint.zip" | shasum -a 256 -c -
-          unzip -q "$dir/portable_swiftlint.zip" -d "$dir"
-          test "$("$dir/swiftlint" version)" = "$SWIFTLINT_VERSION"
-          echo "$dir" >> "$GITHUB_PATH"
-      - name: Toolchain
-        run: |
-          sw_vers
-          xcodebuild -version
-          swift --version
-          swiftlint version
-      # Lint errors block the merge here (the owner, 2026-10-01). --strict
-      # also fails on warnings; .swiftlint.yml is read from the repo root.
-      - name: SwiftLint
-        run: swiftlint lint --strict --quiet
-      - name: Build (Debug)
-        run: swift build
-      - name: Build (Release)
-        run: swift build -c release
-      # The E2E subprocess test skips itself when this binary is missing, so a
-      # missing binary fails here instead of passing silently.
-      - name: MCP binary present
-        run: test -x .build/debug/LegallasMCP
-      # Vision's accurate OCR fails on hosted macOS 27 VMs (no Neural Engine).
-      # Then LegallasExtractionTests are skipped here with a notice and
-      # `swift-ocr` runs them on macOS 26; if the probe ever passes here, they
-      # run here too.
-      - name: Probe Vision accurate OCR
-        id: ocr
-        run: |
-          if swift .github/ci/vision-accurate-probe.swift; then
-            echo "accurate=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "accurate=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=OCR tests run in swift-ocr::Vision's accurate OCR does not run on this macOS VM, so LegallasExtractionTests are skipped here; the swift-ocr job runs them on macOS 26."
-          fi
-      - name: Test
-        env:
-          ACCURATE_OCR: ${{ steps.ocr.outputs.accurate }}
-        run: |
-          if [ "$ACCURATE_OCR" = true ]; then
-            swift test --enable-code-coverage
-          else
-            swift test --enable-code-coverage --skip LegallasExtractionTests
-          fi
-      # Line coverage of each production Swift file (Sources/, LegallasApp/),
-      # kept 90 days for the Code page of the Quality and Speed site, which
-      # reads it only from a run on the current Swift tree.
-      - name: Coverage summary
-        run: bash .github/ci/swift-coverage-summary.sh swift-coverage.json
-      - name: Upload coverage summary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: swift-coverage
-          path: swift-coverage.json
-          retention-days: 90
-          if-no-files-found: error
-      # Legallas.app from LegallasApp/Legallas.xcodeproj, signed ad hoc (no signing
-      # secrets here) and checked without launching it.
-      - name: App bundle
-        run: |
-          app="$(bash LegallasApp/Scripts/build-app.sh Release)"
-          bash LegallasApp/Scripts/verify-app.sh "$app"
-      # Keeps the shared code buildable for the iPhone destination to come.
-      - name: LegallasCore for iOS
-        run: xcodebuild build -scheme LegallasCore -destination 'generic/platform=iOS' -derivedDataPath .build/xcode-ios -quiet
-
-  # LegallasExtractionTests (PDF text and Vision's accurate OCR) on hosted
-  # macOS 26, where the accurate recognizer runs without a Neural Engine. The
-  # rest of the package is tested in `swift` on macOS 27 only: on macOS 26
-  # four ProposalApplier tests fail (SwiftData's rollback, 2026-10-31).
-  swift-ocr:
-    needs: [choose-runner, checks]
-    if: >-
-      !cancelled() && needs.checks.result == 'success' &&
-      needs.checks.outputs.swift == 'true' && needs.choose-runner.outputs.tested != 'true' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Toolchain
-        run: |
-          sw_vers
-          xcodebuild -version
-          swift --version
-      # Here a failed probe fails the job, so the OCR tests never skip silently.
-      - name: Probe Vision accurate OCR
-        run: swift .github/ci/vision-accurate-probe.swift
-      # ExtractCommandTests run the LegallasExtract binary built beside them.
-      - name: Build (Debug)
-        run: swift build
-      # A filter that matched nothing would pass with no tests run, so at
-      # least one test must have run.
-      - name: LegallasExtraction tests
-        run: |
-          set -o pipefail
-          swift test --enable-code-coverage --filter LegallasExtractionTests 2>&1 | tee "$RUNNER_TEMP/test.log"
-          if ! grep -Eq 'Test run with [1-9][0-9]* tests?' "$RUNNER_TEMP/test.log"; then
-            echo "::error title=No OCR tests ran::swift test --filter LegallasExtractionTests ran no tests"
-            exit 1
-          fi
-      # The same summary for the OCR tests, which `swift` skips on macOS 27.
-      - name: Coverage summary
-        run: bash .github/ci/swift-coverage-summary.sh swift-ocr-coverage.json
-      - name: Upload coverage summary
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: swift-ocr-coverage
-          path: swift-ocr-coverage.json
-          retention-days: 90
-          if-no-files-found: error
-      # The sample room seeds on Linux from what this extractor read from its
-      # fictional files (quality-speed/pages/data-room/extract-cache). A change
-      # that reads them differently fails here, and the "Sample room extract"
-      # workflow makes the new cache. Here, not in `swift`, because macOS 26 is
-      # where the cache is made and where Vision's accurate OCR runs.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - name: Sample room text still matches
-        run: node quality-speed/pages/data-room/lab/extract-cache.ts check --binary .build/debug/LegallasExtract
-
   office-mac:
     needs: [choose-runner, checks]
     if: >-
@@ -562,7 +388,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [choose-runner, checks, swift, swift-ocr, office-mac, sync-windows]
+    needs: [choose-runner, checks, office-mac, sync-windows]
     # Seconds of bash over the results above, so the 1-core runner: it bills a third of an ubuntu-latest minute and
     # spends none of Blacksmith's free minutes.
     runs-on: ubuntu-slim
@@ -572,14 +398,12 @@ jobs:
       - name: Checks passed; macOS and Windows jobs passed or had nothing to do
         env:
           CHECKS: ${{ needs.checks.result }}
-          SWIFT: ${{ needs.swift.result }}
-          SWIFT_OCR: ${{ needs.swift-ocr.result }}
           OFFICE_MAC: ${{ needs.office-mac.result }}
           SYNC_WINDOWS: ${{ needs.sync-windows.result }}
           # Only a push to main whose commit or tree already passed `ci-ok` may skip `checks`.
           RERUN_SKIPPED: ${{ github.event_name == 'push' && needs.choose-runner.outputs.tested == 'true' }}
         run: |
-          echo "Job results: checks=$CHECKS swift=$SWIFT swift-ocr=$SWIFT_OCR office-mac=$OFFICE_MAC sync-windows=$SYNC_WINDOWS"
+          echo "Job results: checks=$CHECKS office-mac=$OFFICE_MAC sync-windows=$SYNC_WINDOWS"
           if [ "$RERUN_SKIPPED" = true ] && [ "$CHECKS" = skipped ]; then
             echo "::notice title=Already passed::ci-ok passed on this tree in the merge queue or on the pull request, so this push skipped checks"
             exit 0
@@ -588,7 +412,7 @@ jobs:
             echo "::error title=CI failed::checks ended as $CHECKS"
             exit 1
           fi
-          for job in "swift=$SWIFT" "swift-ocr=$SWIFT_OCR" "office-mac=$OFFICE_MAC" "sync-windows=$SYNC_WINDOWS"; do
+          for job in "office-mac=$OFFICE_MAC" "sync-windows=$SYNC_WINDOWS"; do
             case "${job#*=}" in
               success|skipped) ;;
               *)
@@ -597,10 +421,3 @@ jobs:
                 ;;
             esac
           done
-          # `swift` may skip LegallasExtractionTests and leave them to
-          # `swift-ocr`, so a `swift` that ran needs a `swift-ocr` that ran,
-          # even if the two jobs' `if` conditions ever drift apart.
-          if [ "$SWIFT" = "success" ] && [ "$SWIFT_OCR" != "success" ]; then
-            echo "::error title=CI failed::swift ran but swift-ocr ended as $SWIFT_OCR, so LegallasExtractionTests may not have run"
-            exit 1
-          fi

@@ -45,13 +45,13 @@ flowchart LR
 | `setup` | read `sync.mac_files_read` · index `sync.mac_change_to_index_text_max` · untouched `sync.mac_folder_unchanged` · guide `ai-connectors.setup_steps_worst_ai` · refuse `ai-connectors.unsupported_ai_refused` · tool list `ai-connectors.tool_list_tokens` |
 | `template` | need `templates.coverage` · rights `templates.right_to_ship` · fields `templates.fields_work` · wording `templates.wording` · fill `templates.fill_ms_p95` · size `templates.template_part_tokens_max` |
 | `test` | risk `testing.risks_proven` · mutate `testing.risk_mutation_score` · flaky `testing.flaky_tests` · fast `testing.web_test_step_p50` · CPU `testing.suite_cpu_minutes` |
-| `release` | build `mac-app.swift_jobs_passing` · time `mac-app.swift_job_minutes_p50` · bundle `mac-app.app_bundle_verified` · repeat `build.release_reproducible` · conditions `launch-readiness.conditions_met` · minutes `launch-readiness.lane_minutes` |
+| `release` | build `build.main_commits_building` · checks `build.release_gaps` · size `build.release_gzip_bytes` · repeat `build.release_reproducible` · conditions `launch-readiness.conditions_met` · minutes `launch-readiness.lane_minutes` |
 | `edge` | Workers guide `cloudflare-security.workers_practices_met` · compatibility date `cloudflare-security.compat_date_age_days` · reviewed deploys `settings.gates_intact` (its own map: `secure` already holds 6) |
 | `assure` | cover `compliance.policy_areas_covered` · evidence `compliance.evidence_refs_dead` · review `compliance.policy_review_age_days` · restore `compliance.restore_drill_age_days` · least access `github-app.app_permissions_off` · minutes `compliance.lane_minutes` |
 
 | Coverage | |
 |---|---|
-| Pages with a step on a map | 20 of the 30 public pages; no step names a private page |
+| Pages with a step on a map | 19 of the 29 public pages; no step names a private page |
 | The other 10 public pages | 9 law pages, which run the `law` map's process (`sec` stands for all 10), and `pull-requests`, which lost its map while private |
 | Steps dropped | 8: their only measurement is on a private page, or none exists (`adopt` update) |
 | Maps with an ideal and a dated source | 17 of 17: 9 own in `maps.json`, 8 from the library |

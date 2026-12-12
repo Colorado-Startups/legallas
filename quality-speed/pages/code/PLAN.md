@@ -75,8 +75,7 @@ Entry points come from configuration and are published in `details.json`, never 
 - `astro.config.mjs` and every Astro page.
 
 Imports count statically, dynamically, through Vite's `import.meta.glob`, from `.astro` files, and when a path is
-held in a string. Type declarations (`.d.ts`) are left out everywhere. In Swift, `Sources/` and `LegallasApp/` are
-production and `Tests/` is test.
+held in a string. Type declarations (`.d.ts`) are left out everywhere.
 
 Baseline classes: 528 production, 341 test, 24 helper and 1 orphan, from 56 entry points.
 
@@ -92,12 +91,12 @@ Quality (2/3 of the total). Weights sum to 100.
 
 | id | What | Files | Why | Source (command) | Floor | Goal | Weight |
 |---|---|---|---|---|---|---|---|
-| `checks_failing` | The sum of: failed web tests, crashes, skipped or todo tests beyond the 20 that skip on Linux by design (`EXPECTED_LINUX_SKIPS`; the Windows-only ones run on `windows-latest`), a failed `npm run check`, and a failed `swift` or `swift-ocr` job on today's Swift tree. A run with fewer than 3,028 tests, or no Mac result for today's Swift tree, is missing | all | Red checks make every other number moot | `npm test`'s globs with a JUnit report; `npm run check`; the Actions jobs of the newest CI run on the current Swift tree | 1 | 0 | 12 |
-| `long_functions` | Functions over 60 code lines. Blank and comment-only lines do not count | all TS, JS and Swift, tests included | Long units are hard to change safely | `collect/shape-ts.ts` (TypeScript compiler), `collect/shape-swift.ts` | 46 | 0 | 22 |
+| `checks_failing` | The sum of: failed web tests, crashes, skipped or todo tests beyond the 20 that skip on Linux by design (`EXPECTED_LINUX_SKIPS`; the Windows-only ones run on `windows-latest`), and a failed `npm run check`. A run with fewer than 3,028 tests is missing | all | Red checks make every other number moot | `npm test`'s globs with a JUnit report; `npm run check` | 1 | 0 | 12 |
+| `long_functions` | Functions over 60 code lines. Blank and comment-only lines do not count | all TS and JS, tests included | Long units are hard to change safely | `collect/shape-ts.ts` (TypeScript compiler) | 46 | 0 | 22 |
 | `long_files` | Files over 400 code lines | all, tests included | As above | Same scan | 10 | 0 | 11 |
-| `type_escapes` | Type escapes in production code, counted: explicit `any`; `@ts-ignore`, `@ts-nocheck` and `@ts-expect-error`; double assertions (`as unknown as`, `as any as`); non-null assertions `x!`; and Swift force unwraps, `try!` and `as!` without `// safe:` | production TS and Swift (helpers excluded: faking platform bindings needs casts) | Each one is a place the compiler stops checking (S7) | Same scan | 1,150 | 0 | 22 |
-| `dead_code` | Dead-code findings. Unused locals, imports, parameters and private members come from the compiler's noUnused checks, forced on for every `web/` tsconfig. Also counted: exports nothing references, and orphan files. Swift is not measured, because it needs the compiler's index, which only the Mac jobs build | all `web/` | Dead code costs every reader and every change | `collect/dead.ts` | 58 | 0 | 11 |
-| `duplication` | Production code lines inside a duplicated block of 10 or more lines | production TS and Swift | S4 caps what new code adds at 3 %. The whole codebase sits at 1.17 %, so the goal is 1 %, just under it, and a quiet rise shows | `collect/dup.ts` | 3 | 1 | 11 |
+| `type_escapes` | Type escapes in production code, counted: explicit `any`; `@ts-ignore`, `@ts-nocheck` and `@ts-expect-error`; double assertions (`as unknown as`, `as any as`); non-null assertions `x!` | production TS (helpers excluded: faking platform bindings needs casts) | Each one is a place the compiler stops checking (S7) | Same scan | 1,150 | 0 | 22 |
+| `dead_code` | Dead-code findings. Unused locals, imports, parameters and private members come from the compiler's noUnused checks, forced on for every `web/` tsconfig. Also counted: exports nothing references, and orphan files | all `web/` | Dead code costs every reader and every change | `collect/dead.ts` | 58 | 0 | 11 |
+| `duplication` | Production code lines inside a duplicated block of 10 or more lines | production TS | S4 caps what new code adds at 3 %. The whole codebase sits at 1.17 %, so the goal is 1 %, just under it, and a quiet rise shows | `collect/dup.ts` | 3 | 1 | 11 |
 | `dependencies_current` | Share of direct dependencies with no newer stable release older than the Dependabot window: 14 days within a major, 37 for a new major | `web/package.json` | Old dependencies turn small upgrades into risky big ones | `collect/deps.ts`, npm registry release dates | 75 | 100 | 11 |
 
 Speed (1/3 of the total). Weights sum to 100.
@@ -105,7 +104,8 @@ Speed (1/3 of the total). Weights sum to 100.
 | id | What | Why | Source | Floor | Goal | Weight |
 |---|---|---|---|---|---|---|
 | `web_loop_seconds` | The median, per CI run, of `Web check` + `Web test` + `Web build` + `Worker dry runs`. Only steps that succeeded count, matched by exact name. Samples come from one runner class, the newest sample's (Blacksmith 2 vCPU or GitHub-hosted): the newest 20 within 30 days, minimum 5 | The whole web loop, as the ideal states it | Actions job records | 600 (S5) | 60 (the ideal: a session can run it before every push) | 60 |
-| `mac_loop_seconds` | The median, over the newest 5 runs within 90 days, of the wall time of whichever of `swift` and `swift-ocr` runs longer; minimum 3; the newest must be on the current Swift tree, so one lucky rerun cannot set the number | The same loop for the Mac app | Actions job records | 600 (S5) | 120 (the ideal. These minutes bill at 10x, so two minutes there costs what twenty cost on Linux) | 40 |
+
+`mac_loop_seconds` was retired on 2026-12-12 (`source_gone`) when the Swift/Mac codebase and Swift CI jobs were removed.
 
 Cut on the Git Crafter conversion: `web_line_coverage`, `web_function_coverage`, `swift_line_coverage` and `mutation_score`, with
 their collector parts (`lcov.ts`, `mutation.ts`, the Swift coverage reader) and the weekly lane. The template's ideal is small,
@@ -141,7 +141,6 @@ Consumption (a third of the total). Weights sum to 1.
 | `duplication` | 1 % | SonarQube's 3 % for new code (S4); the whole codebase sits at 1.17 %, so 1 %, just under it |
 | `dependencies_current` | 100 % | Repo-made: Dependabot's own window (`.github/dependabot.yml`, S8), so every direct dependency inside it |
 | `web_loop_seconds` | 60 s | A tenth of the ten-minute build (S5, and Fowler's Continuous Integration), so a session can run it before every push |
-| `mac_loop_seconds` | 120 s | A fifth of it: these minutes bill at 10x, so two minutes there cost what twenty cost on Linux |
 
 Floors, and why:
 
@@ -159,7 +158,6 @@ Age limits:
 |---|---|
 | Daily lane | 48 hours |
 | Web loop | 720 hours (quiet weeks add no samples) |
-| The Mac loop | 2,160 hours (artifact retention), and only while the Swift tree matches the run's commit |
 
 An API error, a failed run or too few samples makes a metric missing, and a missing metric scores 0.
 
@@ -184,7 +182,7 @@ skill was read first, and every color is one of the kit's validated tokens.
 |---|---|
 | Score | The build's ring: Quality, Speed, total |
 | Folders | A heatmap: the repo and its top folders on Q, S and C; each cell opens that folder's page of folders and files |
-| Infographic | The ideal state as a pass grid: Green, Typed, Small, Clean, Current, Fast, Documented, No drift down the side, web and Mac across. A row passes only when every metric behind it is at goal; Mac has no packages, so its Current cell is hatched |
+| Infographic | The ideal state as a pass grid: Green, Typed, Small, Clean, Current, Fast, Documented, No drift down the side, Web across. A row passes only when every metric behind it is at goal |
 | Road to 100 | The kit's waterfall: each fix's bar is the weight its metrics still lack, ranked by what it adds |
 | Every metric | A bullet against floor and goal, with the baseline, the date and a link to the run, Quality then Speed |
 

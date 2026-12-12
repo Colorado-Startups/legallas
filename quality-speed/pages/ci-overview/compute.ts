@@ -277,7 +277,7 @@ export interface Bar {
   end_s: number;
 }
 export interface Path {
-  path: 'docs' | 'web' | 'swift';
+  path: 'docs' | 'web';
   runs: number;
   usd_push?: number;
   bars: Bar[];
@@ -324,7 +324,6 @@ export function rows(d: Dump, cfg: Config, now: number): Rows {
   const bySha = new Map<string, Run[]>();
   for (const r of runs.filter((r) => r.event === 'pull_request')) bySha.set(r.head_sha, [...(bySha.get(r.head_sha) ?? []), r]);
   const pathOf = (ci: Job[]): Path['path'] => {
-    if (ci.some((j) => j.name === 'swift' && j.conclusion === 'success')) return 'swift';
     if (ci.some((j) => j.name === 'checks' && j.steps?.some((s) => s.name === 'Web test' && s.conclusion === 'success'))) return 'web';
     return 'docs';
   };
@@ -347,7 +346,7 @@ export function rows(d: Dump, cfg: Config, now: number): Rows {
     const p = pathOf(d.jobs[String(ci.id)] ?? []);
     samples.set(p, [...(samples.get(p) ?? []), { usd, bars }]);
   }
-  const paths: Path[] = (['docs', 'web', 'swift'] as const).map((path) => {
+  const paths: Path[] = (['docs', 'web'] as const).map((path) => {
     const s = samples.get(path) ?? [];
     const names = new Set(s.flatMap((x) => [...x.bars.keys()]));
     const bars: Bar[] = [...names]

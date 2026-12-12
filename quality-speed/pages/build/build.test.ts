@@ -16,15 +16,11 @@ const checksJob = (c: string | null = 'success'): Job => ({
   name: 'checks',
   steps: [step('Web install', 'success', 10), step('Web build', c, 2), step('Worker dry runs', c === 'success' ? 'success' : 'skipped', 3)],
 });
-const swiftJob: Job = {
-  name: 'swift',
-  steps: [step('Build (Debug)', 'success', 28), step('Build (Release)', 'success', 28), step('App bundle', 'success', 54), step('LegallasCore for iOS', 'success', 6)],
-};
 
 test('a run keeps each build step that ran and sums the build time only when all passed', () => {
-  const ok = runFacts(run(1), [checksJob(), swiftJob]);
+  const ok = runFacts(run(1), [checksJob()]);
   assert.equal(ok.web, 15);
-  assert.equal(ok.mac, 116);
+  assert.equal(ok.mac, null);
   assert.equal(ok.main, true);
   assert.equal(ok.build, 1);
   const failed = runFacts(run(2), [checksJob('failure')]);
@@ -38,10 +34,8 @@ test('a run keeps each build step that ran and sums the build time only when all
 test('build steps skipped after an earlier check failed leave the run unknown, never a pass', () => {
   const earlier: Job = { name: 'checks', steps: [step('Web install', 'success'), step('Web check', 'failure'), step('Web build', 'skipped'), step('Worker dry runs', 'skipped')] };
   assert.equal(runFacts(run(1), [earlier]).build, null);
-  assert.equal(runFacts(run(1), [earlier, swiftJob]).build, null, 'a passing Swift build does not hide it');
   const untouched: Job = { name: 'checks', steps: ['Web install', 'Web build', 'Worker dry runs'].map((n) => step(n, 'skipped')) };
   assert.equal(runFacts(run(2), [untouched]).build, null, 'nothing built: not counted');
-  assert.equal(runFacts(run(3), [untouched, swiftJob]).build, 1);
 });
 
 test('a renamed step reads as no build, never a pass', () => {
@@ -53,11 +47,11 @@ test('a renamed step reads as no build, never a pass', () => {
 
 test('readings: share of main runs building, medians of the latest windows', () => {
   const skipped: Job = { name: 'checks', steps: [step('Web install', 'success'), step('Web build', 'skipped'), step('Worker dry runs', 'skipped')] };
-  const facts = [runFacts(run(1), [checksJob()]), runFacts(run(2), [checksJob('failure')]), runFacts(run(3, 'pull_request', 'b'), [checksJob(), swiftJob]), runFacts(run(4), [skipped])];
+  const facts = [runFacts(run(1), [checksJob()]), runFacts(run(2), [checksJob('failure')]), runFacts(run(3, 'pull_request', 'b'), [checksJob()]), runFacts(run(4), [skipped])];
   const r = readings(facts);
   assert.deepEqual(r.building, { value: 50, n: 2, run: 2 });
   assert.deepEqual(r.web, { value: 15, n: 2, run: 3 });
-  assert.deepEqual(r.mac, { value: 116, n: 1, run: 3 });
+  assert.equal(r.mac, null);
   assert.equal(readings([]).building, null);
   assert.equal(median([3, 1, 2]), 2);
   assert.equal(median([4, 1, 2, 3]), 2.5);
@@ -227,12 +221,12 @@ test('the lane detail passes core/detail.ts, and the page draws the release chec
   const { render } = await import('./page.ts');
   const dir = mk(path.join(os.tmpdir(), 'qs-build-detail-'));
   const checks = { migrations_numbered: true, migrations_unchanged: true, third_party_notices: false, no_gpl_fonts: true, cloudflare_limits: true };
-  writeDetail(dir, [runFacts(run(1), [checksJob(), swiftJob])], { checks, parts: { site: 1_900_000, maps: 3_200_000 } });
+  writeDetail(dir, [runFacts(run(1), [checksJob()])], { checks, parts: { site: 1_900_000, maps: 3_200_000 } });
   const detail = JSON.parse(readFileSync(path.join(dir, 'detail.json'), 'utf8'));
   assert.ok(isDetail(detail));
   assert.deepEqual(detail.checks.third_party_notices, 0);
   const runs = JSON.parse(readFileSync(path.join(dir, 'page/runs.json'), 'utf8'));
-  assert.deepEqual(runs.main, [{ sha: 'aaaaaaa', steps: { 'Web install': 1, 'Web build': 1, 'Worker dry runs': 1, 'Build (Debug)': 1, 'Build (Release)': 1, 'App bundle': 1, 'LegallasCore for iOS': 1 } }]);
+  assert.deepEqual(runs.main, [{ sha: 'aaaaaaa', steps: { 'Web install': 1, 'Web build': 1, 'Worker dry runs': 1 } }]);
   assert.equal(JSON.parse(readFileSync(path.join(dir, 'facts/runs.json'), 'utf8')).length, 1);
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', import.meta.url), 'utf8'));
   const body = render({ score: scorePage('build', manifest, [], new Date()), metrics: [], history: [], others: {}, detail }).body;

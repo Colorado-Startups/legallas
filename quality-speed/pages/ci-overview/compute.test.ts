@@ -17,7 +17,9 @@ function run(name: string, sha: string, min: number, conclusion = 'success', eve
 function job(name: string, label: string, min: number, secs: number, conclusion = 'success', extra: Partial<Job> = {}): Job {
   return { name, labels: [label], started_at: at(min), completed_at: new Date(Date.parse(at(min)) + secs * 1000).toISOString(), conclusion, ...extra };
 }
-const passedChecks = (min: number) => job('checks', 'blacksmith-2vcpu-ubuntu-2404', min, 30, 'success', { steps: [{ name: 'Secret scan', conclusion: 'success' }] });
+const passedChecks = (min: number, withWeb = false) => job('checks', 'blacksmith-2vcpu-ubuntu-2404', min, 30, 'success', {
+  steps: [{ name: 'Secret scan', conclusion: 'success' }, ...(withWeb ? [{ name: 'Web test', conclusion: 'success' }] : [])],
+});
 const verdict = (issue: number, min: number, v: Verdict['verdict'] = 'MERGE'): Verdict => ({ issue, created_at: at(min), verdict: v, sha: SHA });
 
 function dump(): Dump {
@@ -25,7 +27,7 @@ function dump(): Dump {
   const runs = [run('CI', 'a1', 0), run('CI', 'a2', 10), run('DCO', 'a2', 10), run('DCO', 'a2', 11), run('Claude review', 'a2', 10), run('CI', 'b1', 20), run('DCO', 'b1', 20), run('Claude review', 'b1', 20)];
   const jobs: Dump['jobs'] = {
     1: [job('choose-runner', 'ubuntu-slim', 0, 10), passedChecks(0), job('ci-ok', 'ubuntu-slim', 1, 3)],
-    2: [job('choose-runner', 'ubuntu-slim', 10, 10), passedChecks(10), job('swift', 'xcode-27', 11, 150), job('ci-ok', 'ubuntu-slim', 14, 3)],
+    2: [job('choose-runner', 'ubuntu-slim', 10, 10), passedChecks(10, true), job('office-mac', 'xcode-27', 11, 150), job('ci-ok', 'ubuntu-slim', 14, 3)],
     3: [job('dco', 'ubuntu-slim', 10, 6)],
     4: [job('dco', 'ubuntu-slim', 11, 6)],
     5: [job('claude-review', 'ubuntu-latest', 10, 70, 'failure', { run_attempt: 1 }), job('claude-review', 'ubuntu-latest', 13, 70, 'success', { run_attempt: 2 })],
@@ -118,9 +120,9 @@ test('rows: typical push per path, and every job priced', () => {
   const r = rows(dump(), cfg, now);
   assert.equal(r.merges, 2);
   assert.equal(r.rebases_per_merge, 0.5);
-  assert.deepEqual(r.paths.map((p) => [p.path, p.runs]), [['docs', 2], ['web', 0], ['swift', 1]]);
-  assert.ok(r.paths.find((p) => p.path === 'swift')?.bars.some((b) => b.job === 'swift' && b.kind === 'mac'));
-  assert.equal(r.jobs[0]?.job, 'swift');
+  assert.deepEqual(r.paths.map((p) => [p.path, p.runs]), [['docs', 2], ['web', 1]]);
+  assert.ok(r.paths.find((p) => p.path === 'web')?.bars.some((b) => b.job === 'office-mac' && b.kind === 'mac'));
+  assert.equal(r.jobs[0]?.job, 'office-mac');
 });
 
 test('the drill-down covers its own span; merges and gates keep the window', () => {
@@ -128,9 +130,9 @@ test('the drill-down covers its own span; merges and gates keep the window', () 
   const r = rows(d, cfg, now);
   assert.equal(r.merges, 2);
   assert.ok(r.gates);
-  assert.deepEqual(r.paths.map((p) => [p.path, p.runs]), [['docs', 1], ['web', 0], ['swift', 0]]);
+  assert.deepEqual(r.paths.map((p) => [p.path, p.runs]), [['docs', 1], ['web', 0]]);
   assert.equal(r.span_hours, round1((now - Date.parse(at(20))) / 3_600_000));
-  assert.ok(!r.jobs.some((j) => j.job === 'swift'));
+  assert.ok(!r.jobs.some((j) => j.job === 'office-mac'));
   // Dollars over the span's one merge (#2): two slim CI jobs, Blacksmith, slim DCO, the review on ubuntu-latest.
   assert.equal(readings(d, cfg, now).ci_usd_per_merge.value, Math.round((3 * 0.002 + 0.006 + 0.006) * 1000) / 1000);
 });

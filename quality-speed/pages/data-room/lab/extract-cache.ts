@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The extract cache (../extract-cache/): what LegallasExtract reads from the fictional room's PDFs and images, one
-// <sha256>.json per file, in the form web/scripts/extract.ts cachedExtractor reads. With it, seeding runs no Swift, so the
+// <sha256>.json per file, in the form web/scripts/extract.ts cachedExtractor reads. With it, seeding runs no OCR or macOS extractor, so the
 // sample room comes up on Linux. Fictional files only: everyRecordFile below, the dev fixtures and the invented record.
 //
 //   node extract-cache.ts write --binary <LegallasExtract> --out <dir>     macOS: read every file, write the folder
@@ -28,7 +28,7 @@ const { scanRead } = piiScan;
 
 export const CACHE_DIR = path.resolve(import.meta.dirname, '..', 'extract-cache');
 const GOLD_BUILD = path.resolve(import.meta.dirname, '..', 'gold', 'build.ts');
-const HOW_TO_REFRESH = 'Run the "Sample room extract" workflow and replace quality-speed/pages/data-room/extract-cache with its artifact.';
+const HOW_TO_REFRESH = 'Regenerate quality-speed/pages/data-room/extract-cache entries via extract-cache.ts write.';
 const ENTRY = /^([0-9a-f]{64})\.json$/;
 
 export function sha256(bytes: Buffer): string {
@@ -92,7 +92,7 @@ export function writtenPdfPages(pdf: Buffer): string[] {
 
 /**
  * Whether an entry holds what its name says. Any OS can read a PDF's own text this way, so planted text fails in `checks`. An image's
- * can only be read on a Mac, which is why a change to the folder also runs `swift-ocr`'s `check`.
+ * can only be read on a Mac.
  */
 function holdsItsFile(entry: { sha256?: unknown; pages?: { text?: unknown }[] }, hash: string, file: FixtureFile | undefined): boolean {
   if (entry.sha256 !== hash || !Array.isArray(entry.pages)) return false;

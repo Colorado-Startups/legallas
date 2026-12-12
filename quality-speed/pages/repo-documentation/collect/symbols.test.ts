@@ -35,29 +35,3 @@ test('TypeScript exports count when a /** */ comment sits right above them; test
     r.done();
   }
 });
-
-test('Swift: public declarations, @Model classes and views need ///; attributes between are skipped', () => {
-  const r = repo({
-    'Sources/Core/A.swift': [
-      '/// Runs the first one.',
-      '@MainActor',
-      'public func one() {}',
-      'public struct Two {}',
-      'extension Two {',
-      '    public init(x: Int) {}',
-      '}',
-      '/// A matter in the room.',
-      '@Model',
-      'final class Matter {}',
-    ].join('\n'),
-    'LegallasApp/Legallas/V.swift': 'struct HomeView: View {}\n',
-  });
-  try {
-    assert.deepEqual(
-      symbolRows(r.corpus()).map((s) => [s.name, s.documented]),
-      [['HomeView', false], ['one', true], ['Two', false], ['init', false], ['Matter', true]],
-    );
-  } finally {
-    r.done();
-  }
-});

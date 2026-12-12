@@ -138,7 +138,7 @@ export function paths(body: string | null | undefined): string[] {
 }
 
 /** The repo's top-level folders: a path is placed only when it starts at one of these, so `core/` or `page.ts` alone place nothing. */
-const ROOTS = [".claude/", ".github/", "LegallasApp/", "Sources/", "Tests/", "docs/", "quality-speed/", "templates/", "web/"];
+const ROOTS = [".claude/", ".github/", "docs/", "quality-speed/", "templates/", "web/"];
 
 /** This site's own workflows. */
 const SITE_WORKFLOW = /^\.github\/workflows\/quality-speed[\w-]*\.yml$/;

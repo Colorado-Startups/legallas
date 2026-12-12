@@ -6,7 +6,6 @@
 /** The build steps, by ci.yml job. Install is in: a fresh commit can't build without it. */
 export const STEPS = {
   checks: ['Web install', 'Web build', 'Worker dry runs'],
-  swift: ['Build (Debug)', 'Build (Release)', 'App bundle', 'LegallasCore for iOS'],
 } as const;
 
 /** The subset of GitHub's job record this page reads. */
@@ -83,7 +82,7 @@ export function runFacts(run: Run, jobs: Job[]): RunFacts {
     steps,
     build: buildVerdict(jobs),
     web: buildSeconds(jobs.find((j) => j.name === 'checks'), STEPS.checks),
-    mac: buildSeconds(jobs.find((j) => j.name === 'swift'), STEPS.swift),
+    mac: null,
   };
 }
 
@@ -94,7 +93,7 @@ export function median(xs: number[]): number {
   return s.length % 2 ? at(m) : (at(m - 1) + at(m)) / 2;
 }
 
-/** Newest first. Each window is the latest runs that count for it, however old: the Mac job runs only on Swift changes. */
+/** Newest first. Each window is the latest runs that count for it. */
 export const WINDOWS = { main: 30, web: 10, mac: 5 } as const;
 
 export interface CiReadings {

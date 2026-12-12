@@ -262,9 +262,6 @@ test('a merge has to have run what its files called for', () => {
   assert.equal(passes([ciRun('s', [checks('Secret scan', 'Web test', 'Web build', 'Worker dry runs')])], ['web/a.ts']), 0, 'web changed and its type check was skipped');
   assert.equal(passes([ciRun('s', [checks(...web)])], ['web/a.ts']), 0, 'no secret scan');
   assert.equal(passes([ciRun('s', [checks('Secret scan')])], ['docs/a.md']), 100, 'docs need only the scan');
-  assert.equal(passes([ciRun('s', [checks('Secret scan')])], ['Sources/A/a.swift']), 0, 'Swift changed and no Swift job ran');
-  assert.equal(passes([ciRun('s', [checks('Secret scan'), job({ name: 'swift' })])], ['Sources/A/a.swift']), 0, 'no swift-ocr');
-  assert.equal(passes([ciRun('s', [checks('Secret scan'), job({ name: 'swift' }), job({ name: 'swift-ocr' })])], ['Sources/A/a.swift']), 100);
   assert.equal(passes([ciRun('s', [checks('Secret scan')])], ['.github/workflows/ci.yml']), 0, 'a workflow changed and no lint ran');
   assert.equal(passes([ciRun('s', [checks('Secret scan', 'Lint workflows')])], ['.github/workflows/ci.yml']), 100);
   assert.equal(passes([run({ head_sha: 's', jobs: [checks('Secret scan')] })], ['docs/a.md']), 0, 'no ci-ok');
@@ -301,7 +298,7 @@ test('a pass with no tests can\'t pad the count', () => {
 
 test('two jobs on one tree are one comparison, and a rerun inside one run counts', () => {
   const tested = (name: string, conclusion = 'success') => job({ name, conclusion, steps: [{ name: 'Test', conclusion }] });
-  assert.deepEqual(flakyShare([run({ jobs: [tested('checks'), tested('checks'), tested('swift'), tested('swift')] })], NOW), { value: 0, samples: 1 });
+  assert.deepEqual(flakyShare([run({ jobs: [tested('checks'), tested('checks'), tested('office-mac'), tested('office-mac')] })], NOW), { value: 0, samples: 1 });
   assert.deepEqual(flakyShare([run({ jobs: [tested('checks', 'failure'), { ...tested('checks'), run_attempt: 2 }] })], NOW), { value: 100, samples: 1 });
 });
 
@@ -368,7 +365,7 @@ test('queue time shows by runner, so a Mac wait can\'t hide in a shared number',
 test('the slowest job is the worst p95 among jobs a pull request waits on, and a rare job still counts', () => {
   const mins = (name: string, minutes: number) => job({ name, completed_at: after(after(AT, 5), minutes * 60) });
   const runs = [
-    run({ jobs: [mins('checks', 1), mins('checks', 2), mins('checks', 3), mins('swift', 4), mins('swift', 5), mins('swift', 6), mins('office', 99)] }),
+    run({ jobs: [mins('checks', 1), mins('checks', 2), mins('checks', 3), mins('office-mac', 4), mins('office-mac', 5), mins('office-mac', 6), mins('office', 99)] }),
     run({ event: 'push', jobs: [mins('checks', 500)] }),
   ];
   assert.deepEqual(slowestJobMinutes(runs, NOW), { value: 6, samples: 7 });
@@ -382,10 +379,10 @@ test('percentiles are real samples', () => {
 });
 
 test('the spend detail adds up by job and day, in ids the detail file accepts', () => {
-  const known = new Set(['ci_swift-ocr', 'dco_dco']);
+  const known = new Set(['ci_office-mac', 'dco_dco']);
   const detail = spendDetail(
     [
-      run({ jobs: [job({ name: 'Swift OCR', labels: ['macos-26'] }), job({ name: 'swift-ocr', labels: ['macos-26'] })] }),
+      run({ jobs: [job({ name: 'Office Mac', labels: ['macos-26'] }), job({ name: 'office-mac', labels: ['macos-26'] })] }),
       run({ path: DCO, jobs: [job({ name: 'dco' }), job({ name: 'dco', labels: ['blacksmith-2vcpu-ubuntu-2404'] })] }),
       run({ created_at: '2026-10-31T00:00:00Z', jobs: [job({ started_at: '2026-10-31T00:00:00Z', completed_at: '2026-10-31T00:01:00Z' })] }),
     ],
@@ -393,9 +390,9 @@ test('the spend detail adds up by job and day, in ids the detail file accepts', 
     known,
     500,
   );
-  assert.ok(Math.abs((detail['job_swift-ocr_macos']?.value ?? 0) - 0.124) < 1e-9);
-  assert.equal(detail['job_swift-ocr_macos']?.n, 2);
-  assert.equal(detail['min_swift-ocr_macos']?.value, 2);
+  assert.ok(Math.abs((detail['job_office-mac_macos']?.value ?? 0) - 0.124) < 1e-9);
+  assert.equal(detail['job_office-mac_macos']?.n, 2);
+  assert.equal(detail['min_office-mac_macos']?.value, 2);
   assert.equal(detail.job_dco_blacksmith?.value, 0);
   assert.ok(Math.abs((detail['day_2026-11-16']?.value ?? 0) - 0.13) < 1e-9);
   assert.ok(Math.abs((detail.month_usd?.value ?? 0) - 0.13) < 1e-9);
@@ -435,7 +432,7 @@ test('a job name not in the checkout never reaches the detail file', () => {
 });
 
 test('a detail id keeps only what the file allows', () => {
-  assert.equal(detailId('Swift OCR (macOS)'), 'swift-ocr-macos');
+  assert.equal(detailId('Office Mac (macOS)'), 'office-mac-macos');
   assert.equal(detailId('---x---'), 'x');
 });
 

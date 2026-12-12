@@ -3,8 +3,16 @@
 // every computer. extract-windows-api.test.ts runs the real pdf.js and the real Windows OCR API.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pdfBytes, pngBytes } from './dev-pdf.ts';
 import { ExtractorUnavailable } from './extract.ts';
-import { chooseText, fieldLines, layerQuality, layersOf, pageTreeUndercounts, OCR_THRESHOLD, pdfjsTextExtractor, SPARSE_THRESHOLD, windowsExtractor, type Ocr, type PdfDocument, type PdfLayers } from './extract-windows.ts';
+import {
+  chooseText, fieldLines, layerQuality, layersOf, MACOS_OCR_ARGS, macosExtractor, macosOcr, pageTreeUndercounts, OCR_THRESHOLD,
+  pdfjsTextExtractor, platformExtractor, SPARSE_THRESHOLD, spawnOcrScript, windowsExtractor, type Ocr, type OcrCommandSpec,
+  type PdfDocument, type PdfLayers,
+} from './extract-windows.ts';
 
 const never = async () => {
   throw new Error('should not be asked');
@@ -120,4 +128,103 @@ test('a page tree node with more kids than its /Count is caught (#349)', () => {
   assert.equal(pageTreeUndercounts('<< /Count 1 /Kids [ 3 0 R\n4 0 R ] /Type /Pages >>'), true, 'keys in any order, refs across lines');
   assert.equal(pageTreeUndercounts('<< /Type /Pages /Kids [5 0 R] /Count 7 >>'), false, 'a node over intermediate nodes counts their leaves');
   assert.equal(pageTreeUndercounts('<< /Type /Page /Parent 2 0 R >>'), false, 'a page is not a page tree node');
+});
+
+test('platformExtractor routes win32, darwin and other platforms, failing closed on linux when OCR is needed', async () => {
+  const tag = (label: string) => () => async () => [{ n: 1, text: label, ocr: false }];
+  assert.deepEqual(await platformExtractor('win32', { win32: tag('win'), darwin: tag('mac'), other: tag('other') })('a.pdf'), [{ n: 1, text: 'win', ocr: false }]);
+  assert.deepEqual(await platformExtractor('darwin', { win32: tag('win'), darwin: tag('mac'), other: tag('other') })('a.pdf'), [{ n: 1, text: 'mac', ocr: false }]);
+  assert.deepEqual(await platformExtractor('linux', { win32: tag('win'), darwin: tag('mac'), other: tag('other') })('a.pdf'), [{ n: 1, text: 'other', ocr: false }]);
+  await assert.rejects(platformExtractor('linux')('uncached-photo.png'), ExtractorUnavailable);
+});
+
+test('macosOcr passes arguments safely without path interpolation, batches PDF pages and handles images and short PDFs', async () => {
+  const seen: OcrCommandSpec[] = [];
+  const runner = async (spec: OcrCommandSpec): Promise<Map<number, string>> => {
+    seen.push(spec);
+    const pagesArg = spec.args.at(-1) ?? '';
+    if (pagesArg === '') return new Map([[1, 'Receipt Total $42.00']]);
+    return new Map(pagesArg.split(',').map((s) => [Number(s), `Page ${s}`]));
+  };
+  const ocr = macosOcr(5000, runner);
+  const weirdPath = "dir with spaces/O'Brien; $(echo nope).png";
+  const imgPages = await macosExtractor(ocr, never)(weirdPath);
+  assert.deepEqual(imgPages, [{ n: 1, text: 'Receipt Total $42.00', ocr: true }]);
+  const [imgCall] = seen;
+  assert.ok(imgCall);
+  assert.equal(imgCall.command, '/usr/bin/osascript');
+  assert.deepEqual(imgCall.args.slice(0, MACOS_OCR_ARGS.length), [...MACOS_OCR_ARGS]);
+  assert.equal(imgCall.args[3], path.resolve(weirdPath));
+  assert.equal(imgCall.args[5], '');
+  assert.equal(imgCall.stdin.includes(weirdPath), false);
+
+  const many = Array.from({ length: 25 }, (_, i) => i + 1);
+  const read = await ocr('scan.pdf', many);
+  assert.equal(read.size, 25);
+  assert.deepEqual(seen.slice(1).map((s) => s.args[5]), ['1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20', '21,22,23,24,25']);
+
+  // Born-digital short PDF (< 50 chars): macosExtractor runs OCR instead of throwing ExtractorUnavailable and keeps crisp layer when Vision reads no more.
+  const shortPdf = await macosExtractor(async () => new Map([[1, 'Short']]), fakeLayers([{ text: 'Short cover.', quality: 'sparse' }]))('short.pdf');
+  assert.deepEqual(shortPdf, [{ n: 1, text: 'Short cover.', ocr: false }]);
+
+  // Fail closed when OCR runner throws (exit != 0 / corrupt file).
+  await assert.rejects(macosExtractor(macosOcr(5000, async () => { throw new Error('ocr failed: unreadable'); }), fakeLayers([{ text: '', quality: 'sparse' }]))('bad.pdf'), {
+    message: 'ocr failed: unreadable',
+  });
+});
+
+test('spawnOcrScript parses JSON output and fails closed on errors, timeouts and missing binaries', async () => {
+  const ok = await spawnOcrScript({
+    command: process.execPath,
+    args: ['-e', 'process.stdout.write(JSON.stringify([{ n: 1, text: "Hello" }]))'],
+    stdin: '',
+    timeoutMs: 5000,
+    unavailableMessage: 'missing',
+  });
+  assert.equal(ok.get(1), 'Hello');
+
+  await assert.rejects(spawnOcrScript({
+    command: process.execPath,
+    args: ['-e', 'process.exit(2)'],
+    stdin: '',
+    timeoutMs: 5000,
+    unavailableMessage: 'missing',
+  }), { message: 'ocr failed: unreadable' });
+
+  await assert.rejects(spawnOcrScript({
+    command: process.execPath,
+    args: ['-e', 'setTimeout(() => {}, 5000)'],
+    stdin: '',
+    timeoutMs: 50,
+    unavailableMessage: 'missing',
+  }), { message: 'ocr failed: timeout' });
+
+  await assert.rejects(spawnOcrScript({
+    command: '/nonexistent-ocr-command-for-test',
+    args: [],
+    stdin: '',
+    timeoutMs: 5000,
+    unavailableMessage: 'missing ocr runner',
+  }), ExtractorUnavailable);
+
+  if (process.platform === 'darwin') {
+    const dir = await mkdtemp(path.join(tmpdir(), 'legallas-macos-ocr-'));
+    try {
+      const png = path.join(dir, 'blank.png');
+      await writeFile(png, pngBytes(96, 64, ['FAF7F0', 'A98B4F', '1F3A2E']));
+      const pngPages = await macosExtractor(macosOcr(), never)(png);
+      assert.deepEqual(pngPages, [{ n: 1, text: '', ocr: true }]);
+
+      const short = path.join(dir, 'short.pdf');
+      await writeFile(short, pdfBytes([['Harbor Labs Cover']]));
+      const [shortPage] = await macosExtractor(macosOcr(), async () => [{ n: 1, text: 'Harbor Labs Cover', quality: 'sparse' }])(short);
+      assert.equal(shortPage?.text, 'Harbor Labs Cover');
+
+      const bad = path.join(dir, 'corrupt.png');
+      await writeFile(bad, 'not an image');
+      await assert.rejects(macosExtractor(macosOcr(), never)(bad), { message: 'ocr failed: unreadable' });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
 });

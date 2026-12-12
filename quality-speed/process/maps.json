@@ -483,52 +483,51 @@
   },
   {
    "id": "release",
-   "name": "Mac app and launch",
-   "why": "A Mac app change, from building on main to a verified bundle, and the conditions to sell closing",
-   "ideal": "Every Mac app change on main builds, tests and verifies within ten minutes, the same bytes each time, with every condition to sell met.",
+   "name": "Build and launch",
+   "why": "Every main commit building cleanly into a small, reproducible release with every condition to sell met",
+   "ideal": "Every main commit builds fast and byte-identical into a small release, with every condition to sell met.",
    "sources": [
     {"title": "Cloudflare Workers limits", "url": "https://developers.cloudflare.com/workers/platform/limits/", "date": "2026-10-29"}
    ],
    "critical_path": [
-    "build",
-    "time",
-    "bundle",
+    "commit",
+    "checks",
+    "size",
     "repeat",
     "conditions",
     "minutes"
    ],
    "steps": [
     {
-     "id": "build",
+     "id": "commit",
      "name": "Build",
      "tools": [
-      "swift build",
-      "macOS runner"
+      "Node 24",
+      "Wrangler"
      ],
-     "rule": "Every Swift job on main's code passes.",
+     "rule": "Every main commit builds cleanly.",
      "rule_ref": ".github/workflows/ci.yml",
-     "metric": "legallas.mac-app.swift_jobs_passing"
+     "metric": "legallas.build.main_commits_building"
     },
     {
-     "id": "time",
-     "name": "Time",
+     "id": "checks",
+     "name": "Checks",
      "tools": [
-      "macOS runner"
+      "Release checks"
      ],
-     "rule": "A Swift job runs in 10 minutes or less.",
-     "rule_ref": "quality-speed/pages/mac-app/manifest.json",
-     "metric": "legallas.mac-app.swift_job_minutes_p50"
+     "rule": "Migrations, notices, fonts and limits pass.",
+     "rule_ref": "quality-speed/pages/build/PLAN.md",
+     "metric": "legallas.build.release_gaps"
     },
     {
-     "id": "bundle",
-     "name": "Bundle",
+     "id": "size",
+     "name": "Size",
      "tools": [
-      "codesign",
-      "Sandbox entitlements"
+      "gzip"
      ],
-     "rule": "The app has the right identity, entitlements and sandbox.",
-     "rule_ref": "quality-speed/pages/mac-app/PLAN.md",
-     "metric": "legallas.mac-app.app_bundle_verified"
+     "rule": "The shipped release fits the size budget.",
+     "rule_ref": "quality-speed/pages/build/manifest.json",
+     "metric": "legallas.build.release_gzip_bytes"
     },
     {
      "id": "repeat",

@@ -33,14 +33,14 @@ const reading = (id: string, value: number): MetricRecord => ({
 
 test('every metric has a label, the page stays inside 80 visible words, and a missing reading shows as missing', () => {
   for (const m of manifest.metrics) assert.ok(LABELS[m.id], m.id);
-  const records = manifest.metrics.filter((m) => m.id !== 'mac_loop_seconds').map((m) => reading(m.id, m.goal));
+  const records = manifest.metrics.filter((m) => m.id !== 'web_loop_seconds').map((m) => reading(m.id, m.goal));
   const score = scorePage('code', manifest, records, now);
   const { body } = render({ score, metrics: joinMetrics(manifest, records), history: [], others: {}, detail: null }, ROWS);
   // The build adds the title and the score ring's legend: four more words.
   assert.ok(countWords(body) + 4 <= MAX_WORDS, `visible words: ${countWords(body) + 4}`);
   assert.equal(score.metrics.filter((m) => m.reading !== 'measured').length, 1, 'only the one left out reads missing');
   assert.match(body, /Missing/);
-  assert.match(body, /Faster Mac/, 'the one metric short of goal has its fix on the Road');
+  assert.match(body, /Faster web/, 'the one metric short of goal has its fix on the Road');
 });
 
 test('the tree: the repo and its top folders first, each folder a page of its folders and files, none yet reads missing', () => {

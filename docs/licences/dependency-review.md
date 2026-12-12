@@ -36,7 +36,6 @@ Apache-2.0 project may depend on.
 |---|---|
 | npm entries in `web/package-lock.json` (lockfile version 3) | **565** (532 unique name and version). Reviewed 2026-10-31: 640 (605) |
 | Direct dependencies | 21 runtime, 14 development |
-| SwiftPM packages (`Package.swift`, Xcode project) | **0**: Apple SDKs only |
 | Allowlisted files scanned for vendored code and assets | 1,072 (703 core, 369 pro) |
 | Licences checked against the npm registry | 605 of 605 on 2026-10-31; 90 of 90 added or changed packages on 2026-11-15; none missing |
 
@@ -185,13 +184,11 @@ tools such as esbuild and Babel as runtime dependencies, which the bundler drops
 | **pro runtime** (adds) | 205 at most | MIT 180, ISC 10, Apache-2.0 8, BSD-3-Clause 3, BSD-2-Clause 1, MIT-0 1, `AFL-2.1 OR BSD-3-Clause` 1, CC-BY-4.0 1 (build data, finding 6) |
 | **build and test only** | 405 | Includes all 26 weak-copyleft packages and every optional platform binary |
 
-## Beyond npm and SwiftPM
+## Beyond npm
 
 | Area | What was found | Verdict |
 |---|---|---|
-| **Swift** | `Package.swift` declares no package dependencies; the Xcode project references only the local package; `Package.resolved` is not tracked. Code uses SwiftUI, SwiftData, PDFKit and Vision | OK: nothing to notice |
-| **Swift data** | `Sources/LegallasCore/Resources/ColoradoCourtHolidays.json`: Colorado court holiday dates under C.R.S. 24-11-101 | OK: government facts, no licence needed |
-| **OCR** | Apple Vision (`VNRecognizeTextRequest`) in `LegallasExtraction`; the planned Windows helper will use the Windows OCR API | OK: system frameworks, never redistributed |
+| **OCR** | Windows OCR API in `web/scripts/extract-windows.ts` (`windowsOcr()`); PDF text layer via `pdfjs-dist` on all platforms | OK: system frameworks / MIT/Apache npm packages |
 | **Models** | No model weights in any file (no `.onnx`, `.gguf`, `.safetensors`, Core ML, Tesseract or transformers.js). Core names hosted Workers AI models only: `@cf/qwen/qwen3-embedding-0.6b` (Apache-2.0), `@cf/openai/gpt-oss-120b` (Apache-2.0, Ask's model since 2026-11-05), `@cf/zai-org/glm-4.7-flash`, `glm-5.3` and `glm-5.3-flash` (MIT; Workers AI retires `glm-5.3-flash` on 2026-11-15, so core keeps it only as a price, a retiring entry and a test id) [model knowledge, verify on each model card]. They run in the customer's own Cloudflare account under Cloudflare's terms. | OK: nothing distributed. Qwen and GLM are Chinese open-weight models served by Cloudflare, which the brief's model rule allows |
 | **Fonts** | Inter, Source Serif 4, IBM Plex Mono (OFL-1.1); pdf.js's Foxit fonts (BSD-3-Clause, PDFium); Arimo (OFL-1.1) served under pdf.js's Liberation file names, so Liberation Sans 1.07.4 no longer ships | Findings 1 to 3, all closed |
 | **Icons and images** | Core has **no** image, font or other binary file. Its inline icons are drawn in-house on 16 and 20 pixel grids (not a third-party set). Pro has two Copilot app icons, drawn by `web/connect/copilot/icons.ts` from the Legallas seal geometry (`web/DESIGN.md` section 8) | OK for licences; see "Noticed in passing" |
@@ -199,7 +196,7 @@ tools such as esbuild and Babel as runtime dependencies, which the bundler drops
 | **Vendored or copied code** | A marker scan of all 1,072 files (copyright, SPDX and licence headers, "adapted from", "ported from", Stack Overflow links, minified files, embedded base64 assets) found none | OK |
 | **Apache-2.0 `NOTICE` files** | None of the Apache-2.0 packages in either runtime set ships a `NOTICE` file, so nothing must be copied into ours | OK |
 | **Law data** | The law builder (core) fetches public domain opinions (Caselaw Access Project, read on CourtListener) when a customer builds a pack; no law text ships in core. CourtListener's own API terms apply to the fetch [verify] | OK |
-| **CI tools** (never shipped) | `actions/checkout`, `setup-node`, `labeler`, `upload-artifact` (MIT); `anthropics/claude-code-action` (MIT); gitleaks CLI 8.30.1 (MIT, not `gitleaks-action`, which needs a paid licence on organization repos); SwiftLint 0.65.1 (MIT) | OK |
+| **CI tools** (never shipped) | `actions/checkout`, `setup-node`, `labeler`, `upload-artifact` (MIT); `anthropics/claude-code-action` (MIT); gitleaks CLI 8.30.1 (MIT, not `gitleaks-action`, which needs a paid licence on organization repos) | OK |
 
 ## Outbound check for the Apache-2.0 core
 
@@ -271,7 +268,7 @@ Rule: every key of `packages` in both lockfiles, nested ones included; added or 
 | Fonts | Arimo 0.4.3 as pdf.js's Liberation file names | `@expo-google-fonts/arimo` | OFL-1.1 | `web/integrations/pdfjs-assets.mjs`, lockfile |
 | Fonts | Foxit fonts | `pdfjs-dist` | BSD-3-Clause | `web/integrations/pdfjs-assets.mjs` |
 | Law texts | None shipped: each install downloads its own. 99 units in the plan: 29 bundle, 27 after-statement, 16 after-counsel, 27 cite-only | Official hosts: govinfo, uscode.house.gov, ecfr.gov, sec.gov, irs.gov, OLLS | Federal work or state terms per host | `docs/design/law-pack-plan.toml`, `web/scripts/law/` |
-| Data | Colorado court holiday dates | C.R.S. 24-11-101 | Government facts | `Sources/LegallasCore/Resources/ColoradoCourtHolidays.json` |
+| Data | Colorado court holiday dates | C.R.S. 24-11-101 | Government facts | `web/worker/litigation-calculators.ts` |
 
 ## Noticed in passing
 

@@ -1,7 +1,7 @@
 # Runner labels actionlint does not know (ci.yml's header says why): `xcode-27`,
 # GitHub's hosted macOS 27 image with Xcode 27, still a preview that
-# actionlint's list lacks; the swift and office-mac jobs run on it. Drop it here
-# once actionlint knows it (or GitHub renames it at GA).
+# actionlint's list lacks; `office-mac` runs on it. Drop it here once
+# actionlint knows it (or GitHub renames it at GA).
 #
 # No self-hosted labels: a workflow that names one fails the lint.
 self-hosted-runner:

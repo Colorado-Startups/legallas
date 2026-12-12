@@ -284,7 +284,7 @@ async function checkIndexText(found: Inspection, texts: Texts, log: (line: strin
   // Every indexable live document, whatever the manifest says: this is a check, not an incremental run.
   const { jobs } = indexWork(plan, {});
   await fillSnapshot(snapshot, jobs.map((job) => job.file));
-  log(`\nChecking index text for ${jobs.length} documents (builds LegallasExtract if needed)...`);
+  log(`\nChecking index text for ${jobs.length} documents...`);
   const check = await checkIndex(jobs, {
     extractPdf: texts.extractPdf,
     readText: texts.readText,

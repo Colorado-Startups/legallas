@@ -25,7 +25,7 @@ const LABELS: Record<string, string> = {
 };
 const LANE: Record<Kind, string> = { slim: '1-core', linux: 'Linux', blacksmith: 'Blacksmith', mac: 'Mac', windows: 'Windows' };
 const LANE_ORDER: Kind[] = ['slim', 'linux', 'blacksmith', 'mac', 'windows'];
-const PATH: Record<Path['path'], string> = { docs: 'Docs', web: 'Web', swift: 'Swift' };
+const PATH: Record<string, string> = { docs: 'Docs', web: 'Web', swift: 'Swift' };
 
 export interface Change {
   id: string;

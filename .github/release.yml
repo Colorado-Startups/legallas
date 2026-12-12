@@ -1,4 +1,4 @@
-# Release note sections for `gh release create --generate-notes` (tags web-v*, apple-v*, mcp-v*).
+# Release note sections for `gh release create --generate-notes` (tags v*, web-v*, mcp-v*).
 changelog:
   exclude:
     labels: [skip-changelog]
@@ -9,12 +9,8 @@ changelog:
       labels: [security]
     - title: Counsel room (web)
       labels: ['area:web']
-    - title: Mac and iPhone app
-      labels: ['area:apple']
     - title: MCP server
       labels: ['area:mcp']
-    - title: Shared Swift package
-      labels: ['area:kit']
     - title: Dependencies
       labels: [dependencies]
     - title: Infrastructure and docs

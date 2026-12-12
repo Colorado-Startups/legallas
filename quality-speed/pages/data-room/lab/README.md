@@ -91,18 +91,14 @@ Seeding is most of what could still come down, because each object is its own `w
 
 ## The extract cache
 
-`../extract-cache/` holds what the Swift extractor reads from each fictional PDF and image, one `<sha256>.json` per file. It is why
+`../extract-cache/` holds pre-extracted text from each fictional PDF and image, one `<sha256>.json` per file. It is why
 the room seeds with no Mac: `cachedExtractor` finds the text before it ever looks for the extractor.
 
 | When | What happens |
 |---|---|
-| A fixture document is new or changed | `web/scripts/sample-room-cache.test.ts` fails in `checks`. Run the extract workflow below and commit its artifact |
-| The extractor reads the files differently, or an entry was edited by hand | `swift-ocr` fails, on a Swift change or a change to this folder. A PDF's entry also fails `checks` on any OS, because its text is read back from the file. The same fix |
-| `EXTRACTOR_VERSION` moves | The test fails. The same fix |
-
-```bash
-gh workflow run sample-room-extract.yml -R Colorado-Startups/legallas --ref <branch>
-```
+| A fixture document is new or changed | `web/scripts/sample-room-cache.test.ts` fails in `checks`. Regenerate the extract cache entry and commit it |
+| A PDF's entry was edited by hand or differs from the file | `checks` fails because PDF text is read back from the file |
+| `EXTRACTOR_VERSION` moves | The test fails. Update `../extract-cache/` entries to match |
 
 Only fictional files ever reach this folder: `everyRecordFile` in `extract-cache.ts` lists them, the dev fixture and every room of the invented record.
 
