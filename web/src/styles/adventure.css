@@ -180,6 +180,10 @@
   color: var(--ink);
 }
 
+[data-atl-diorama] canvas {
+  touch-action: none;
+}
+
 .atelier-connector {
   fill: none;
   stroke: var(--rule);

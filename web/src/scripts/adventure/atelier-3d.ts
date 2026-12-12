@@ -127,7 +127,10 @@ export function mountAtelierDiorama(host: HTMLElement, options: AtelierDioramaOp
 
   const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
   let dragging = false, moved = 0, lastX = 0, lastY = 0;
-  const onDown = (e: PointerEvent) => { dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY; };
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
+  };
   const onMove = (e: PointerEvent) => {
     if (!dragging) return;
     const [dx, dy] = [e.clientX - lastX, e.clientY - lastY];
@@ -146,20 +149,27 @@ export function mountAtelierDiorama(host: HTMLElement, options: AtelierDioramaOp
     const wingId = raycaster.intersectObjects(pickables, false)[0]?.object.userData.wingId as WingId | undefined;
     if (wingId) options.onSelectWing(wingId);
   };
+  const onCancel = () => { dragging = false; };
   const onLost = (e: Event) => { e.preventDefault(); options.onContextLost?.(); };
-  canvas.addEventListener('pointerdown', onDown); window.addEventListener('pointermove', onMove);
-  window.addEventListener('pointerup', onUp); canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointercancel', onCancel);
+  window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
+  window.addEventListener('blur', onCancel); canvas.addEventListener('webglcontextlost', onLost);
 
   const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let rafId = 0;
-  const tick = () => { if (!dragging && !reduceMotion) root.rotation.y += 0.0016; renderer.render(scene, camera); rafId = requestAnimationFrame(tick); };
+  const tick = () => {
+    if (!dragging && !reduceMotion) root.rotation.y += 0.0016;
+    if (!host.hidden) renderer.render(scene, camera);
+    rafId = requestAnimationFrame(tick);
+  };
   rafId = requestAnimationFrame(tick);
   return {
     update,
     dispose() {
       cancelAnimationFrame(rafId); ro?.disconnect();
-      canvas.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp); canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('blur', onCancel); canvas.removeEventListener('webglcontextlost', onLost);
       for (const item of disposables) item.dispose();
       renderer.dispose();
     },
