@@ -218,7 +218,7 @@ export const FORM_D_DAYS = 15;
 export const ENDOWED_STEP_LABEL = 'Private room active';
 
 const EQUITY_EVENT_KEYS = [
-  'equityTransferDate', 'equity_transfer_date', 'transferDate', 'transfer_date',
+  'equityEventDate', 'equity_event_date', 'equityTransferDate', 'equity_transfer_date', 'transferDate', 'transfer_date',
   'stockPurchaseDate', 'stock_purchase_date', 'founderStockPurchaseDate', 'founder_stock_purchase_date', 'purchaseDate', 'purchase_date',
   'equityIssuanceDate', 'equity_issuance_date', 'stockIssuanceDate', 'stock_issuance_date', 'issuanceDate', 'issuance_date', 'issueDate', 'issue_date',
 ] as const;
@@ -226,7 +226,8 @@ const EQUITY_EVENT_KEYS = [
 function equityEventLabel(key: string): string {
   const lower = key.toLowerCase();
   if (lower.includes('transfer')) return 'equity transfer';
-  return lower.includes('purchase') ? 'stock purchase' : 'equity issuance';
+  if (lower.includes('purchase')) return 'stock purchase';
+  return lower.includes('issu') ? 'equity issuance' : 'equity event';
 }
 
 function earliestEquityEvent(details: Readonly<Record<string, unknown>> | undefined): { date: string; label: string } | null {

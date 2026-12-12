@@ -245,6 +245,8 @@ function nextFounderRevision(current: string): string {
 }
 
 const EQUITY_EVENT_DATE_KEYS = [
+  'equityEventDate',
+  'equity_event_date',
   'equityTransferDate',
   'equity_transfer_date',
   'transferDate',
@@ -957,18 +959,26 @@ function mergedProfile(current: StoredProfile, input: StartupProfileInput): Stor
 /** Optional SQL WHERE clause factory appended to profile/company writes (e.g. changeset decision guard). */
 export type ProfileWriteGuard = (paramStart: number) => { where: string; binds: readonly unknown[] };
 
+export interface PreparedProfileWrite {
+  statements: D1PreparedStatement[];
+  profileIndex: number;
+  expectedLatestId: number;
+  currentFounderRevision: string;
+}
+
 /**
- * Builds the append-only INSERT statements for a merged startup profile and, when entityType, formationDate or
- * reportMonth changes, the matching company_settings row so /checklist/ keeps one answer.
+ * Prepares the conditional append-only INSERT statements for a merged startup profile (guarded on the latest
+ * startup_profiles row id) and, when entityType, formationDate or reportMonth changes, the matching company_settings row.
  */
-export async function buildProfileWriteStatements(
+export async function prepareProfileWrite(
   db: D1Database,
   member: { email: string },
   input: StartupProfileInput,
   now: Date,
   guard?: ProfileWriteGuard,
-): Promise<D1PreparedStatement[]> {
+): Promise<PreparedProfileWrite> {
   const [row, currentCompany] = await Promise.all([latestProfileRow(db), readCompanySafe(db)]);
+  const expectedLatestId = row?.id ?? 0;
   const current = row ? storedFromRow(profileWithCompany(row, currentCompany)) : storedFromCompany(currentCompany);
   const syncCompany = input.entityType !== undefined || input.formationDate !== undefined || input.reportMonth !== undefined;
   const company = {
@@ -989,6 +999,19 @@ export async function buildProfileWriteStatements(
     : (next.details ?? {});
   const detailsJson = JSON.stringify(storedDetails);
   if (detailsJson.length > MAX_DETAILS_CHARS) throw new ProfileSaveError('details_too_large', 400);
+  const latestPredicate = 'COALESCE((SELECT MAX(id) FROM startup_profiles), 0)';
+  const statements: D1PreparedStatement[] = [];
+  if (syncCompany && (currentCompany.setBy === null ||
+    company.entityType !== currentCompany.entityType ||
+    company.formationDate !== currentCompany.formationDate ||
+    company.reportMonth !== currentCompany.reportMonth)) {
+    const companyArgs: unknown[] = [company.entityType, company.formationDate, company.reportMonth, member.email, at];
+    const companyGuard = guard?.(7);
+    const where = `${latestPredicate} = ?6${companyGuard ? ` AND (${companyGuard.where})` : ''}`;
+    statements.push(db
+      .prepare(`INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ${where}`)
+      .bind(...companyArgs, expectedLatestId, ...(companyGuard?.binds ?? [])));
+  }
   const profileArgs: unknown[] = [
     next.companyName,
     next.entityType,
@@ -1012,30 +1035,27 @@ export async function buildProfileWriteStatements(
     'registered_agent_name, registered_agent_street, registered_agent_mailing, ' +
     'principal_street, principal_mailing, authorized_shares, ein_status, ' +
     'election_83b_due, election_83b_filed, profile_json, updated_by, updated_at';
-  const profileGuard = guard?.(17);
-  const profileStatement = db
-    .prepare(
-      profileGuard
-        ? `INSERT INTO startup_profiles (${profileCols}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16 WHERE ${profileGuard.where}`
-        : `INSERT INTO startup_profiles (${profileCols}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
-    )
-    .bind(...profileArgs, ...(profileGuard?.binds ?? []));
-  const statements = [profileStatement];
-  if (syncCompany && (currentCompany.setBy === null ||
-    company.entityType !== currentCompany.entityType ||
-    company.formationDate !== currentCompany.formationDate ||
-    company.reportMonth !== currentCompany.reportMonth)) {
-    const companyArgs: unknown[] = [company.entityType, company.formationDate, company.reportMonth, member.email, at];
-    const companyGuard = guard?.(6);
-    statements.push(db
-      .prepare(
-        companyGuard
-          ? `INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ${companyGuard.where}`
-          : 'INSERT INTO company_settings (entity_type, formation_date, report_month, set_by, set_at) VALUES (?1, ?2, ?3, ?4, ?5)',
-      )
-      .bind(...companyArgs, ...(companyGuard?.binds ?? [])));
-  }
-  return statements;
+  const profileGuard = guard?.(18);
+  const profileWhere = `${latestPredicate} = ?17${profileGuard ? ` AND (${profileGuard.where})` : ''}`;
+  const profileIndex = statements.length;
+  statements.push(db
+    .prepare(`INSERT INTO startup_profiles (${profileCols}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16 WHERE ${profileWhere}`)
+    .bind(...profileArgs, expectedLatestId, ...(profileGuard?.binds ?? [])));
+  return { statements, profileIndex, expectedLatestId, currentFounderRevision: current.founderRevision };
+}
+
+/**
+ * Builds the append-only INSERT statements for a merged startup profile and, when entityType, formationDate or
+ * reportMonth changes, the matching company_settings row so /checklist/ keeps one answer.
+ */
+export async function buildProfileWriteStatements(
+  db: D1Database,
+  member: { email: string },
+  input: StartupProfileInput,
+  now: Date,
+  guard?: ProfileWriteGuard,
+): Promise<D1PreparedStatement[]> {
+  return (await prepareProfileWrite(db, member, input, now, guard)).statements;
 }
 
 /**
@@ -1043,12 +1063,25 @@ export async function buildProfileWriteStatements(
  * facts go to company_settings too, so /checklist/ keeps one answer. `entityType: undecided` is stored there as unset.
  */
 export async function saveStartupProfile(db: D1Database, member: { email: string }, input: StartupProfileInput, now: Date): Promise<StartupProfileView> {
-  const statements = await buildProfileWriteStatements(db, member, input, now);
-  await db.batch(statements);
-
-  const saved = await latestProfileRow(db);
-  if (!saved) throw new Error('startup_profile_write_missing');
-  return toProfile(saved, now.toISOString().slice(0, 10));
+  let initialFounderRevision: string | null = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const prepared = await prepareProfileWrite(db, member, input, now);
+    if (initialFounderRevision === null) {
+      initialFounderRevision = prepared.currentFounderRevision;
+    } else if (
+      (input.details?.founders !== undefined || input.details?.founderNames !== undefined || input.founderBaseline !== undefined) &&
+      prepared.currentFounderRevision !== initialFounderRevision
+    ) {
+      throw new ProfileSaveError('stale_founders', 409);
+    }
+    const results = await db.batch(prepared.statements);
+    if ((results[prepared.profileIndex]?.meta?.changes ?? 0) > 0) {
+      const saved = await latestProfileRow(db);
+      if (!saved) throw new Error('startup_profile_write_missing');
+      return toProfile(saved, now.toISOString().slice(0, 10));
+    }
+  }
+  throw new ProfileSaveError('stale_founders', 409);
 }
 
 /** Appends one clause decision and answers it. Newer rows for the same clause win on read. */

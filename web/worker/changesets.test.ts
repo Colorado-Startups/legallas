@@ -290,4 +290,28 @@ test('approved changeset transferDate drives 83(b) deadline and survives partial
   assert.deepEqual(partial.details.founders, [
     { name: 'Avery Founder', email: 'avery@example.test', mailingAddress: '100 Pine St' },
   ]);
+
+  // Overlapping approveChangeset vs saveStartupProfile stays atomic when founderRevision conflicts.
+  const latest = await readStartupProfile(db, TODAY);
+  const conflictParsed = parseChangesetPayload({
+    profile: {
+      founderBaseline: ['Avery Founder'],
+      founderRevision: latest.founderRevision,
+      details: { founders: [{ name: 'Avery Founder', previousName: 'Avery Founder', previousIndex: 0 }, { name: 'Sam Founder', isNew: true }] },
+    },
+  }, TODAY);
+  assert.ok(conflictParsed.ok);
+  const conflictStaged = await stageChangeset(db, { member: COUNSEL, via: 'Claude', clientKind: 'claude' }, { title: 'Add Sam', summary: 'Founder add.', payload: conflictParsed.value, serialized: conflictParsed.serialized }, NOW);
+  assert.ok(conflictStaged.ok);
+  const [csRes, directRes] = await Promise.allSettled([
+    approveChangeset(db, OWNER, conflictStaged.id, new Date('2026-04-03T12:00:00.000Z'), CLIENT, TODAY),
+    saveStartupProfile(db, OWNER, { founderBaseline: ['Avery Founder'], founderRevision: latest.founderRevision, details: { founders: [{ name: 'Jordan Founder', isNew: true }] } }, new Date('2026-04-03T12:00:01.000Z')),
+  ]);
+  if (directRes.status === 'fulfilled') {
+    assert.deepEqual(csRes, { status: 'fulfilled', value: { ok: false, error: 'invalid_payload' } });
+    assert.equal((await getChangeset(db, OWNER, conflictStaged.id, NOW))?.status, 'pending');
+  } else {
+    assert.deepEqual(csRes, { status: 'fulfilled', value: { ok: true, status: 'approved' } });
+    assert.equal((await getChangeset(db, OWNER, conflictStaged.id, NOW))?.status, 'approved');
+  }
 });

@@ -59,13 +59,18 @@ import '../../styles/setup.css';
               </label>
 
               <label class="stp-field">
-                <span class="t-caption">Formation / stock date</span>
+                <span class="t-caption">Formation date</span>
                 <input class="c-input u-mono" type="date" name="formationDate" />
               </label>
 
               <label class="stp-field">
                 <span class="t-caption">Authorized shares</span>
                 <input class="c-input u-mono" type="number" name="authorizedShares" min="1" step="1" placeholder="10000000" />
+              </label>
+
+              <label class="stp-field stp-field--wide" for="equityEventDate">
+                <span class="t-caption">Equity transfer / purchase / issuance date (83(b))</span>
+                <input class="c-input u-mono" type="date" id="equityEventDate" name="equityEventDate" />
               </label>
 
               <label class="stp-field stp-field--wide">

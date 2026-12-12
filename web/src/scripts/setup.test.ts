@@ -452,3 +452,23 @@ test('fillEntry leaves Section 83(b) and Founder Stock Purchase event dates unfi
     assert.ok(filled.remainingKeys.includes(slug.includes('83b') ? 'TRANSFER_DATE' : 'PURCHASE_DATE'));
   }
 });
+
+test('Setup equityEventDate input schedules effective83bDue cleanly without using formationDate (#229)', async () => {
+  const setupHtml = readFileSync(path.join(import.meta.dirname, '..', 'pages', 'setup', 'index.astro'), 'utf8');
+  assert.match(setupHtml, /name="equityEventDate"/);
+  assert.match(setupHtml, /id="equityEventDate"/);
+
+  const { db } = testDb();
+  const owner = { email: 'founder@example.test' };
+  const initial = await saveStartupProfile(db, owner, { formationDate: '2026-10-15' }, new Date('2026-10-20T00:00:00.000Z'));
+  assert.equal(initial.election83bDue, null);
+
+  const payload = readFormPayload(fd({ formationDate: '2026-10-15', equityEventDate: '2026-11-01' }), false, initial);
+  assert.deepEqual(payload, { details: { equityEventDate: '2026-11-01' } });
+  const parsed = parseProfileInput(payload, '2026-11-10');
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) throw new Error('expected valid equityEventDate payload');
+  const saved = await saveStartupProfile(db, owner, parsed.value, new Date('2026-11-10T00:00:00.000Z'));
+  assert.equal(saved.election83bDue, '2026-12-01');
+  assert.equal(saved.emberStatus, 'open');
+});

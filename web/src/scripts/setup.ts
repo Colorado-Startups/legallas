@@ -127,6 +127,7 @@ const FIELD_SPECS = [
   { key: 'principalMailing', section: 'top', parse: normalizeText },
   { key: 'incorporatorName', section: 'details', parse: normalizeText },
   { key: 'governingState', section: 'details', parse: normalizeText },
+  { key: 'equityEventDate', section: 'details', parse: normalizeText },
   { key: 'vestingYears', section: 'details', parse: normalizeNum },
   { key: 'cliffMonths', section: 'details', parse: normalizeNum },
   { key: 'optionPoolPct', section: 'details', parse: normalizeNum },
@@ -225,6 +226,8 @@ function captureFormBaseline(profile: StartupProfileView, filedBox: HTMLInputEle
 }
 
 const FOUNDER_DATE_KEYS = [
+  'equityEventDate',
+  'equity_event_date',
   'equityTransferDate',
   'equity_transfer_date',
   'transferDate',
@@ -348,6 +351,7 @@ function hydrateForm(payload: ProfilePayload): void {
   setVal('principalMailing', profile.principalMailing);
   setVal('incorporatorName', profile.details.incorporatorName as string | null | undefined);
   setVal('governingState', profile.details.governingState as string | null | undefined);
+  setVal('equityEventDate', profile.details.equityEventDate as string | null | undefined);
   setVal('vestingYears', profile.details.vestingYears as number | string | null | undefined);
   setVal('cliffMonths', profile.details.cliffMonths as number | string | null | undefined);
   setVal('optionPoolPct', profile.details.optionPoolPct as number | string | null | undefined);

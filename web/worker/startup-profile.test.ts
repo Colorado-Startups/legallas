@@ -559,3 +559,35 @@ test('founderRevision rotates on founder mutations, ignores unrelated edits, and
     (err: unknown) => err instanceof ProfileSaveError && err.code === 'stale_founders' && err.status === 409,
   );
 });
+
+test('overlapping concurrent founder saves cannot both succeed or leave orphan company_settings (#228)', async () => {
+  const { db, sqlite } = testDb();
+  const seed = await saveStartupProfile(db, OWNER, input({
+    entityType: 'delaware-c-corporation',
+    details: { founders: [{ name: 'Alex Kim', email: 'alex1@example.test' }, { name: 'Alex Kim', email: 'alex2@example.test' }] },
+  }), NOW);
+
+  const [resB, resA] = await Promise.allSettled([
+    saveStartupProfile(db, OWNER, input({
+      entityType: 'colorado-corporation',
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: seed.founderRevision,
+      details: { founders: [{ name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }, { name: 'Alex Kim', isNew: true }] },
+    }), new Date('2026-02-02T00:00:00.000Z')),
+    saveStartupProfile(db, OWNER, input({
+      entityType: 'colorado-llc',
+      founderBaseline: ['Alex Kim', 'Alex Kim'],
+      founderRevision: seed.founderRevision,
+      details: { founders: [{ name: 'Alex A. Kim', previousName: 'Alex Kim', previousIndex: 0 }, { name: 'Alex Kim', previousName: 'Alex Kim', previousIndex: 1 }] },
+    }), new Date('2026-02-02T00:00:01.000Z')),
+  ]);
+
+  const fulfilled = [resB, resA].filter((r) => r.status === 'fulfilled');
+  const rejected = [resB, resA].filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.ok(rejected[0]!.reason instanceof ProfileSaveError && rejected[0]!.reason.code === 'stale_founders' && rejected[0]!.reason.status === 409);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM startup_profiles').get()?.n, 2);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n, 2);
+  assert.equal((await readStartupProfile(db, TODAY)).founderRevision, '2');
+});

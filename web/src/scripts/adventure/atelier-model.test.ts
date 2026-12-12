@@ -222,6 +222,12 @@ test('statutory clocks compute real 30-day 83(b), 15-day Form D, CO/DE annual re
   assert.match(overrideClock?.basis ?? '', /explicit Section 83\(b\) due date override 2026-12-10/);
   assert.doesNotMatch(overrideClock?.basis ?? '', /2026-10-15/);
 
+  const eventFieldSnap = emptySnapshot();
+  eventFieldSnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2026-10-15', reportMonth: 11, details: { equityEventDate: '2026-11-01' } };
+  const eventFieldClock = computeStatutoryClocks(eventFieldSnap, '2026-11-25').find((c) => c.id === 'section-83b');
+  assert.equal(eventFieldClock?.dueDate, '2026-12-01');
+  assert.match(eventFieldClock?.basis ?? '', /equity event date 2026-11-01/);
+
   assert.deepEqual([cFormD?.dueDate, cFormD?.daysRemaining, cFormD?.state], ['2026-11-25', 0, 'urgent']);
   assert.equal(clocksUrgent.find((c) => c.id === 'de-corp-franchise-tax')?.dueDate, '2027-03-01');
   assert.equal(clocksUrgent.find((c) => c.id === 'co-periodic-report')?.dueDate, '2027-01-31');
