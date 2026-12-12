@@ -65,6 +65,9 @@ If one slipped through, reopen it and close it from a pull request.
 Describe the need in general terms, with no case detail. The pre-push hook never
 sees pull request, issue or comment text, so write it to a file, scan it, and post
 that file. The scan prints counts, never the words; exit 1 means a match: reword.
+Exit 2 means this clone holds no `.git/info/case-patterns.txt`: record
+`case-text-scan: skipped (no case-patterns.txt in clone)` in the PR's Verified row
+instead of claiming the scan ran.
 
 ```bash
 node web/scripts/case-text-scan.ts draft <file>

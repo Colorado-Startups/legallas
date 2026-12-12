@@ -9,7 +9,7 @@
 // Fails, never passes, when the patterns are missing or empty, when a draft file is empty, when the repo read found no issues
 // or no pull requests, when an edit history didn't come back, or when a list was too long to read whole.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -79,10 +79,23 @@ export function editedNodes(nodes: readonly (Edited | null)[], ids: readonly str
   return read;
 }
 
-/** Labels of the texts that match any pattern. One grep over files, so no text reaches the output. */
-export function matches(texts: readonly Text[], patterns: string): string[] {
+export class MissingPatternsError extends Error {
+  override name = 'MissingPatternsError';
+  constructor(file: string) {
+    super(`this clone holds no case patterns (${file}): scan skipped`);
+  }
+}
+
+export function readPatterns(patterns: string): string[] {
+  if (!existsSync(patterns)) throw new MissingPatternsError(patterns);
   const lines = readFileSync(patterns, 'utf8').split('\n').filter((l) => l.trim());
   if (lines.length === 0) throw new Error('the patterns file is empty');
+  return lines;
+}
+
+/** Labels of the texts that match any pattern. One grep over files, so no text reaches the output. */
+export function matches(texts: readonly Text[], patterns: string): string[] {
+  readPatterns(patterns);
   if (texts.length === 0) throw new Error('nothing was read');
   const dir = mkdtempSync(path.join(tmpdir(), 'case-text-'));
   try {
@@ -148,14 +161,23 @@ function repoTexts(repo: string): { texts: Text[]; counts: Record<'issues' | 'pu
 
 if (import.meta.main) {
   const [mode, ...rest] = process.argv.slice(2);
-  const texts = mode === 'draft' ? draftTexts(rest)
-    : mode === 'repo' && rest[0] ? repoTexts(rest[0]).texts : null;
-  if (!texts) {
+  if (mode !== 'draft' && !(mode === 'repo' && rest[0])) {
     console.error('usage: case-text-scan.ts draft <file>... | repo <owner/name>');
     process.exit(2);
   }
-  const hits = matches(texts, patternsFile());
-  for (const label of hits) console.log(`match: ${label}`);
-  console.log(`Read ${texts.length} texts; ${hits.length} match a case pattern.`);
-  process.exit(hits.length ? 1 : 0);
+  const patterns = patternsFile();
+  try {
+    readPatterns(patterns);
+    const texts = mode === 'draft' ? draftTexts(rest) : repoTexts(rest[0]!).texts;
+    const hits = matches(texts, patterns);
+    for (const label of hits) console.log(`match: ${label}`);
+    console.log(`Read ${texts.length} texts; ${hits.length} match a case pattern.`);
+    process.exit(hits.length ? 1 : 0);
+  } catch (error) {
+    if (error instanceof MissingPatternsError) {
+      console.error(error.message);
+      process.exit(2);
+    }
+    throw error;
+  }
 }

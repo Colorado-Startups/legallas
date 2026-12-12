@@ -33,7 +33,7 @@ import { ROOM_CONFIGS, roomApps, roomTargets, type RoomTargets } from './access-
 import { wranglerTokens } from './law/replica.ts';
 import { accountId } from './wrangler.ts';
 import { hasRoomConfig, readWranglerConfig } from '../worker/wrangler-config.ts';
-import { bucketName, WORKFLOW_NAME } from '../worker/backup/config-rules.ts';
+import { bucketName, WORKFLOW_NAME, workflowName } from '../worker/backup/config-rules.ts';
 import { DRILLS } from '../worker/backup/layout.ts';
 import { reportHtml } from './harden-report.ts';
 
@@ -122,6 +122,8 @@ export interface Context {
   targets: RoomTargets;
   /** The backup bucket's name from wrangler.backup.jsonc, or undefined when the room has no backup config. */
   backupBucket?: string;
+  /** The backup Workflow's name from wrangler.backup.jsonc, defaulting to WORKFLOW_NAME. */
+  backupWorkflow?: string;
   /** wrangler.mcp.jsonc's vars, or null when the room has no such file. */
   mcpVars: Record<string, unknown> | null;
   rules: EdgeRules;
@@ -461,7 +463,7 @@ async function backupRow(ctx: Context): Promise<Row> {
   const key = 'backup_running';
   const title = 'Backup running';
   const step = `Add "schedules": ["23 8 * * *"] to the Workflow in wrangler.backup.jsonc and run npm run backup:deploy (web/README.md, "Backup and restore").`;
-  const base = `/accounts/${ctx.account}/workflows/${WORKFLOW_NAME}/instances`;
+  const base = `/accounts/${ctx.account}/workflows/${encodeURIComponent(ctx.backupWorkflow ?? WORKFLOW_NAME)}/instances`;
   try {
     const listed = await getOrNull(ctx.api, `${base}?status=complete&per_page=50`);
     if (listed === null) return { key, title, status: 'drift', detail: 'the backup Workflow is not deployed', step: 'Set up the backup (web/README.md, "Backup and restore").' };
@@ -621,7 +623,9 @@ async function main(): Promise<void> {
   const zone = await findZone(api, account, targets.hosts);
   const room = hostsOf(ROOM_CONFIGS[0]!);
   const mcp = hostsOf(ROOM_CONFIGS[1]!);
-  const backupBucket = hasRoomConfig('wrangler.backup') ? bucketName(readWranglerConfig('wrangler.backup', false).config, 'BACKUP') : undefined;
+  const backupConfig = hasRoomConfig('wrangler.backup') ? readWranglerConfig('wrangler.backup', false).config : null;
+  const backupBucket = backupConfig ? bucketName(backupConfig, 'BACKUP') : undefined;
+  const backupWorkflow = backupConfig ? workflowName(backupConfig) : undefined;
   const mcpVars = hasRoomConfig('wrangler.mcp') ? obj(readWranglerConfig('wrangler.mcp', false).config.vars) : null;
   const contact = process.env[CONTACT_ENV];
   const ctx: Context = {
@@ -631,6 +635,7 @@ async function main(): Promise<void> {
     hosts: { ...(room ? { room } : {}), ...(mcp ? { mcp } : {}) },
     targets,
     ...(backupBucket ? { backupBucket } : {}),
+    ...(backupWorkflow ? { backupWorkflow } : {}),
     mcpVars,
     rules: readEdgeRules(),
     ...(contact && /^(mailto:|https:\/\/)\S+$/.test(contact) ? { contact } : {}),

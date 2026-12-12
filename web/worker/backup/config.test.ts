@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWranglerConfig } from '../wrangler-config.ts';
-import { backupConfigProblems, WORKFLOW_CLASS, WORKFLOW_NAME, type WranglerShape } from './config-rules.ts';
+import { backupConfigProblems, WORKFLOW_CLASS, WORKFLOW_NAME, workflowName, type WranglerShape } from './config-rules.ts';
 
 const backup = readWranglerConfig('wrangler.backup');
 const room = readWranglerConfig('wrangler', backup.example);
@@ -20,7 +20,22 @@ test('the Worker is only the Workflow: its entry exports the class the config na
   assert.equal(backup.config.main, './worker/backup/entry.ts');
   const entry = readFileSync(join(import.meta.dirname, 'entry.ts'), 'utf8');
   assert.match(entry, new RegExp(`^export class ${WORKFLOW_CLASS} extends WorkflowEntrypoint<`, 'm'));
-  assert.deepEqual(backup.config.workflows.map((w: { name: string }) => w.name), [WORKFLOW_NAME]);
+  assert.deepEqual(backup.config.workflows.map((w: { name: string }) => w.name), [backup.config.name]);
+  assert.equal(workflowName(backup.config), backup.config.name);
+  if (backup.example) assert.equal(workflowName(backup.config), WORKFLOW_NAME);
+});
+
+test('a second room in one account may name its own <prefix>-backup Workflow', () => {
+  const custom = {
+    ...backup.config,
+    name: 'second-backup',
+    workflows: [{ ...backup.config.workflows[0], name: 'second-backup' }],
+  };
+  assert.deepEqual(backupConfigProblems(custom, room.config), []);
+  assert.equal(workflowName(custom), 'second-backup');
+  assert.ok(backupConfigProblems({ ...custom, workflows: [{ ...backup.config.workflows[0], name: WORKFLOW_NAME }] }, room.config).some((p) => p.includes('Workflow')));
+  assert.ok(backupConfigProblems({ ...backup.config, name: 'second-room', workflows: [{ ...backup.config.workflows[0], name: 'second-room' }] }, room.config).some((p) => p.includes('Workflow')));
+  assert.ok(backupConfigProblems({ ...custom, workflows: [{ ...custom.workflows[0], class_name: 'OtherClass' }] }, room.config).some((p) => p.includes('Workflow')));
 });
 
 test('the example ships with no schedule: the owner turns daily backups on', { skip: !backup.example && "a room's own config may schedule them" }, () => {

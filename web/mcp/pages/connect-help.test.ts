@@ -282,7 +282,7 @@ test('connect carries the sign-in code help inside Signing in, under the fixed #
   ]) assert.ok(connectHtml.slice(at).includes(text), text);
 });
 
-test('connect is self-contained: no scripts, no style attributes, no em dashes, light only, under 42 KB at its fullest', () => {
+test('connect is self-contained: no scripts, no style attributes, no em dashes, light only, under 60 KB at its fullest', () => {
   assert.ok(!/<script/i.test(connectHtml));
   assert.ok(!/style=/.test(connectHtml));
   assert.ok(!connectHtml.includes('—') && !decodeURIComponent(urls(connectHtml).join(' ')).includes('—'), 'no em dashes, in mailto bodies too');

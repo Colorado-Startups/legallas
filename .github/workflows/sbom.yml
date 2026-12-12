@@ -12,7 +12,7 @@ name: SBOM
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags: ['v*', 'web-v*', 'apple-v*', 'mcp-v*']
   pull_request:
     paths:
       - .github/workflows/sbom.yml

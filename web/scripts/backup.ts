@@ -15,7 +15,7 @@
 // that the backup bucket sits in another location than the room's files.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readWranglerConfig, hasRoomConfig } from '../worker/wrangler-config.ts';
-import { backupConfigProblems, bucketName, WORKFLOW_NAME, type WranglerShape } from '../worker/backup/config-rules.ts';
+import { backupConfigProblems, bucketName, WORKFLOW_NAME, workflowName, type WranglerShape } from '../worker/backup/config-rules.ts';
 import { BACKUP_ERROR_CODES, PARTS, RUN_ID, SOURCES, type Part } from '../worker/backup/layout.ts';
 import { wranglerTokens } from './law/replica.ts';
 import { accountId } from './wrangler.ts';
@@ -120,16 +120,16 @@ interface Instance {
 
 const DONE = new Set(['complete', 'errored', 'terminated']);
 
-export async function startRun(api: Api, account: string, params: Params): Promise<string> {
-  const result = (await api('POST', `/accounts/${account}/workflows/${WORKFLOW_NAME}/instances`, { params })) as { id?: unknown };
+export async function startRun(api: Api, account: string, params: Params, workflow = WORKFLOW_NAME): Promise<string> {
+  const result = (await api('POST', `/accounts/${account}/workflows/${encodeURIComponent(workflow)}/instances`, { params })) as { id?: unknown };
   if (typeof result?.id !== 'string') throw new Error('Cloudflare did not return the run id');
   return result.id;
 }
 
-export async function waitFor(api: Api, account: string, id: string, pause: (ms: number) => Promise<unknown> = sleep, log: (line: string) => void = console.log): Promise<Instance> {
+export async function waitFor(api: Api, account: string, id: string, pause: (ms: number) => Promise<unknown> = sleep, log: (line: string) => void = console.log, workflow = WORKFLOW_NAME): Promise<Instance> {
   let polls = 0;
   for (;;) {
-    const instance = (await api('GET', `/accounts/${account}/workflows/${WORKFLOW_NAME}/instances/${encodeURIComponent(id)}`)) as Instance;
+    const instance = (await api('GET', `/accounts/${account}/workflows/${encodeURIComponent(workflow)}/instances/${encodeURIComponent(id)}`)) as Instance;
     if (typeof instance?.status === 'string' && DONE.has(instance.status)) return instance;
     polls += 1;
     if (polls % 6 === 0) log(`still running (${polls * (POLL_MS / 1000)} s)`);
@@ -192,12 +192,12 @@ const OWN_ERROR = /^(?:\w*Error: )?([a-z0-9-]+): ([\w ,.;'()-]{1,200})$/;
  * A failed run's reason. The backup's own errors (layout.ts BackupError) carry counts only and print; anything else
  * (the runtime's, R2's or D1's own text, which can name a key) points at the dashboard instead.
  */
-export function formatError(instance: Instance): string {
+export function formatError(instance: Instance, workflow = WORKFLOW_NAME): string {
   const message = field(instance.error, 'message');
   const own = typeof message === 'string' ? OWN_ERROR.exec(message) : null;
   const status = typeof instance.status === 'string' ? instance.status : 'stopped';
   if (own && (BACKUP_ERROR_CODES as readonly string[]).includes(own[1]!)) return `The run ${status}: ${own[1]}: ${own[2]}`;
-  return `The run ${status}. Its steps and error are in the Cloudflare dashboard: Workers & Pages, Workflows, ${WORKFLOW_NAME}.`;
+  return `The run ${status}. Its steps and error are in the Cloudflare dashboard: Workers & Pages, Workflows, ${workflow}.`;
 }
 
 export interface Deps {
@@ -210,13 +210,14 @@ export interface Deps {
 
 /** Checks, starts, waits, prints. True when the run finished and, for a drill or restore, every check passed. */
 export async function backupCommand(options: Options, deps: Deps): Promise<boolean> {
+  const workflow = workflowName(deps.backup);
   deps.log(`Locations: ${await checkLocations(deps.api, deps.account, deps.backup)}.`);
-  const id = await startRun(deps.api, deps.account, options.params);
+  const id = await startRun(deps.api, deps.account, options.params, workflow);
   deps.log(`Started ${options.params.action} run ${id} in your Cloudflare account.`);
   if (!options.wait) return true;
-  const instance = await waitFor(deps.api, deps.account, id, deps.pause, deps.log);
+  const instance = await waitFor(deps.api, deps.account, id, deps.pause, deps.log, workflow);
   if (instance.status !== 'complete') {
-    deps.log(formatError(instance));
+    deps.log(formatError(instance, workflow));
     return false;
   }
   for (const line of formatOutput(instance.output)) deps.log(line);

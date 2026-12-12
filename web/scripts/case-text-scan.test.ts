@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkRead, draftTexts, editedNodes, flatten, matches, revisions, type Item } from './case-text-scan.ts';
+import { checkRead, draftTexts, editedNodes, flatten, matches, MissingPatternsError, revisions, type Item } from './case-text-scan.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'case-text-test-'));
 const patterns = path.join(dir, 'patterns.txt');
@@ -48,4 +49,21 @@ test('a draft must hold text, the repo read must find both kinds, and every edit
   assert.throws(() => editedNodes([node, null], ['I7', 'C9']), /read 1 of 2/);
   assert.throws(() => editedNodes([node], ['I7', 'C9']), /read 1 of 2/);
   assert.deepEqual(editedNodes([node], ['I7']), [node]);
+});
+
+test('a missing patterns file prints one stderr line with no stack trace and exits 2', () => {
+  const missing = path.join(dir, 'no-such-patterns.txt');
+  const draft = path.join(dir, 'draft-missing.md');
+  writeFileSync(draft, 'Clean PR text.');
+  assert.throws(() => matches([{ label: 'x', body: 'y' }], missing), MissingPatternsError);
+  const res = spawnSync(process.execPath, [path.join(import.meta.dirname, 'case-text-scan.ts'), 'draft', draft], {
+    env: { ...process.env, CASE_PATTERNS: missing },
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 2);
+  assert.equal(res.stdout, '');
+  const lines = res.stderr.trim().split('\n');
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /holds no case patterns/);
+  assert.doesNotMatch(res.stderr, /ENOENT|\bat\s/);
 });
