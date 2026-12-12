@@ -288,7 +288,7 @@ Members look a person or company up in public records before a deal (`worker/pub
 | Uploads, sync | Refuse PDF scripts, Office macros or ActiveX, programs in a zip (`worker/active-content.ts`). Sync: `--allow-active <sha256>` |
 | HSTS | A year, subdomains, no preload. So the room needs its own subdomain, never the apex |
 
-## Edge rules: Cloudflare WAF (Free plan for rules 1 to 4; Pro plan for rule 5)
+## Edge rules: Cloudflare WAF (Free plan for custom rules; Pro plan for managed rulesets)
 
 `npm run harden` reads every edge and account setting below from the Cloudflare API and fixes the safe ones. Rules 1 to 5 live in `scripts/edge-rules.json`; `scripts/harden.test.ts` keeps it equal to this table. Free plan (Cloudflare docs, read 2026-11-05): 5 custom rules, no regex; 1 rate limiting rule, path only, per IP, 10 s period and block.
 
