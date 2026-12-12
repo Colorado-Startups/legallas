@@ -197,12 +197,12 @@ Whole picture: `../SECURITY.md`.
 | Member changes | One append-only `access_events` row per add, role change and removal: who ran it (wrangler's login), the email, the role. `npm run member -- history [email]` lists them |
 | Offboarding | `npm run member -- remove <email>` with `LEGALLAS_ACCESS_API_TOKEN` set: removes the email from the room's Access policies, reads each back, ends their Access sessions, records each step. Unset: prints the two steps (`scripts/access-offboard.ts`) |
 
-Turning on `REQUIRE_MFA`, in this order. Steps 2 and 4 are the owner's check: the second-factor claim is built from Cloudflare's docs, not seen on a live token. Record both results, with the date, before relying on MFA. `"0"` stays the default until then.
+Turning on `REQUIRE_MFA`, in this order (matching `scripts/harden.ts`, so the owner is never locked out). Step 4 is the owner's check: record both results, with the date, before relying on MFA. `"0"` stays the default until then.
 
-1. Set `"REQUIRE_MFA": "1"` in `wrangler.jsonc` and `wrangler.mcp.jsonc`. Only `"0"` or `"1"`: anything else leaves it off and logs `mfa_setting_invalid`. Deploy both.
-2. Check: sign in with the emailed code only. The room must show "Add a second sign-in step". If it lets you in, the code alone counts as a second factor: set `"0"`, deploy, and open an issue.
-3. Zero Trust > Access controls > Access settings: allow security keys, authenticator app TOTP, and biometrics. Require MFA on both room applications.
-4. Check: add one at `/AddMfaDevice`, sign out, sign in. You are in. If not: set `"0"`, deploy, and open an issue.
+1. Enrol your own second factor (security key, authenticator app TOTP, or biometric) at `https://<team>.cloudflareaccess.com/AddMfaDevice` first.
+2. Zero Trust > Access controls > Access settings: allow security keys, authenticator app TOTP, and biometrics (`scripts/harden.ts` checks security keys or biometrics). On each room application, turn on Custom MFA settings and require MFA.
+3. Set `"REQUIRE_MFA": "1"` in `wrangler.jsonc` and `wrangler.mcp.jsonc`. Only `"0"` or `"1"`: anything else leaves it off and logs `mfa_setting_invalid`. Deploy both.
+4. Check both paths: verify a single-factor emailed code without a second factor is refused with "Add a second sign-in step" (if it lets you in, set `"0"`, deploy, and open an issue), then sign out and sign in with your enrolled factor to confirm you are in (if not, set `"0"`, deploy, and open an issue).
 
 `LEGALLAS_ACCESS_API_TOKEN`: the owner's own Cloudflare API token, for the room's account only, with `Access: Apps and Policies Write` and `Access: Organizations, Identity Providers, and Groups Write` (shown as Edit in the dashboard). Set it only for the `member remove` command. Never in a Wrangler config or `.dev.vars`.
 
@@ -288,7 +288,7 @@ Members look a person or company up in public records before a deal (`worker/pub
 | Uploads, sync | Refuse PDF scripts, Office macros or ActiveX, programs in a zip (`worker/active-content.ts`). Sync: `--allow-active <sha256>` |
 | HSTS | A year, subdomains, no preload. So the room needs its own subdomain, never the apex |
 
-## Edge rules: Cloudflare WAF, Free plan
+## Edge rules: Cloudflare WAF (Free plan for rules 1 to 4; Pro plan for rule 5)
 
 `npm run harden` reads every edge and account setting below from the Cloudflare API and fixes the safe ones. Rules 1 to 5 live in `scripts/edge-rules.json`; `scripts/harden.test.ts` keeps it equal to this table. Free plan (Cloudflare docs, read 2026-11-05): 5 custom rules, no regex; 1 rate limiting rule, path only, per IP, 10 s period and block.
 

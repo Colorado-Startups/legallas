@@ -142,8 +142,7 @@ Instead of browser OAuth, any desktop app, IDE, or CLI tool can connect with a p
 
 ## What the room's owner does once
 
-1. Allow desktop apps: add `http://127.0.0.1` to `MCP_REDIRECT_ALLOW` in the room's MCP settings (`web/wrangler.mcp.jsonc`),
-   then deploy. Any program on a member's computer can then start a sign-in, so leave it out until a member needs it. (Personal bearer tokens on `/connections` do not require changing `MCP_REDIRECT_ALLOW`.)
+1. Allow desktop loopback OAuth: on `/admin/clients`, choose **Enable loopback OAuth** (`LOOPBACK_KV_KEY`, which enables both `http://localhost` and `http://127.0.0.1` without redeploying). Or add `http://127.0.0.1` (OpenCode uses `http://127.0.0.1:19876`) to `MCP_REDIRECT_ALLOW` in `web/wrangler.mcp.jsonc` and deploy. Loopback entries in `web/mcp/redirects.ts` match any port and path on that exact host (`http://localhost` and `http://127.0.0.1` are matched separately). Any program on a member's computer can then start a sign-in, so leave loopback off until a member needs it. (Personal bearer tokens on `/connections` do not require enabling loopback OAuth.)
 
 In a room set to zero retention only (`AI_POLICY` set to `"zdr"`, `mcp/retention.ts`), also confirm each member: check with
 them that their setup matches "Before you start" and step 1 above, then add their OpenCode client ID (listed on

@@ -10,7 +10,7 @@ flowchart LR
     R --- M
   end
   P["People it invites"] -->|sign in| R
-  AI["8 Desktop & Enterprise AIs"] -->|connect| M
+  AI["13 AI Surfaces & Official MCP Registry"] -->|connect| M
   R --> FM["Startup Formation (/setup/ + 76 templates)"]
   R --> RM["Rooms (/rooms/ + /litigation/ Dual GuestScope)"]
   R --> AT["Chambers Atelier (/adventure/ Tiers I-VI)"]
@@ -23,6 +23,7 @@ flowchart LR
 | Hosting | Colorado Startups hosts no customer's room and never sees a customer's documents |
 | This repo | The whole product, Apache License 2.0 |
 | Status | Open to contributors, not on sale |
+| Architecture | TypeScript-only across Cloudflare Workers, Astro, and Node.js (zero Swift) |
 | Wiki | Visual architecture & roadmap: [Legallas Wiki](https://github.com/Colorado-Startups/legallas/wiki) |
 | What and why | [docs/product.md](docs/product.md) |
 | Contributing | [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); agents also read [CLAUDE.md](CLAUDE.md) |
@@ -34,9 +35,10 @@ flowchart LR
 
 | Path | What it is |
 |---|---|
-| `web/` | The room (Astro on a Cloudflare Worker with D1 and R2), Chambers Atelier (`/adventure/`), Formation (`/setup/`), Rooms (`/rooms/`, `/litigation/`), Proposals (`/proposals/`), and MCP server (`web/mcp/`). Start with `web/README.md` |
-| `web/connect/` | Connect your AI: 8-app Desktop AI Hub (`/connect`, `/connections`) covering Claude, Microsoft 365 Copilot, Harvey, OpenCode, Devin, Antigravity, Zed, Goose, and Gemini Enterprise, plus the Copilot package and skill kits |
+| `web/` | The room (Astro on a Cloudflare Worker with D1 and R2), Chambers Atelier (`/adventure/`), Formation (`/setup/`), Rooms (`/rooms/`, `/litigation/`), Proposals (`/proposals/`), and MCP server (`web/mcp/`). Start with [web/README.md](web/README.md) |
+| `web/connect/` | Connect your AI: 13-surface MCP packager (`web/scripts/package-plugins.ts`), root [`server.json`](server.json) for the Official MCP Registry, and the 12-client Desktop AI Hub (`/connect#desktop-apps`, `/connections`), Copilot package, and skill kits |
 | `docs/` | The product, the document and law map, the designs, the company checklist (`docs/checklist/`), the licence review. Start with `docs/product.md` |
+| `quality-speed/` | Quality, speed, and consumption scoreboard site: metric contracts, collectors, and publish guard. Start with [quality-speed/README.md](quality-speed/README.md) |
 
 ## Set up a room
 

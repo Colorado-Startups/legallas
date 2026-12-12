@@ -268,7 +268,7 @@ Every option keeps the room's two locks: something proves the email, and D1 deci
 |---|---|---|---|---|---|---|
 | **Access with a one-time PIN** (today) | Access emails a code to an address its policy lists. The Worker verifies the signed token | Cloudflare. The room verifies tokens | Yes | No: codes come from `noreply@notify.cloudflare.com` | Medium: a code can be phished, and a taken-over mailbox can sign in | Zero Trust Free: $0 for up to 50 users. Above 50: Pay-as-you-go, $7 per user per month. A seat is used by each person who signs in |
 | **Access with the Cloudflare login** | The owner signs in with their own Cloudflare account and its MFA | Cloudflare | Yes | No | High with a security key | Same seat as above |
-| **Access independent MFA** (on top of either) | After the code or login, Access asks for a security key or biometrics. `REQUIRE_MFA` counts only these, never an app code | Cloudflare | Yes | No | High for security keys and biometrics | Same seat |
+| **Access independent MFA** (on top of either) | After the code or login, Access asks for a security key, authenticator app TOTP, or biometrics. `REQUIRE_MFA` counts security keys, biometrics, and authenticator app `otp`; never bare `mfa` or `emailotp` | Cloudflare | Yes | No | High for security keys and biometrics | Same seat |
 | **Passkeys built into the room** | WebAuthn in the Worker, credentials in D1 | Legallas code. We own its security | Yes, but bound to the hostname | Yes, for enrolment and recovery | High | Workers Paid usage |
 | **Magic links built into the room** | The Worker emails a signed single-use link | Legallas code | No | Yes | Low: links get forwarded and scanners use them up | Email Service on Workers Paid |
 
