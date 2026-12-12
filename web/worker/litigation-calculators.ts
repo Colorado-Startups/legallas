@@ -147,6 +147,125 @@ function requireFinite(value: unknown, field: string): number {
   return value;
 }
 
+function requireFiniteOutput(value: number, field: string): number {
+  if (!Number.isFinite(value)) {
+    throw new LitigationCalculatorError('overflow', `${field} exceeds finite numeric range.`, field);
+  }
+  return value;
+}
+
+type Dec = { readonly c: bigint; readonly s: number };
+const DEC_ZERO: Dec = { c: 0n, s: 0 };
+const DEC_ONE: Dec = { c: 1n, s: 0 };
+const DEC_THREE: Dec = { c: 3n, s: 0 };
+const DEC_MAX_SIG_DIGITS = 120;
+const DEC_MUL_SIG_DIGITS = 280;
+const DEC_DIV_SIG_DIGITS = 40;
+const DEC_SCALE_GAP_LIMIT = 140;
+const POW10_CACHE = new Map<number, bigint>();
+
+function pow10(n: number): bigint {
+  if (n <= 0) return 1n;
+  let cached = POW10_CACHE.get(n);
+  if (cached === undefined) {
+    cached = 10n ** BigInt(n);
+    if (n <= 280) POW10_CACHE.set(n, cached);
+  }
+  return cached;
+}
+
+function decTrim(c: bigint, s: number, maxSig = DEC_MAX_SIG_DIGITS): Dec {
+  if (c === 0n) return DEC_ZERO;
+  const neg = c < 0n;
+  let abs = neg ? -c : c;
+  let digits = abs.toString();
+  let end = digits.length;
+  while (end > 0 && digits.charCodeAt(end - 1) === 48) end--;
+  if (end < digits.length) {
+    s -= digits.length - end;
+    digits = digits.slice(0, end);
+    abs = BigInt(digits);
+  }
+  if (digits.length > maxSig) {
+    const drop = digits.length - maxSig;
+    let q = BigInt(digits.slice(0, maxSig));
+    const tailFirst = digits.charCodeAt(maxSig) - 48;
+    let restNonZero = false;
+    for (let i = maxSig + 1; i < digits.length; i++) {
+      if (digits.charCodeAt(i) !== 48) {
+        restNonZero = true;
+        break;
+      }
+    }
+    if (tailFirst > 5 || (tailFirst === 5 && (restNonZero || (q & 1n) === 1n))) {
+      q += 1n;
+    }
+    return decTrim(neg ? -q : q, s - drop, maxSig);
+  }
+  return { c: neg ? -abs : abs, s };
+}
+
+function decFromNumber(value: number): Dec {
+  if (value === 0) return DEC_ZERO;
+  const match = /^(-?)(\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(value.toString());
+  if (!match) throw new LitigationCalculatorError('overflow', 'Value exceeds finite numeric range.');
+  const neg = match[1] === '-';
+  const intPart = match[2] || '0';
+  const fracPart = match[3] ?? '';
+  const exp = match[4] ? Number(match[4]) : 0;
+  const raw = BigInt(intPart + fracPart);
+  return decTrim(neg ? -raw : raw, fracPart.length - exp);
+}
+
+function decAdd(a: Dec, b: Dec): Dec {
+  if (a.c === 0n) return b;
+  if (b.c === 0n) return a;
+  const aLen = (a.c < 0n ? -a.c : a.c).toString().length;
+  const bLen = (b.c < 0n ? -b.c : b.c).toString().length;
+  const aTop = aLen - 1 - a.s;
+  const bTop = bLen - 1 - b.s;
+  if (aTop - bTop > DEC_SCALE_GAP_LIMIT) return decTrim(a.c, a.s);
+  if (bTop - aTop > DEC_SCALE_GAP_LIMIT) return decTrim(b.c, b.s);
+  if (a.s === b.s) return decTrim(a.c + b.c, a.s);
+  if (a.s < b.s) return decTrim(a.c * pow10(b.s - a.s) + b.c, b.s);
+  return decTrim(a.c + b.c * pow10(a.s - b.s), a.s);
+}
+
+function decSub(a: Dec, b: Dec): Dec {
+  return b.c === 0n ? a : decAdd(a, { c: -b.c, s: b.s });
+}
+
+function decMul(a: Dec, b: Dec, maxSig = DEC_MUL_SIG_DIGITS): Dec {
+  if (a.c === 0n || b.c === 0n) return DEC_ZERO;
+  return decTrim(a.c * b.c, a.s + b.s, maxSig);
+}
+
+function decDiv(num: Dec, den: Dec, sigDigits = DEC_DIV_SIG_DIGITS): Dec {
+  if (num.c === 0n) return DEC_ZERO;
+  const neg = (num.c < 0n) !== (den.c < 0n);
+  const a = num.c < 0n ? -num.c : num.c;
+  const b = den.c < 0n ? -den.c : den.c;
+  const aLen = a.toString().length;
+  const bLen = b.toString().length;
+  const shift = Math.max(0, sigDigits + bLen - aLen + 2);
+  const scaledA = a * pow10(shift);
+  let q = scaledA / b;
+  const rem = scaledA % b;
+  const twiceRem = 2n * rem;
+  if (twiceRem > b || (twiceRem === b && (q & 1n) === 1n)) q += 1n;
+  return decTrim(neg ? -q : q, num.s - den.s + shift, sigDigits);
+}
+
+function decToNumber(d: Dec): number {
+  if (d.c === 0n) return 0;
+  const neg = d.c < 0n;
+  const digits = (neg ? -d.c : d.c).toString();
+  const topExp = digits.length - 1 - d.s;
+  if (topExp > 310) return neg ? -Infinity : Infinity;
+  if (topExp < -330) return 0;
+  return Number(`${neg ? '-' : ''}${digits}e${-d.s}`);
+}
+
 function requireStringArray(value: unknown, field: string): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 200 || value.some((item) => typeof item !== 'string')) {
@@ -307,6 +426,13 @@ function normalizeSettlementInputs(raw: unknown, strict: boolean): SettlementInp
     }
     installmentYears = strict ? rawYears : Math.trunc(rawYears);
   }
+  if (strict && (installmentAmount !== null) !== (installmentYears !== null)) {
+    throw new LitigationCalculatorError(
+      'invalid_installments',
+      'installmentAmount and installmentYears must both be provided or both omitted.',
+      installmentAmount === null ? 'installmentAmount' : 'installmentYears',
+    );
+  }
   return {
     fromParty,
     receivedAt: receivedDate,
@@ -331,47 +457,85 @@ export function computeDamages(rawInputs: DamagesInputs): DamagesComputation {
   const r = inputs.discountRate;
   const gT = inputs.terminalGrowthRate;
   const horizon = inputs.horizonYears;
-  const growthBase = 1 + growth;
-  const discountBase = 1 + r;
+
+  const startingAUMDec = decFromNumber(inputs.startingAUM);
+  const growthDec = decFromNumber(growth);
+  const growthBaseDec = decAdd(DEC_ONE, growthDec);
+  const feeRateDec = decFromNumber(inputs.managementFeeRate);
+  const feeShareDec = decFromNumber(inputs.claimantFeeShare);
+  const carryRateDec = decFromNumber(inputs.carryRate);
+  const partnerAllocDec = decFromNumber(inputs.partnerAllocation);
+  const carryShareDec = decFromNumber(inputs.claimantCarryShare);
+  const rDec = decFromNumber(r);
+  const discountBaseDec = decAdd(DEC_ONE, rDec);
+  const gTDec = decFromNumber(gT);
 
   const perYear: DamagesYearRow[] = [];
-  let sumPV = 0;
-  let lastCashFlow = 0;
+  let sumPVDec = DEC_ZERO;
+  let lastCashFlowDec = DEC_ZERO;
+  let growthPowPrev = DEC_ONE;
+  let discountPow = DEC_ONE;
 
   for (let t = 1; t <= horizon; t++) {
-    const aumBegin = inputs.startingAUM * Math.pow(growthBase, t - 1);
-    const aumEnd = inputs.startingAUM * Math.pow(growthBase, t);
-    const managementFee = aumBegin * inputs.managementFeeRate;
-    const claimantManagementFee = managementFee * inputs.claimantFeeShare;
-    const carry = aumBegin * growth * inputs.carryRate;
-    const claimantCarry = carry * inputs.partnerAllocation * inputs.claimantCarryShare;
-    const cashFlowToClaimant = claimantManagementFee + claimantCarry;
-    const discountFactor = Math.pow(discountBase, -t);
-    const presentValue = cashFlowToClaimant * discountFactor;
+    const growthPowNext = decMul(growthPowPrev, growthBaseDec, DEC_MAX_SIG_DIGITS);
+    discountPow = decMul(discountPow, discountBaseDec, DEC_MAX_SIG_DIGITS);
+    if (discountPow.c <= 0n) {
+      throw new LitigationCalculatorError('invalid_discount_rate', 'discountRate must be greater than -1.', 'discountRate');
+    }
+    const aumBeginDec = decMul(startingAUMDec, growthPowPrev, DEC_MUL_SIG_DIGITS);
+    const aumEndDec = decMul(startingAUMDec, growthPowNext, DEC_MUL_SIG_DIGITS);
+    const managementFeeDec = decMul(aumBeginDec, feeRateDec);
+    const claimantFeeDec = decMul(managementFeeDec, feeShareDec);
+    const carryDec = decMul(decMul(aumBeginDec, growthDec), carryRateDec);
+    const claimantCarryDec = decMul(decMul(carryDec, partnerAllocDec), carryShareDec);
+    const cashFlowDec = decAdd(claimantFeeDec, claimantCarryDec);
+    const discountFactorDec = decDiv(DEC_ONE, discountPow);
+    const presentValueDec = cashFlowDec.c === 0n ? DEC_ZERO : decDiv(cashFlowDec, discountPow);
+
     perYear.push({
-      year: t, aumBegin, aumEnd, managementFee, claimantManagementFee, carry, claimantCarry, cashFlowToClaimant, discountFactor, presentValue,
+      year: t,
+      aumBegin: requireFiniteOutput(decToNumber(aumBeginDec), 'aumBegin'),
+      aumEnd: requireFiniteOutput(decToNumber(aumEndDec), 'aumEnd'),
+      managementFee: requireFiniteOutput(decToNumber(managementFeeDec), 'managementFee'),
+      claimantManagementFee: requireFiniteOutput(decToNumber(claimantFeeDec), 'claimantManagementFee'),
+      carry: requireFiniteOutput(decToNumber(carryDec), 'carry'),
+      claimantCarry: requireFiniteOutput(decToNumber(claimantCarryDec), 'claimantCarry'),
+      cashFlowToClaimant: requireFiniteOutput(decToNumber(cashFlowDec), 'cashFlowToClaimant'),
+      discountFactor: requireFiniteOutput(decToNumber(discountFactorDec), 'discountFactor'),
+      presentValue: requireFiniteOutput(decToNumber(presentValueDec), 'presentValue'),
     });
-    sumPV += presentValue;
-    lastCashFlow = cashFlowToClaimant;
+    sumPVDec = decAdd(sumPVDec, presentValueDec);
+    lastCashFlowDec = cashFlowDec;
+    growthPowPrev = growthPowNext;
   }
 
   let terminalValueClamped = false;
-  let terminalValueUndiscounted = 0;
-  let terminalValuePresentValue = 0;
+  let terminalValueUndiscountedDec = DEC_ZERO;
+  let terminalValuePresentValueDec = DEC_ZERO;
   if (horizon > 0) {
-    let effectiveR = r;
-    if (gT >= r) {
-      terminalValueClamped = true;
-      effectiveR = gT + TERMINAL_CLAMP_SPREAD;
+    terminalValueClamped = gT >= r;
+    const effectiveRDec = terminalValueClamped ? decAdd(gTDec, decFromNumber(TERMINAL_CLAMP_SPREAD)) : rDec;
+    const denomDec = decSub(effectiveRDec, gTDec);
+    if (denomDec.c !== 0n && lastCashFlowDec.c !== 0n) {
+      const nextCashFlowDec = decMul(lastCashFlowDec, decAdd(DEC_ONE, gTDec));
+      terminalValueUndiscountedDec = decDiv(nextCashFlowDec, denomDec);
+      terminalValuePresentValueDec = decDiv(terminalValueUndiscountedDec, discountPow);
     }
-    const denom = effectiveR - gT;
-    terminalValueUndiscounted = denom === 0 ? 0 : (lastCashFlow * (1 + gT)) / denom;
-    terminalValuePresentValue = terminalValueUndiscounted * Math.pow(discountBase, -horizon);
   }
 
   const lostDistributionsAdjustment = inputs.lostDistributions ?? 0;
   const governancePremiumAdjustment = inputs.governancePremium ?? 0;
-  const npv = sumPV + terminalValuePresentValue + lostDistributionsAdjustment + governancePremiumAdjustment;
+  const npvDec = decAdd(
+    decAdd(sumPVDec, terminalValuePresentValueDec),
+    decAdd(decFromNumber(lostDistributionsAdjustment), decFromNumber(governancePremiumAdjustment)),
+  );
+  const trebledNPVDec = decMul(npvDec, DEC_THREE);
+
+  const terminalValueUndiscounted = requireFiniteOutput(decToNumber(terminalValueUndiscountedDec), 'terminalValueUndiscounted');
+  const terminalValuePresentValue = requireFiniteOutput(decToNumber(terminalValuePresentValueDec), 'terminalValuePresentValue');
+  const npv = requireFiniteOutput(decToNumber(npvDec), 'npv');
+  const trebledNPV = requireFiniteOutput(decToNumber(trebledNPVDec), 'trebledNPV');
+
   return {
     perYear,
     terminalValueUndiscounted,
@@ -380,7 +544,7 @@ export function computeDamages(rawInputs: DamagesInputs): DamagesComputation {
     lostDistributionsAdjustment,
     governancePremiumAdjustment,
     npv,
-    trebledNPV: npv * 3,
+    trebledNPV,
   };
 }
 
@@ -391,12 +555,16 @@ export function sensitivityGrid(
 ): SensitivityCell[] {
   if (discountDeltas.length > MAX_SENSITIVITY_AXIS) throw new LitigationCalculatorError('invalid_sensitivity', 'Too many discountDeltas.', 'discountDeltas');
   if (growthDeltas.length > MAX_SENSITIVITY_AXIS) throw new LitigationCalculatorError('invalid_sensitivity', 'Too many growthDeltas.', 'growthDeltas');
+  const baseGrowthDec = decFromNumber(requireFinite(inputs.annualGrowthRate, 'annualGrowthRate'));
+  const baseDiscountDec = decFromNumber(requireFinite(inputs.discountRate, 'discountRate'));
   const cells: SensitivityCell[] = [];
   for (const rawDd of discountDeltas) {
     const dd = Math.trunc(requireFinite(rawDd, 'discountDeltas'));
+    const nextDiscount = requireFiniteOutput(decToNumber(decAdd(baseDiscountDec, { c: BigInt(dd), s: 4 })), 'discountRate');
     for (const rawGd of growthDeltas) {
       const gd = Math.trunc(requireFinite(rawGd, 'growthDeltas'));
-      const c = computeDamages({ ...inputs, annualGrowthRate: inputs.annualGrowthRate + gd / 10_000, discountRate: inputs.discountRate + dd / 10_000 });
+      const nextGrowth = requireFiniteOutput(decToNumber(decAdd(baseGrowthDec, { c: BigInt(gd), s: 4 })), 'annualGrowthRate');
+      const c = computeDamages({ ...inputs, annualGrowthRate: nextGrowth, discountRate: nextDiscount });
       cells.push({ discountRateDelta: dd, growthRateDelta: gd, npv: c.npv, trebledNPV: c.trebledNPV });
     }
   }
@@ -404,7 +572,7 @@ export function sensitivityGrid(
 }
 
 function settlementVerdict(trebledNPV: number, adjustedRatio: number): string {
-  if (trebledNPV === 0) return 'Base trebled NPV is zero; ratios are not meaningful. Set up a base-tier damages scenario before relying on this score.';
+  if (trebledNPV <= 0) return 'Base trebled NPV is zero or negative; ratios are not meaningful. Set up a positive base-tier damages scenario before relying on this score.';
   if (adjustedRatio >= 0.8) return 'Strong offer. Within 20% of the trebled recovery after adjustments.';
   if (adjustedRatio >= 0.5) return 'Reasonable offer. Below trebled but above the single-damages benchmark.';
   if (adjustedRatio >= 0.25) return 'Weak offer. Worth a counter; below a litigation-risk-adjusted midpoint.';
@@ -455,20 +623,47 @@ export function scoreSettlement(rawOffer: SettlementInputs, base: DamagesInputs)
   const trebledNPV = computeDamages(base).trebledNPV;
   const r = base.discountRate;
 
-  let installmentsPV = 0;
+  let installmentsPVDec = DEC_ZERO;
   if (offer.installmentAmount != null && offer.installmentYears != null && offer.installmentYears > 0) {
-    if (r === 0) installmentsPV = offer.installmentAmount * offer.installmentYears;
-    else {
-      for (let t = 1; t <= offer.installmentYears; t++) installmentsPV += offer.installmentAmount * Math.pow(1 + r, -t);
+    const amtDec = decFromNumber(offer.installmentAmount);
+    if (r === 0) {
+      installmentsPVDec = decMul(amtDec, { c: BigInt(offer.installmentYears), s: 0 });
+    } else {
+      const discountBaseDec = decAdd(DEC_ONE, decFromNumber(r));
+      let discountPow = DEC_ONE;
+      for (let t = 1; t <= offer.installmentYears; t++) {
+        discountPow = decMul(discountPow, discountBaseDec, DEC_MAX_SIG_DIGITS);
+        if (discountPow.c <= 0n) {
+          throw new LitigationCalculatorError('invalid_discount_rate', 'discountRate must be greater than -1.', 'discountRate');
+        }
+        installmentsPVDec = decAdd(installmentsPVDec, amtDec.c === 0n ? DEC_ZERO : decDiv(amtDec, discountPow));
+      }
     }
   }
 
-  const offerPresentValue = offer.cashAtClose + installmentsPV;
-  const covenantPenalty = Math.max(COVENANT_PENALTY_FLOOR, 1 - COVENANT_PENALTY_PER_ITEM * (offer.restrictiveCovenants?.length ?? 0));
-  const contingencyPenalty = Math.max(CONTINGENCY_PENALTY_FLOOR, 1 - CONTINGENCY_PENALTY_PER_ITEM * (offer.contingencies?.length ?? 0));
-  const adjustedPresentValue = offerPresentValue * (covenantPenalty * contingencyPenalty);
-  const rawRatio = trebledNPV === 0 ? 0 : offerPresentValue / trebledNPV;
-  const adjustedRatio = trebledNPV === 0 ? 0 : adjustedPresentValue / trebledNPV;
+  const offerPresentValueDec = decAdd(decFromNumber(offer.cashAtClose), installmentsPVDec);
+  const covCount = BigInt(offer.restrictiveCovenants?.length ?? 0);
+  const conCount = BigInt(offer.contingencies?.length ?? 0);
+  const covenantPenalty = Math.max(
+    COVENANT_PENALTY_FLOOR,
+    decToNumber(decSub(DEC_ONE, decMul(decFromNumber(COVENANT_PENALTY_PER_ITEM), { c: covCount, s: 0 }))),
+  );
+  const contingencyPenalty = Math.max(
+    CONTINGENCY_PENALTY_FLOOR,
+    decToNumber(decSub(DEC_ONE, decMul(decFromNumber(CONTINGENCY_PENALTY_PER_ITEM), { c: conCount, s: 0 }))),
+  );
+  const adjustedPresentValueDec = decMul(
+    offerPresentValueDec,
+    decMul(decFromNumber(covenantPenalty), decFromNumber(contingencyPenalty)),
+  );
+
+  const installmentsPV = requireFiniteOutput(decToNumber(installmentsPVDec), 'installmentsPV');
+  const offerPresentValue = requireFiniteOutput(decToNumber(offerPresentValueDec), 'offerPresentValue');
+  const adjustedPresentValue = requireFiniteOutput(decToNumber(adjustedPresentValueDec), 'adjustedPresentValue');
+
+  const scorable = trebledNPV > 0;
+  const rawRatio = scorable ? requireFiniteOutput(offerPresentValue / trebledNPV, 'rawRatio') : 0;
+  const adjustedRatio = scorable ? requireFiniteOutput(adjustedPresentValue / trebledNPV, 'adjustedRatio') : 0;
 
   return {
     offerPresentValue,

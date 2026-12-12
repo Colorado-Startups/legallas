@@ -21,6 +21,12 @@ test('POST /api/litigation/damages computes NPV, trebledNPV, and optional sensit
   assert.equal(data.trebledNPV, data.npv * 3);
   assert.equal(data.sensitivity.length, 9);
   assert.equal((await post('/api/litigation/damages', { ...BASE, discountRate: -1 })).status, 400);
+  const overflowAum = await post('/api/litigation/damages', { ...BASE, startingAUM: 1e308, annualGrowthRate: 1, horizonYears: 1 });
+  assert.equal(overflowAum.status, 400);
+  assert.equal(((await overflowAum.json()) as { error: string }).error, 'overflow');
+  const overflowDiscount = await post('/api/litigation/damages', { ...BASE, discountRate: -0.9999999, horizonYears: 50 });
+  assert.equal(overflowDiscount.status, 400);
+  assert.equal(((await overflowDiscount.json()) as { error: string }).error, 'overflow');
   assert.equal((await post('/api/litigation/damages', BASE, STRANGER)).status, 403);
 });
 
@@ -30,8 +36,32 @@ test('POST /api/litigation/settlement-score scores an offer and rejects malforme
     base: BASE,
   });
   assert.equal(res.status, 200);
-  const data = (await res.json()) as { covenantPenalty: number; rationaleMarkdown: string };
+  const data = (await res.json()) as { covenantPenalty: number; offerPresentValue: number; rationaleMarkdown: string };
+  assert.equal(data.offerPresentValue, 5_000_000);
   assert.ok(Math.abs(data.covenantPenalty - 0.95) < 1e-9);
   assert.ok(data.rationaleMarkdown.includes('Mar 18, 2013'));
+  assert.ok(data.rationaleMarkdown.includes('| Installment (annual) | none |'));
+
+  const nullCashRes = await post('/api/litigation/settlement-score', {
+    offer: { fromParty: 'Roe', receivedAt: '2013-03-18', totalAmount: 5_000_000, cashAtClose: 5_000_000, installmentAmount: null, installmentYears: null },
+    base: BASE,
+  });
+  assert.equal(nullCashRes.status, 200);
+  assert.equal(((await nullCashRes.json()) as { offerPresentValue: number }).offerPresentValue, 5_000_000);
+
+  const missingYears = await post('/api/litigation/settlement-score', {
+    offer: { fromParty: 'Roe', receivedAt: '2013-03-18', totalAmount: 5_000_000, cashAtClose: 3_000_000, installmentAmount: 500_000 },
+    base: BASE,
+  });
+  assert.equal(missingYears.status, 400);
+  assert.deepEqual(await missingYears.json(), { error: 'invalid_installments', field: 'installmentYears' });
+
+  const missingAmount = await post('/api/litigation/settlement-score', {
+    offer: { fromParty: 'Roe', receivedAt: '2013-03-18', totalAmount: 5_000_000, cashAtClose: 3_000_000, installmentYears: 4 },
+    base: BASE,
+  });
+  assert.equal(missingAmount.status, 400);
+  assert.deepEqual(await missingAmount.json(), { error: 'invalid_installments', field: 'installmentAmount' });
+
   assert.equal((await post('/api/litigation/settlement-score', { offer: { fromParty: '' }, base: BASE })).status, 400);
 });

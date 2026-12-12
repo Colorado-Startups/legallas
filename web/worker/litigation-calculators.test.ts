@@ -202,4 +202,96 @@ test('Scenario, Offer, Formatters, and strict JSON validation helpers', () => {
   assert.throws(() => parseDamagesInputs({ ...knowableInputs(), horizonYears: 1.5 }), LitigationCalculatorError);
   assert.throws(() => parseSensitivityDeltas([1.5], 'discountDeltas'), LitigationCalculatorError);
   assert.throws(() => parseSettlementInputs({ fromParty: '', receivedAt: OFFER_DATE, totalAmount: 1, cashAtClose: 1 }), LitigationCalculatorError);
+
+  assert.throws(
+    () => parseSettlementInputs({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 5_000_000, cashAtClose: 3_000_000, installmentAmount: 500_000 }),
+    (err) => err instanceof LitigationCalculatorError && err.code === 'invalid_installments' && err.field === 'installmentYears',
+  );
+  assert.throws(
+    () => parseSettlementInputs({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 5_000_000, cashAtClose: 3_000_000, installmentAmount: 500_000, installmentYears: null }),
+    (err) => err instanceof LitigationCalculatorError && err.code === 'invalid_installments' && err.field === 'installmentYears',
+  );
+  assert.throws(
+    () => parseSettlementInputs({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 5_000_000, cashAtClose: 3_000_000, installmentYears: 4 }),
+    (err) => err instanceof LitigationCalculatorError && err.code === 'invalid_installments' && err.field === 'installmentAmount',
+  );
+  const cashOnlyNull = parseSettlementInputs({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 5_000_000, cashAtClose: 5_000_000, installmentAmount: null, installmentYears: null });
+  assert.equal(cashOnlyNull.installmentAmount, null);
+  assert.equal(cashOnlyNull.installmentYears, null);
+  const cashOnlyOmitted = parseSettlementInputs({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 5_000_000, cashAtClose: 5_000_000 });
+  assert.equal(cashOnlyOmitted.installmentAmount, null);
+  assert.equal(cashOnlyOmitted.installmentYears, null);
+});
+
+test('DamagesCalculator and SettlementScorer: exact decimal cancellation when fees offset negative carry', () => {
+  for (const startingAUM of [100_000_000.09, 100_000_000.03]) {
+    const offsetting: DamagesInputs = {
+      startingAUM,
+      annualGrowthRate: -0.375,
+      managementFeeRate: 0.140625,
+      claimantFeeShare: 0.5,
+      carryRate: 0.375,
+      partnerAllocation: 1,
+      claimantCarryShare: 0.5,
+      discountRate: 0.1,
+      horizonYears: 3,
+      terminalGrowthRate: 0,
+    };
+    const damages = computeDamages(offsetting);
+    for (const row of damages.perYear) assert.equal(row.cashFlowToClaimant, 0);
+    assert.equal(damages.npv, 0);
+    assert.equal(damages.trebledNPV, 0);
+
+    const score = scoreSettlement({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 5_000_000, cashAtClose: 5_000_000 }, offsetting);
+    assert.equal(score.trebledNPV, 0);
+    assert.equal(score.offerPresentValue, 5_000_000);
+    assert.equal(score.rawRatio, 0);
+    assert.equal(score.adjustedRatio, 0);
+    assert.ok(score.rationaleMarkdown.includes('not meaningful'));
+    assert.doesNotMatch(score.rationaleMarkdown, /Strong offer\./);
+  }
+});
+
+test('SettlementScorer: negative trebled NPV is unscorable rather than Low offer', () => {
+  const downside: DamagesInputs = {
+    startingAUM: 100_000_000,
+    annualGrowthRate: -0.15,
+    managementFeeRate: 0.02,
+    claimantFeeShare: 0.5,
+    carryRate: 0.2,
+    partnerAllocation: 1,
+    claimantCarryShare: 0.5,
+    discountRate: 0.1,
+    horizonYears: 10,
+    terminalGrowthRate: 0,
+  };
+  for (const cashAtClose of [5_000_000, 50_000_000]) {
+    const score = scoreSettlement({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: cashAtClose, cashAtClose }, downside);
+    assert.ok(score.trebledNPV < 0);
+    assert.equal(score.offerPresentValue, cashAtClose);
+    assert.equal(score.rawRatio, 0);
+    assert.equal(score.adjustedRatio, 0);
+    assert.ok(score.rationaleMarkdown.includes('zero or negative'));
+    assert.ok(score.rationaleMarkdown.includes('not meaningful'));
+    assert.doesNotMatch(score.rationaleMarkdown, /Low offer\./);
+  }
+});
+
+test('DamagesCalculator and SettlementScorer: extreme numeric overflow throws LitigationCalculatorError', () => {
+  assert.throws(
+    () => computeDamages({ ...knowableInputs(), startingAUM: 1e308, annualGrowthRate: 1, horizonYears: 1 }),
+    (err) => err instanceof LitigationCalculatorError && err.code === 'overflow',
+  );
+  assert.throws(
+    () => computeDamages({ ...knowableInputs(), startingAUM: 1e308, annualGrowthRate: 0.1, horizonYears: 10 }),
+    (err) => err instanceof LitigationCalculatorError && err.code === 'overflow',
+  );
+  assert.throws(
+    () => computeDamages({ ...knowableInputs(), discountRate: -0.9999999, horizonYears: 50 }),
+    (err) => err instanceof LitigationCalculatorError && err.code === 'overflow',
+  );
+  assert.throws(
+    () => scoreSettlement({ fromParty: 'Roe', receivedAt: OFFER_DATE, totalAmount: 1e308, cashAtClose: 1e308, installmentAmount: 1e308, installmentYears: 1 }, knowableInputs()),
+    (err) => err instanceof LitigationCalculatorError && err.code === 'overflow',
+  );
 });
