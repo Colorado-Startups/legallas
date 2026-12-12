@@ -40,7 +40,11 @@ test('readFormPayload omits unchanged founders (even with unspaced commas) and s
   assert.deepEqual((added.details as Record<string, unknown>).founders, [{ name: 'Avery Founder' }, { name: 'Jordan Founder' }, { name: 'Sam Founder' }]);
   assert.deepEqual((readFormPayload(fd({ ...base, founders: '' }), false, current).details as Record<string, unknown>).founders, []);
 
-  for (const [founders, val] of [[[{ name: 'Alex Kim,Jr.', email: 'alex@example.test' }], 'Alex Kim,Jr.'], ['Avery Founder,Jordan Founder' as unknown as never, 'Avery Founder,Jordan Founder']] as const) {
+  const cases: Array<[StartupProfileView['details']['founders'], string]> = [
+    [[{ name: 'Alex Kim,Jr.', email: 'alex@example.test' }], 'Alex Kim,Jr.'],
+    ['Avery Founder,Jordan Founder' as unknown as [], 'Avery Founder,Jordan Founder'],
+  ];
+  for (const [founders, val] of cases) {
     assert.equal('founders' in (readFormPayload(fd({ ...base, companyName: 'Harbor Labs, Corp.', founders: val }), false, makeProfile({ founders })).details as Record<string, unknown>), false);
   }
 });
