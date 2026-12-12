@@ -211,6 +211,28 @@ test('the 83(b) clock derives thirty calendar days from explicit transfer/purcha
   assert.deepEqual(await state('2025-12-15', '2026-06-20', false, null, { transferDate: '2026-06-03' }), { due: '2026-07-06', daysLeft: 16, status: 'open' });
   // Explicit election83bDue override is preserved even if it falls on a weekend (2026-02-22 Sun).
   assert.deepEqual(await state('2026-01-01', '2026-02-01', false, '2026-02-22', { transferDate: '2026-01-05' }), { due: '2026-02-22', daysLeft: 21, status: 'open' });
+  // Historical holiday effective-year boundaries under 26 U.S.C. 7503 / D.C. Code 28-2701:
+  // Juneteenth (eff. 2021): 2019-05-20 + 30d = Wed 2019-06-19 stays 2019-06-19; 2021-05-19 -> observed Fri 2021-06-18 shifts to Mon 2021-06-21; 2024-05-20 -> Thu 2024-06-20.
+  assert.deepEqual(await state('2019-05-01', '2019-06-01', false, null, { transferDate: '2019-05-20' }), { due: '2019-06-19', daysLeft: 18, status: 'open' });
+  assert.deepEqual(await state('2021-05-01', '2021-06-01', false, null, { transferDate: '2021-05-19' }), { due: '2021-06-21', daysLeft: 20, status: 'open' });
+  assert.deepEqual(await state('2024-05-01', '2024-06-01', false, null, { transferDate: '2024-05-20' }), { due: '2024-06-20', daysLeft: 19, status: 'open' });
+  // D.C. Emancipation Day (eff. 2007): 2005-03-16 (Fri Apr 15) and 2006-03-18 (Mon Apr 17) stay unshifted; 2007-03-17 (Mon Apr 16) and 2016-03-16 (observed Fri Apr 15) shift.
+  assert.deepEqual(await state('2005-03-01', '2005-04-01', false, null, { transferDate: '2005-03-16' }), { due: '2005-04-15', daysLeft: 14, status: 'open' });
+  assert.deepEqual(await state('2006-03-01', '2006-04-01', false, null, { transferDate: '2006-03-18' }), { due: '2006-04-17', daysLeft: 16, status: 'open' });
+  assert.deepEqual(await state('2007-03-01', '2007-04-01', false, null, { transferDate: '2007-03-17' }), { due: '2007-04-17', daysLeft: 16, status: 'open' });
+  assert.deepEqual(await state('2016-03-01', '2016-04-01', false, null, { transferDate: '2016-03-16' }), { due: '2016-04-18', daysLeft: 17, status: 'open' });
+  // MLK Jr. Day: unshifted pre-1976 (1975-01-15), Jan 15 in DC 1976-1985 (1980-01-15 -> 1980-01-16, while 3rd Mon Jan 1982-01-18 stays), 3rd Mon Jan from 1986 (1986-01-20 -> 1986-01-21); 1985-01-20 Sun Inauguration Day observes Mon 1985-01-21 -> Tue 1985-01-22.
+  assert.deepEqual(await state('1974-12-01', '1975-01-01', false, null, { transferDate: '1974-12-16' }), { due: '1975-01-15', daysLeft: 14, status: 'open' });
+  assert.deepEqual(await state('1979-12-01', '1980-01-01', false, null, { transferDate: '1979-12-16' }), { due: '1980-01-16', daysLeft: 15, status: 'open' });
+  assert.deepEqual(await state('1981-12-01', '1982-01-01', false, null, { transferDate: '1981-12-19' }), { due: '1982-01-18', daysLeft: 17, status: 'open' });
+  assert.deepEqual(await state('1984-12-01', '1985-01-01', false, null, { transferDate: '1984-12-22' }), { due: '1985-01-22', daysLeft: 21, status: 'open' });
+  assert.deepEqual(await state('1985-12-01', '1986-01-01', false, null, { transferDate: '1985-12-21' }), { due: '1986-01-21', daysLeft: 20, status: 'open' });
+  // Uniform Monday Holiday Act (1971) & Veterans Day (4th Mon Oct 1971-1977, Nov 11 otherwise) & Inauguration Day (2017-01-20 -> 2017-01-23).
+  assert.deepEqual(await state('1970-09-01', '1970-10-01', false, null, { transferDate: '1970-09-12' }), { due: '1970-10-12', daysLeft: 11, status: 'open' });
+  assert.deepEqual(await state('1975-09-01', '1975-10-10', false, null, { transferDate: '1975-09-27' }), { due: '1975-10-28', daysLeft: 18, status: 'open' });
+  assert.deepEqual(await state('1975-10-01', '1975-10-25', false, null, { transferDate: '1975-10-12' }), { due: '1975-11-11', daysLeft: 17, status: 'open' });
+  assert.deepEqual(await state('1978-09-01', '1978-10-10', false, null, { transferDate: '1978-09-23' }), { due: '1978-10-23', daysLeft: 13, status: 'open' });
+  assert.deepEqual(await state('2016-12-01', '2017-01-05', false, null, { transferDate: '2016-12-21' }), { due: '2017-01-23', daysLeft: 18, status: 'open' });
   // Earliest date across profile-level details and all founder entries (with option grants ignored).
   assert.deepEqual(
     await state('2025-12-15', '2026-02-05', false, null, {

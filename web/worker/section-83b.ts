@@ -76,21 +76,28 @@ function lastWeekdayMs(year: number, month: number, weekday: number): number {
 }
 
 function legalHolidaysForYear(year: number): Set<number> {
+  // Federal (5 U.S.C. 6103) and D.C. Code 28-2701 legal holidays in effect for `year` (per 26 CFR 301.7503-1(b)).
   const holidays = new Set<number>([
     observedFixedHolidayMs(year, 1, 1), // New Year's Day
-    nthWeekdayMs(year, 1, 1, 3), // Martin Luther King Jr. Day
-    nthWeekdayMs(year, 2, 1, 3), // Washington's Birthday
-    observedFixedHolidayMs(year, 4, 16), // DC Emancipation Day
-    lastWeekdayMs(year, 5, 1), // Memorial Day
-    observedFixedHolidayMs(year, 6, 19), // Juneteenth
+    year >= 1971 ? nthWeekdayMs(year, 2, 1, 3) : observedFixedHolidayMs(year, 2, 22), // Washington's Birthday (Pub. L. 90-363, eff. 1971)
+    year >= 1971 ? lastWeekdayMs(year, 5, 1) : observedFixedHolidayMs(year, 5, 30), // Memorial Day (Pub. L. 90-363, eff. 1971)
     observedFixedHolidayMs(year, 7, 4), // Independence Day
-    nthWeekdayMs(year, 9, 1, 1), // Labor Day
-    nthWeekdayMs(year, 10, 1, 2), // Columbus Day
-    observedFixedHolidayMs(year, 11, 11), // Veterans Day
-    nthWeekdayMs(year, 11, 4, 4), // Thanksgiving Day
+    year >= 1971 && year <= 1977
+      ? nthWeekdayMs(year, 10, 1, 4)
+      : observedFixedHolidayMs(year, 11, 11), // Veterans Day (4th Mon Oct 1971-1977, Nov 11 otherwise; Pub. L. 94-97)
     observedFixedHolidayMs(year, 12, 25), // Christmas Day
   ]);
-  if (year >= 1965 && (year - 1965) % 4 === 0) {
+  if (year >= 1894) holidays.add(nthWeekdayMs(year, 9, 1, 1)); // Labor Day
+  if (year >= 1942) holidays.add(nthWeekdayMs(year, 11, 4, 4)); // Thanksgiving Day
+  if (year >= 1971) holidays.add(nthWeekdayMs(year, 10, 1, 2)); // Columbus Day (Pub. L. 90-363, eff. 1971)
+  if (year >= 1986) {
+    holidays.add(nthWeekdayMs(year, 1, 1, 3)); // MLK Jr. Day (Pub. L. 98-144 / D.C. Law 5-155, eff. 1986)
+  } else if (year >= 1976) {
+    holidays.add(observedFixedHolidayMs(year, 1, 15)); // MLK Jr. Birthday in D.C. Code 28-2701 (D.C. Law 1-11, eff. Aug 1975)
+  }
+  if (year >= 2007) holidays.add(observedFixedHolidayMs(year, 4, 16)); // D.C. Emancipation Day (eff. nationwide 2007; D.C. Law 16-91)
+  if (year >= 2021) holidays.add(observedFixedHolidayMs(year, 6, 19)); // Juneteenth National Independence Day (Pub. L. 117-17, eff. 2021)
+  if (year >= 1957 && (year - 1957) % 4 === 0) {
     const inaug = Date.UTC(year, 0, 20);
     holidays.add(new Date(inaug).getUTCDay() === 0 ? inaug + DAY_MS : inaug);
   }

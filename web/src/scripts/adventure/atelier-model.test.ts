@@ -236,6 +236,19 @@ test('statutory clocks compute real 30-day 83(b), 15-day Form D, CO/DE annual re
   assert.equal(weekendHolidayClock?.daysRemaining, 11);
   assert.match(weekendHolidayClock?.basis ?? '', /shifted from 2026-05-23 to the next business day under 26 U\.S\.C\. 7503/);
 
+  // Historical holidays apply only from their statutory effective years (Juneteenth 2021+, Emancipation Day 2007+).
+  const preJuneteenthSnap = emptySnapshot();
+  preJuneteenthSnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2019-05-01', reportMonth: 5, details: { transferDate: '2019-05-20' } };
+  const preJuneteenthClock = computeStatutoryClocks(preJuneteenthSnap, '2019-06-10').find((c) => c.id === 'section-83b');
+  assert.equal(preJuneteenthClock?.dueDate, '2019-06-19');
+  assert.doesNotMatch(preJuneteenthClock?.basis ?? '', /shifted/);
+
+  const postJuneteenthSnap = emptySnapshot();
+  postJuneteenthSnap.profile = { entityType: 'delaware-c-corporation', formationDate: '2024-05-01', reportMonth: 5, details: { transferDate: '2024-05-20' } };
+  const postJuneteenthClock = computeStatutoryClocks(postJuneteenthSnap, '2024-06-10').find((c) => c.id === 'section-83b');
+  assert.equal(postJuneteenthClock?.dueDate, '2024-06-20');
+  assert.match(postJuneteenthClock?.basis ?? '', /shifted from 2024-06-19/);
+
   assert.deepEqual([cFormD?.dueDate, cFormD?.daysRemaining, cFormD?.state], ['2026-11-25', 0, 'urgent']);
   assert.equal(clocksUrgent.find((c) => c.id === 'de-corp-franchise-tax')?.dueDate, '2027-03-01');
   assert.equal(clocksUrgent.find((c) => c.id === 'co-periodic-report')?.dueDate, '2027-01-31');
