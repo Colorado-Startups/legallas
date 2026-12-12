@@ -8,6 +8,8 @@ export const KEEPS: readonly (readonly [string, string, string])[] = [
   ['Claude apps', '30 days to 5 years; Enterprise: indefinitely', 'No'],
   ['Claude Code, zero retention', 'Nothing', 'Yes'],
   ['Microsoft 365 Copilot', 'Your mailbox', 'No'],
+  ['ChatGPT / Codex Desktop', 'Plan retention; API/Enterprise ZDR by agreement', 'Only under ZDR'],
+  ['Grok Build (ex-Cursor)', 'Plan retention', 'Depends on plan'],
   ['Harvey', "Your firm's policy", 'Partly'],
   ['OpenCode, open weights', 'Nothing', 'Yes'],
 ];

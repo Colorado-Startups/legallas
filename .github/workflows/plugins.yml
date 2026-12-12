@@ -1,0 +1,42 @@
+# Validates server.json and the multi-surface plugin packager outputs on ubuntu-slim with no npm install.
+name: Plugins
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/plugins.yml
+      - server.json
+      - web/scripts/package-plugins.ts
+      - web/scripts/package-plugins.test.ts
+      - web/mcp/contract.ts
+      - web/mcp/claude-plugin.ts
+      - web/mcp/pages/client-configs.ts
+      - web/connect/skill/**
+      - web/connect/copilot/**
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: plugins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plugins:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Validate plugin manifests and server.json
+        working-directory: web
+        run: |
+          node scripts/package-plugins.ts --check
+          node --test scripts/package-plugins.test.ts mcp/pages/connect.test.ts mcp/pages/connect-keeps.test.ts

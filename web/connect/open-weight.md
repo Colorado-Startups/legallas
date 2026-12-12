@@ -13,9 +13,8 @@ pages and cite them back. Read-only.
 | On your computer (Ollama / LM Studio) | Only your client's MCP calls to the room | The most private; needs local GPU or unified memory |
 | On OpenRouter (ZDR) | Your questions and what the room returns, to OpenRouter and a pinned US host. Zero retention exception below | Any computer |
 
-Only open-weight models, such as NVIDIA's Nemotron, OpenAI's gpt-oss, Google's Gemma or Meta's Llama. The closed models
-the room connects (Claude, Copilot, Gemini and Harvey) use their own apps, so never a closed model here, such as GPT,
-Gemini or Grok. The room can't check this for you: once desktop apps are
+Only open-weight models, such as NVIDIA's Nemotron, OpenAI's gpt-oss, Google's Gemma or Meta's Llama, and never a hosted provider run by a Chinese company or hosted in China. The closed models
+the room connects (Claude, Copilot, Gemini, ChatGPT/Codex, Grok Build and Harvey) use their own apps, so keep OpenCode's open-weight path on open weights. The room can't check this for you: once desktop apps are
 on, it can't see which model a desktop app runs, and an app's name proves nothing. You choose the model, as below.
 
 ## Before you start
@@ -88,9 +87,9 @@ OpenCode picks them up as one skill folder, `legallas`. Download it from the set
 `.agents/skills/` in one project; `~/.claude/skills/` works too. Then ask for a kit by name, for example "Build a
 matter board from the room." The same folder is in the Legallas repository at `web/connect/skill/legallas/`.
 
-## Personal bearer tokens (Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose)
+## Personal bearer tokens (Devin, Claude Desktop, Copilot CLI, Antigravity, OpenCode, Zed, Goose, Codex, Grok Build, LM Studio, AnythingLLM)
 
-Instead of browser OAuth, any desktop app, IDE, or CLI tool can connect with a personal bearer token (`lgl_...`). Personal tokens map to the `desktop` client profile (`standard` responses and embedded visual images, matching Claude), are stored hashed in D1, and can be revoked individually. See [desktop-apps.md](desktop-apps.md) for all eight desktop and admin schemas:
+Instead of browser OAuth, any desktop app, IDE, or CLI tool can connect with a personal bearer token (`lgl_...`). Personal tokens map to the `desktop` client profile (`standard` responses and embedded visual images, matching Claude), are stored hashed in D1, and can be revoked individually. See [desktop-apps.md](desktop-apps.md) for all twelve desktop and admin schemas:
 
 1. Open `https://mcp.room.example.com/connections` and sign in with your room email.
 2. Under **Personal MCP tokens**, name your machine (for example `Laptop`) and your AI client (`Devin`, `Antigravity`, `OpenCode`, `Zed`, `Goose`, or `Copilot`), then choose **Create personal token**.

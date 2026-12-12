@@ -8,8 +8,7 @@ Status: design, 2026-10-31; "Ask's own model" added 2026-11-01. Docs only; nothi
   `web/mcp/` and `web/connect/`.
 - **Zero data retention (ZDR):** the bar a customer can set for a room. A third party that reads case files or customer documents
   may not keep them, neither for 30 days nor for compliance.
-- **Closed models:** Claude, Microsoft 365 Copilot, Gemini Enterprise and Harvey (the owner, 2026-10-31; Gemini added
-  2026-12-07); any open-weight model is fine. See [Which AI may connect](#which-ai-may-connect).
+- **Closed models:** Claude, Microsoft 365 Copilot, Gemini Enterprise, Harvey, OpenAI (ChatGPT and Codex), and SpaceX/xAI (Grok Build, ex-Cursor) (the owner, 2026-10-31; Gemini added 2026-12-07; OpenAI and SpaceX/xAI lifted 2026-12-11); any open-weight model is fine. Hosted models run by a Chinese company or hosted in China remain disallowed. See [Which AI may connect](#which-ai-may-connect).
 
 ## In one screen
 
@@ -20,6 +19,8 @@ Status: design, 2026-10-31; "Ask's own model" added 2026-11-01. Docs only; nothi
 | 3 | **Harvey** | For the founder's law firm; works through Harvey's "Bring Your Own MCP"; cannot be tested without a firm's workspace | **Partly.** Harvey's model providers are ZDR; Harvey itself keeps data for the period the firm sets |
 | 4 | **Open-weight models**, through OpenCode, OpenRouter or another host | Later in 1.x; needs a guided setup for founders | **Yes**, with a local model, Workers AI in the customer's own Cloudflare, or a ZDR host such as Groq. OpenRouter only with its ZDR routing on and the providers pinned ([Ask's own model](#asks-own-model)) |
 | 5 | **Gemini Enterprise** | Added by the owner on 2026-12-07 (Decision 14); a firm's Google admin adds a custom MCP server with a client the owner issues; Pre-GA at Google [GE1] | **Unknown.** This doc's sources do not cover what Gemini Enterprise keeps; a ZDR-only room holds it until the owner confirms the client (Decision 2) |
+| 6 | **ChatGPT / Codex Desktop** (OpenAI) | Lifted by the owner on 2026-12-11 (Decision 15); ChatGPT Apps Streamable HTTP, Codex `~/.codex/config.toml`, and `SKILL.md` | **Only under ZDR.** Consumer ChatGPT plans retain chats; enterprise or API ZDR agreements require owner confirmation in ZDR-only rooms (Decision 2) |
+| 7 | **Grok Build (ex-Cursor)** (SpaceX/xAI) | Lifted by the owner on 2026-12-11 (Decision 15); `~/.cursor/mcp.json` or `grok mcp` Streamable HTTP | **Unknown.** ZDR-only rooms hold until the owner confirms zero-retention terms (Decision 2) |
 
 Before any connector, built-in Ask works out of the box on gpt-oss-120b in the customer's own Workers AI: "a simple
 assister". "the heavy question and driving comes from the users OWN account", through a connector below. A customer can
@@ -37,22 +38,20 @@ Four design points carry every connector:
 
 ## Which AI may connect
 
-The owner's rule (2026-10-31): "The only closed models we can use are Claude, Copilot, and Harvey." Any open-weight model is
-fine, whoever made it. On 2026-12-07 the owner added Google Gemini, for work accounts and Gemini Enterprise first
-(Decision 14); ChatGPT, the OpenAI API and Grok stay out. The rule decides which models; the ZDR bar and the room AI policy (Decision 2) still decide
-where each one may read.
+The owner's rule (2026-10-31) originally limited closed models to Claude, Copilot, and Harvey. On 2026-12-07 the owner added Google Gemini, for work accounts and Gemini Enterprise first (Decision 14). On 2026-12-11 the owner lifted the closed-model restrictions on OpenAI (ChatGPT and Codex) and SpaceX/xAI (Grok Build, ex-Cursor) (Decision 15). Any open-weight model is fine, whoever made it, while the guardrail against any hosted model run by a Chinese company or hosted in China stays in force. The ZDR bar and the room AI policy (Decision 2) still decide where each one may read.
 
 | AI | Allowed? | How |
 |---|---|---|
 | Claude (claude.ai, Desktop, mobile, Claude Code) | Yes, closed | Section 1 |
 | Microsoft 365 Copilot | Yes, closed | Section 2 |
 | Harvey | Yes, closed | Section 3 |
-| Open-weight models from any maker: OpenAI's gpt-oss, Google's Gemma, xAI's open weights, Meta's Llama and others | Yes | OpenCode (section 4) with a local model, Workers AI in the customer's own Cloudflare, or a ZDR host such as Groq, where every customer can turn ZDR on in its Data Controls [G1]. Built-in Ask on any OpenAI-compatible host, OpenRouter included, once its ZDR is confirmed and its providers pinned ([Ask's own model](#asks-own-model)) |
+| Open-weight models from any maker: OpenAI's gpt-oss, Google's Gemma, xAI's open weights, Meta's Llama and others | Yes | OpenCode (section 4), LM Studio, AnythingLLM, Zed, or Goose with a local model, Workers AI in the customer's own Cloudflare, or a ZDR host such as Groq, where every customer can turn ZDR on in its Data Controls [G1]. Built-in Ask on any OpenAI-compatible host, OpenRouter included, once its ZDR is confirmed and its providers pinned ([Ask's own model](#asks-own-model)) |
 | Gemini Enterprise | Yes, closed (2026-12-07, Decision 14) | A custom MCP server the firm's Google admin adds, with a client the owner issues; Pre-GA at Google [GE1]. [`connect/gemini.md`](../../web/connect/gemini.md) |
 | The Gemini app, AI Studio and the Gemini CLI | Off by default | Their callbacks work only once the owner lists them in `MCP_REDIRECT_ALLOW` |
 | The Gemini API, in OpenCode or built-in Ask | No | Closed models connect through their own apps; OpenCode and Ask take open-weight models |
-| ChatGPT and the OpenAI API | No | |
-| xAI Grok: the app and the Grok API | No | |
+| ChatGPT and Codex Desktop (OpenAI) | Yes, closed (2026-12-11, Decision 15) | ChatGPT Apps Streamable HTTP, Codex `~/.codex/config.toml`, and `SKILL.md` ([`connect/desktop-apps.md`](../../web/connect/desktop-apps.md)) |
+| Grok Build (ex-Cursor, SpaceX/xAI) | Yes, closed (2026-12-11, Decision 15) | `~/.cursor/mcp.json` or `grok mcp` Streamable HTTP ([`connect/desktop-apps.md`](../../web/connect/desktop-apps.md)) |
+| Hosted models run by a Chinese company or hosted in China | No | Guardrail remains in force; open-weight models from Chinese labs are allowed only when run locally or on non-Chinese ZDR hosts |
 
 A hosted open-weight model also follows the rule against providers run by a Chinese company or hosted in China
 (section 4); Chinese open-weight models are fine on other hosts. OpenCode's Zen and Go gateways route to closed models
@@ -618,8 +617,9 @@ The work proceeds on each recommendation; the owner can change any of them.
 | 12 | Write path | Product, decided by the owner (2026-11-01) | Propose and approve, as above | None: the owner's rule |
 | 8 | OpenCode hosted models | Product and security | Through a model route on the instance (Workers AI, Cloudflare-hosted models, spend guard, audit); LM Studio as the default local runner | Members use their own provider keys |
 | 9 | Retention card | Product | Shown when an AI connects and on `/connect`, built from this doc's tables, rechecked each release | Docs only |
-| 10 | Closed models | Product, decided by the owner (2026-10-31); amended by 14 (2026-12-07) | Only Claude, Microsoft 365 Copilot and Harvey; any open-weight model is fine. Gemini Enterprise's code path goes (its callback left the allowlist on 2026-10-31); ChatGPT, the OpenAI API and the xAI Grok API are out ([Which AI may connect](#which-ai-may-connect)) | None: the owner's rule |
-| 14 | Gemini Enterprise back | Product, decided by the owner (2026-12-07) | The room connects Microsoft 365 Copilot, Google Gemini and Claude, plus Harvey: Decision 10 changes for Gemini only. Work accounts, Gemini Enterprise first: its custom MCP server callback (`https://vertexaisearch.cloud.google.com/oauth-redirect`, Pre-GA [GE1]) is a default again, exact, with one client the owner issues per firm ([`connect/gemini.md`](../../web/connect/gemini.md)). The Gemini app, AI Studio and the Gemini CLI stay off unless `MCP_REDIRECT_ALLOW` lists them. ChatGPT, the OpenAI API and Grok stay out; open weights stay allowed | None: the owner's rule |
+| 10 | Closed models | Product, decided by the owner (2026-10-31); amended by 14 (2026-12-07) and 15 (2026-12-11) | Originally Claude, Microsoft 365 Copilot and Harvey; any open-weight model is fine, never Chinese-hosted providers ([Which AI may connect](#which-ai-may-connect)) | None: the owner's rule |
+| 14 | Gemini Enterprise back | Product, decided by the owner (2026-12-07) | The room connects Microsoft 365 Copilot, Google Gemini and Claude, plus Harvey. Work accounts, Gemini Enterprise first: its custom MCP server callback (`https://vertexaisearch.cloud.google.com/oauth-redirect`, Pre-GA [GE1]) is a default again, exact, with one client the owner issues per firm ([`connect/gemini.md`](../../web/connect/gemini.md)). The Gemini app, AI Studio and the Gemini CLI stay off unless `MCP_REDIRECT_ALLOW` lists them | None: the owner's rule |
+| 15 | OpenAI and SpaceX/xAI lifted | Product, decided by the owner (2026-12-11) | Lifts closed-model restrictions on OpenAI (ChatGPT and Codex) and SpaceX/xAI (Grok Build, ex-Cursor) alongside Claude, Microsoft 365 Copilot, Gemini Enterprise, and Harvey. Preserves the guardrail barring any hosted model run by a Chinese company or hosted in China | None: the owner's rule |
 | 13 | Replica eval lane for a room's own host | Major security | Add `host` to `replica-eval.yml`'s providers, with a `REPLICA_EVAL_HOST_API_KEY` secret on the `replica-eval` environment, passed only to the replica step on host runs (as Groq's key is). Until then no host can pass the release gate | Rooms run the host replica outside CI (against "evals run in CI") |
 | 11 | Test accounts for connector evals | Billing | Colorado Startups buys one Claude Pro account ($20 a month) and one Microsoft 365 test tenant with one Copilot Business licence ($25.20 a month on an annual commitment [M18] [M19], plus a base plan), each within the $50-a-month cap per plan; Harvey is tested with the first firm | No paid test accounts; connectors tested only with customers |
 

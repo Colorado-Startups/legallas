@@ -15,7 +15,7 @@ import { withinBurst } from '../worker/burst.ts';
 import { BudgetExhausted, budgetCode, isLocalRequest, LocalSpendOff, withSpendGuards } from '../worker/spend.ts';
 import { aiAudit } from './audit.ts';
 import { dailyToolCap, takeToolCall } from './caps.ts';
-import { canEmbedImages, NOTICE_FIRST, PROFILE_OF, PROPOSE_ANNOTATIONS, READ_ONLY_ANNOTATIONS, RECORDS_ANNOTATIONS, SERVER_NAME, type ClientKind, type McpEnv, type Props, type ToolContext, type ToolDefinition } from './contract.ts';
+import { canEmbedImages, NOTICE_FIRST, PROFILE_OF, PROPOSE_ANNOTATIONS, READ_ONLY_ANNOTATIONS, RECORDS_ANNOTATIONS, SERVER_NAME, SERVER_VERSION, type ClientKind, type McpEnv, type Props, type ToolContext, type ToolDefinition } from './contract.ts';
 import { convertedAt, stoppedByConversion } from './conversion.ts';
 import { forProfile, toolError } from './format.ts';
 import { retentionRefusal } from './retention.ts';
@@ -41,7 +41,7 @@ import { isCompanyRoom } from '../worker/room-shape.ts';
 import { roomWords } from './room-words.ts';
 import { registerViews, viewConfig } from './apps/views.ts';
 
-const VERSION = '1.0.0';
+const VERSION = SERVER_VERSION;
 
 /**
  * The notice every connected AI gets (docs/legal/product-notices.md A2 and A11): what the room is, and the short line
@@ -151,6 +151,8 @@ const CLAUDE_HOSTS = new Set(['claude.ai', 'claude.com']);
 const GEMINI_HOSTS = new Set(['vertexaisearch.cloud.google.com', 'gemini.google.com', 'aistudio.google.com']);
 const GEMINI_SUFFIXES = ['.vertexaisearch.cloud.google.com', '.gemini.google.com'];
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1']);
+const OPENAI_HOSTS = new Set(['chatgpt.com', 'platform.openai.com', 'openai.com', 'chat.com']);
+const XAI_HOSTS = new Set(['grok.com', 'accounts.x.ai', 'x.ai', 'cursor.com', 'www.cursor.com', 'cursor.sh']);
 const MICROSOFT_HOSTS = new Set(['teams.microsoft.com', 'global.consent.azure-apim.net']);
 const MICROSOFT_SUFFIXES = ['.microsoft.com', '.office.com', '.cloud.microsoft', '.azure-apim.net'];
 
@@ -176,6 +178,7 @@ export function clientKindOf(redirectUris: readonly string[] | undefined): Clien
     if (CLAUDE_HOSTS.has(host)) kinds.add('claude');
     else if (GEMINI_HOSTS.has(host) || GEMINI_SUFFIXES.some((suffix) => host.endsWith(suffix))) kinds.add('gemini');
     else if (host === 'harvey.ai' || host.endsWith('.harvey.ai')) kinds.add('harvey');
+    else if (OPENAI_HOSTS.has(host) || XAI_HOSTS.has(host)) kinds.add('desktop');
     else if (MICROSOFT_HOSTS.has(host) || MICROSOFT_SUFFIXES.some((suffix) => host.endsWith(suffix))) kinds.add('microsoft');
     else return 'unknown';
   }

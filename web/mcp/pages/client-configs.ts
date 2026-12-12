@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Verified MCP client configuration schemas for the 8 desktop and enterprise apps on /connect (#desktop-apps)
+// Verified MCP client configuration schemas for the 12 desktop and enterprise apps on /connect (#desktop-apps)
 // and server-rendered token-injected snippets on /connections (createdTokenPanel). Keeping one source prevents
 // drift across /connect, /connections, and the tests (Closes #189: flat Zed context_servers without settings).
 import { GEMINI_ENTERPRISE_CALLBACK, MCP_ORIGIN, MCP_RESOURCE, SCOPE_READ, SERVER_NAME } from '../contract.ts';
@@ -16,6 +16,10 @@ export type DesktopAppId =
   | 'opencode'
   | 'zed'
   | 'goose'
+  | 'codex'
+  | 'grok-build'
+  | 'lmstudio'
+  | 'anythingllm'
   | 'enterprise-admin';
 
 export interface DesktopAppConfig {
@@ -23,7 +27,7 @@ export interface DesktopAppConfig {
   name: string;
   auth: string;
   configPath: string;
-  format: 'json' | 'yaml' | 'oauth';
+  format: 'json' | 'yaml' | 'toml' | 'oauth';
   /** True when the app accepts a personal bearer token (lgl_...) in a local config file. */
   usesToken: boolean;
   /** Keywords matched against created.clientName on /connections to auto-expand the user's chosen app. */
@@ -180,6 +184,79 @@ export const DESKTOP_APPS: readonly DesktopAppConfig[] = [
       ].join('\n'),
   },
   {
+    id: 'codex',
+    name: 'ChatGPT / Codex Desktop',
+    auth: 'Streamable HTTP OAuth or Bearer token',
+    configPath: '~/.codex/config.toml or ChatGPT Apps Settings',
+    format: 'toml',
+    usesToken: true,
+    matchTerms: ['codex', 'chatgpt', 'openai'],
+    notes: 'TOML [mcp_servers.<name>] with http_headers for Codex, or ChatGPT Apps Streamable HTTP with SKILL.md.',
+    cliCommand: `codex mcp add ${SERVER_NAME} --url ${MCP_RESOURCE}`,
+    renderSnippet: (token) =>
+      [
+        `[mcp_servers.${SERVER_NAME}]`,
+        `url = ${JSON.stringify(MCP_RESOURCE)}`,
+        `http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+      ].join('\n'),
+  },
+  {
+    id: 'grok-build',
+    name: 'Grok Build (ex-Cursor)',
+    auth: 'Bearer token, TOML, or CLI',
+    configPath: '~/.grok/config.toml (fallback: ~/.cursor/mcp.json)',
+    format: 'toml',
+    usesToken: true,
+    matchTerms: ['grok', 'cursor', 'xai'],
+    notes: 'TOML [mcp_servers.<name>] in ~/.grok/config.toml (or JSON mcpServers in ~/.cursor/mcp.json).',
+    cliCommand: `grok mcp add --transport http --header "Authorization: Bearer ${PLACEHOLDER_TOKEN}" ${SERVER_NAME} ${MCP_RESOURCE}`,
+    renderSnippet: (token) =>
+      [
+        `[mcp_servers.${SERVER_NAME}]`,
+        `url = ${JSON.stringify(MCP_RESOURCE)}`,
+        `headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+      ].join('\n'),
+  },
+  {
+    id: 'lmstudio',
+    name: 'LM Studio',
+    auth: 'Bearer token',
+    configPath: '~/.lmstudio/mcp.json',
+    format: 'json',
+    usesToken: true,
+    matchTerms: ['lmstudio', 'lm studio'],
+    notes: 'Streamable HTTP mcpServers.<name>.{url, headers}; pair with local open-weight models.',
+    renderSnippet: (token) =>
+      json({
+        mcpServers: {
+          [SERVER_NAME]: {
+            url: MCP_RESOURCE,
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        },
+      }),
+  },
+  {
+    id: 'anythingllm',
+    name: 'AnythingLLM',
+    auth: 'Bearer token',
+    configPath: 'anythingllm_mcp_servers.json',
+    format: 'json',
+    usesToken: true,
+    matchTerms: ['anythingllm', 'anything'],
+    notes: 'Streamable HTTP entry under mcpServers.<name>.{type: "streamable", url, headers}.',
+    renderSnippet: (token) =>
+      json({
+        mcpServers: {
+          [SERVER_NAME]: {
+            type: 'streamable',
+            url: MCP_RESOURCE,
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        },
+      }),
+  },
+  {
     id: 'enterprise-admin',
     name: 'Gemini Enterprise & Harvey',
     auth: `Streamable HTTP OAuth 2.1 (${SCOPE_READ})`,
@@ -214,7 +291,7 @@ function configNotes(app: DesktopAppConfig): string {
   return `<p class="cx-note">${escapeHtml(app.notes)}</p>${cli}${links}`;
 }
 
-/** The 8-app Desktop AI Hub section on /connect. Uses .cx-desktop-card and data-desktop-ai (never .cx-card or data-ai). */
+/** The 12-app Desktop AI Hub section on /connect. Uses .cx-desktop-card and data-desktop-ai (never .cx-card or data-ai). */
 export function renderDesktopHubSection(): string {
   const cards = DESKTOP_APPS.map((app) => {
     const snippet = `<pre class="cx-pre"><code>${escapeHtml(app.renderSnippet(PLACEHOLDER_TOKEN))}</code></pre>`;
@@ -228,7 +305,7 @@ export function renderDesktopHubSection(): string {
   }).join('\n');
   return `<section class="cx-tool prose" id="desktop-apps" aria-labelledby="desktop-apps-title">\n` +
     '<h2 id="desktop-apps-title">Desktop AI Hub</h2>\n' +
-    '<p class="cx-who">Eight desktop and admin setups for the room. Replace <code>lgl_YOUR_TOKEN</code> with a personal token from <a href="/connections">Your AI connections</a>, or use OAuth 2.1 where listed.</p>\n' +
+    '<p class="cx-who">Twelve desktop and admin setups for the room. Replace <code>lgl_YOUR_TOKEN</code> with a personal token from <a href="/connections">Your AI connections</a>, or use OAuth 2.1 where listed.</p>\n' +
     `<ul class="cx-desktop-cards" aria-label="Desktop and admin AI apps">\n${cards}\n</ul>\n` +
     '</section>';
 }

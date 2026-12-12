@@ -142,7 +142,68 @@ extensions:
       Authorization: "Bearer lgl_YOUR_TOKEN"
 ```
 
-## 8. Gemini Enterprise and Harvey
+## 8. ChatGPT / Codex Desktop
+
+- **Config file**: `~/.codex/config.toml` (Codex Desktop / CLI) or ChatGPT Apps Settings (Streamable HTTP OAuth)
+- **CLI command**: `codex mcp add legallas --url https://mcp.room.example.com/mcp`
+- **Skill bundle**: unpack `legallas/SKILL.md` into `~/.codex/skills/`
+
+```toml
+[mcp_servers.legallas]
+url = "https://mcp.room.example.com/mcp"
+http_headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
+```
+
+## 9. Grok Build (ex-Cursor)
+
+- **Config file**: `~/.grok/config.toml` (fallback: `~/.cursor/mcp.json`)
+- **CLI command**: `grok mcp add --transport http --header "Authorization: Bearer lgl_YOUR_TOKEN" legallas https://mcp.room.example.com/mcp`
+- **Schema**: TOML `[mcp_servers.<name>]` in `~/.grok/config.toml` (or JSON `mcpServers.<name>.{url, headers}` in `~/.cursor/mcp.json`)
+
+```toml
+[mcp_servers.legallas]
+url = "https://mcp.room.example.com/mcp"
+headers = { Authorization = "Bearer lgl_YOUR_TOKEN" }
+```
+
+## 10. LM Studio
+
+- **Config file**: `~/.lmstudio/mcp.json`
+- **Schema**: `mcpServers.<name>.{url, headers}` (pair with local open-weight models)
+
+```json
+{
+  "mcpServers": {
+    "legallas": {
+      "url": "https://mcp.room.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer lgl_YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
+
+## 11. AnythingLLM
+
+- **Config file**: `anythingllm_mcp_servers.json` (`storage/plugins/anythingllm_mcp_servers.json`)
+- **Schema**: `mcpServers.<name>.{type: "streamable", url, headers}`
+
+```json
+{
+  "mcpServers": {
+    "legallas": {
+      "type": "streamable",
+      "url": "https://mcp.room.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer lgl_YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
+
+## 12. Gemini Enterprise and Harvey
 
 - **Config**: Admin Console Streamable HTTP OAuth 2.1 (`case.read`), with no local token or config file.
 - **Gemini Enterprise**: Settings & help > Manage team > Connected apps > Add MCP Server (Authorize `https://mcp.room.example.com/authorize`, Token `https://mcp.room.example.com/token`, Callback `https://vertexaisearch.cloud.google.com/oauth-redirect`, Scope `case.read`). See [gemini.md](gemini.md).

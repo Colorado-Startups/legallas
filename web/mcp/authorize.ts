@@ -174,7 +174,7 @@ const unchecked = () => messagePage(502, 'App details unavailable', 'The counsel
 function refusedRedirect(uri: string, capture?: (uri: string) => void): Response {
   logRefusedRedirect(uri);
   if (isUnsupportedAiUri(uri)) {
-    return messagePage(400, 'App not allowed', "ChatGPT, Grok, Meta AI and Cursor can't connect to the counsel room, and the owner can't allow them. Connect with Claude, Microsoft Copilot, Gemini or Harvey instead.");
+    return messagePage(400, 'App not allowed', "Meta AI and PRC-hosted AI services can't connect to the counsel room, and the owner can't allow them. Connect with Claude, Microsoft Copilot, Gemini, ChatGPT, Grok Build or Harvey instead.");
   }
   try {
     capture?.(uri);
@@ -184,7 +184,7 @@ function refusedRedirect(uri: string, capture?: (uri: string) => void): Response
   return messagePage(
     400,
     'App not allowed',
-    `Only Harvey, Microsoft Copilot, Gemini Enterprise and Claude (claude.ai and the Claude apps) can connect to the counsel room. For Claude Code or another app, ask ${ownerFullName} (${CONTACT}). If this is one of those four, its sign-in callback is new to the room and nothing was sent to it: ask ${ownerName} to allow it, then connect again.`,
+    `Only Harvey, Microsoft Copilot, Gemini Enterprise, ChatGPT/Codex, Grok Build and Claude (claude.ai and the Claude apps) can connect to the counsel room. For Claude Code or another app, ask ${ownerFullName} (${CONTACT}). If this is one of those apps, its sign-in callback is new to the room and nothing was sent to it: ask ${ownerName} to allow it, then connect again.`,
   );
 }
 

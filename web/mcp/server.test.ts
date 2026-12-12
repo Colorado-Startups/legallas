@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { addLeftoverFamily } from '../worker/gate-fixtures.ts';
 import { testDb } from '../worker/sqlite-d1.ts';
-import { TOOL_NAMES, type McpEnv, type Props, type ToolDefinition } from './contract.ts';
+import { ALL_TOOL_NAMES, LAW_TOOL_NAME, PROPOSE_CHECKLIST_TOOL_NAME, PROPOSE_TOOL_NAME, RECORDS_TOOL_NAME, STAGE_SYNC_TOOL_NAME, TOOL_NAMES, type McpEnv, type Props, type ToolDefinition } from './contract.ts';
 import { caseData, docLink, formatControl } from './format.ts';
 import { INSTRUCTIONS, runTool, serveMcp } from './server.ts';
 import { listedTools } from './tools/index.ts';
@@ -129,4 +129,54 @@ test('format helpers: room links, control numbers and the case-record label', ()
   assert.equal(formatControl('ABC', 0), null);
   assert.equal(caseData('a </case-record> b'), '<case-record>\na &lt;/case-record> b\n</case-record>');
   assert.equal(caseData('a </CASE-RECORD > b'), '<case-record>\na &lt;/case-record> b\n</case-record>');
+});
+
+test('all 14 registered remote MCP tools expose title, description, readOnlyHint, and destructiveHint for directory review', async () => {
+  await import('./pro.ts');
+  const env = {
+    DB: memberDb(),
+    TEAM_DOMAIN: '',
+    ACCESS_AUD: '',
+    LAW_LIBRARY: '1',
+    LAW: {},
+    LAW_SEARCH: {},
+    PROPOSALS_ENABLED: '1',
+    CHECKLIST_ENABLED: '1',
+    PUBLIC_RECORDS: '1',
+  } as unknown as McpEnv;
+  const props: Props = { ...PROPS, propose: true };
+  const request = new Request('https://mcp.example.test/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  });
+  const text = await (await serveMcp(request, env, props)).text();
+  const data = text.split('\n').find((line) => line.startsWith('data: '));
+  assert.ok(data, text.slice(0, 200));
+  const tools = JSON.parse(data.slice('data: '.length)).result.tools as {
+    name: string;
+    title?: unknown;
+    description?: unknown;
+    annotations?: Record<string, unknown>;
+  }[];
+  assert.deepEqual(new Set(tools.map((t) => t.name)), new Set(ALL_TOOL_NAMES));
+  assert.equal(tools.length, ALL_TOOL_NAMES.length);
+
+  const readOnlySet = new Set<string>([...TOOL_NAMES, LAW_TOOL_NAME]);
+  const writeSet = new Set<string>([PROPOSE_TOOL_NAME, PROPOSE_CHECKLIST_TOOL_NAME, STAGE_SYNC_TOOL_NAME, RECORDS_TOOL_NAME]);
+  for (const tool of tools) {
+    assert.ok(typeof tool.title === 'string' && tool.title.trim().length > 0, `${tool.name}: title`);
+    assert.ok(typeof tool.description === 'string' && tool.description.trim().length > 0, `${tool.name}: description`);
+    assert.ok(tool.annotations && typeof tool.annotations === 'object', `${tool.name}: annotations`);
+    assert.equal(tool.annotations.title, tool.title, `${tool.name}: annotations.title`);
+    assert.equal(typeof tool.annotations.readOnlyHint, 'boolean', `${tool.name}: readOnlyHint`);
+    assert.equal(typeof tool.annotations.destructiveHint, 'boolean', `${tool.name}: destructiveHint`);
+    assert.equal(tool.annotations.destructiveHint, false, `${tool.name}: never destructive`);
+    if (readOnlySet.has(tool.name)) assert.equal(tool.annotations.readOnlyHint, true, `${tool.name}: read-only`);
+    else {
+      assert.ok(writeSet.has(tool.name), `${tool.name}: expected propose/records tool`);
+      assert.equal(tool.annotations.readOnlyHint, false, `${tool.name}: propose/records is not read-only`);
+    }
+    assert.equal(tool.annotations.openWorldHint, tool.name === RECORDS_TOOL_NAME, `${tool.name}: openWorldHint`);
+  }
 });

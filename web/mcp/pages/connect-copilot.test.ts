@@ -209,14 +209,14 @@ test('the messages the page and guide quote are the ones the code sends', () => 
   const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // [error page title, a sentence of its message as authorize.ts sends it]: the guide quotes each.
   for (const [title, sentence] of [
-    ['App not allowed', 'Only Harvey, Microsoft Copilot, Gemini Enterprise and Claude (claude.ai and the Claude apps) can connect to the counsel room.'],
+    ['App not allowed', 'Only Harvey, Microsoft Copilot, Gemini Enterprise, ChatGPT/Codex, Grok Build and Claude (claude.ai and the Claude apps) can connect to the counsel room.'],
     ['No access', 'which is not a member of the counsel room.'],
     ['This page has expired', 'A sign-in page works once, for 10 minutes, in the browser that opened it.'],
   ] as const) {
     assert.ok(authorize.includes(`'${title}'`) && authorize.includes(sentence), `authorize.ts sends ${title}`);
     assert.match(guide, new RegExp(`\\| "${escaped(title)}: [^"|]*${escaped(sentence)}`), `the guide quotes ${title}`);
   }
-  assert.ok(COPILOT_TROUBLE.some((r) => r.see.startsWith('"App not allowed: Only Harvey, Microsoft Copilot, Gemini Enterprise and Claude (claude.ai and the Claude apps)')), 'the page row');
+  assert.ok(COPILOT_TROUBLE.some((r) => r.see.startsWith('"App not allowed: Only Harvey, Microsoft Copilot, Gemini Enterprise, ChatGPT/Codex, Grok Build and Claude (claude.ai and the Claude apps)')), 'the page row');
   assert.ok(away.includes('Sign-in works only from the United States.') && COPILOT_TROUBLE.some((r) => r.see.startsWith('"Sign-in works only from the United States."')));
   assert.ok(guide.includes('| "Sign-in works only from the United States." for a member who is in the United States |'), 'the guide quotes it');
   for (const [code, message] of [

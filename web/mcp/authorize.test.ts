@@ -148,26 +148,29 @@ test("an unsupported AI's metadata document is refused before the library fetche
   const env = fakeEnv(oauth);
   const pending: Promise<void>[] = [];
   const withCapture: GateDeps = { ...deps, onRefusedRedirect: (uri) => void pending.push(recordRefusedRedirect(env, uri)) };
-  const callback = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const callback = 'https://meta.ai/oauth/callback';
   const listed = { ...env, MCP_REDIRECT_ALLOW: `${callback},=${callback}` };
-  const url = authorizeUrl({ client_id: 'https://chatgpt.com/oauth/client.json', redirect_uri: callback });
+  const url = authorizeUrl({ client_id: 'https://meta.ai/oauth/client.json', redirect_uri: callback });
   const response = await handleAuthorize(await signedRequest(url, COUNSEL), listed, withCapture);
   assert.equal(response.status, 400);
   const page = await response.text();
   assert.match(page, /App not allowed/);
-  assert.match(page, /the owner can(&#39;|&#x27;|')t allow them/, 'a ChatGPT user is not sent to the owner');
+  assert.match(page, /the owner can(&#39;|&#x27;|')t allow them/, 'a Meta AI user is not sent to the owner');
   assert.doesNotMatch(page, /ask the owner/);
   assert.deepEqual(oauth.names(), [], 'the library read nothing');
   await Promise.all(pending);
   assert.deepEqual(await refusedRedirects(env), []);
-  assert.deepEqual(warn.mock.calls.map((call) => call.arguments)[0], ['mcp_redirect_refused', 'chatgpt.com']);
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments)[0], ['mcp_redirect_refused', 'meta.ai']);
 
-  // Meta AI and Cursor are refused pre-fetch too; Google / Gemini callbacks are not on UNSUPPORTED_AI_HOSTS.
-  for (const blocked of ['https://cursor.sh/oauth/client.json', 'https://meta.ai/oauth/client.json']) {
-    const blockedUrl = authorizeUrl({ client_id: blocked, redirect_uri: 'https://cursor.sh/cb' });
+  // PRC-hosted AI hosts and Meta AI are refused pre-fetch too; OpenAI, xAI, and Google/Gemini callbacks are not on UNSUPPORTED_AI_HOSTS.
+  for (const [clientId, redirectUri] of [
+    ['https://deepseek.com/oauth/client.json', 'https://deepseek.com/cb'],
+    ['https://facebook.com/oauth/client.json', 'https://facebook.com/cb'],
+  ] as const) {
+    const blockedUrl = authorizeUrl({ client_id: clientId, redirect_uri: redirectUri });
     const blockedRes = await handleAuthorize(await signedRequest(blockedUrl, COUNSEL), listed, withCapture);
     assert.equal(blockedRes.status, 400);
-    assert.deepEqual(oauth.names(), [], `library read nothing for ${blocked}`);
+    assert.deepEqual(oauth.names(), [], `library read nothing for ${clientId}`);
   }
 });
 
@@ -181,7 +184,7 @@ test("a metadata-document client's unlisted callback reaches the owner's list fr
   const url = authorizeUrl({ client_id: 'https://connect.vendor.app/client.json', redirect_uri: callback });
   const refused = await handleAuthorize(await signedRequest(url, COUNSEL), env, withCapture);
   assert.equal(refused.status, 400);
-  assert.match(await refused.text(), /If this is one of those four, its sign-in callback is new to the room and nothing was sent to it: ask the owner to allow it, then connect again\./);
+  assert.match(await refused.text(), /If this is one of those apps, its sign-in callback is new to the room and nothing was sent to it: ask the owner to allow it, then connect again\./);
   await Promise.all(pending);
   assert.deepEqual((await refusedRedirects(env)).map((row) => row.uri), [callback]);
   assert.equal(await allowRefusedRedirect(env, callback), 'allowed');
