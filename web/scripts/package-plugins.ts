@@ -97,7 +97,7 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
   const resolvedNames = namesMod.roomNames({
     instanceName: typeof g.ROOM_INSTANCE_NAME === 'string' ? g.ROOM_INSTANCE_NAME : undefined,
     assistantName: typeof g.ROOM_ASSISTANT_NAME === 'string' ? g.ROOM_ASSISTANT_NAME : undefined,
-    toolPrefix: options.toolPrefix ?? g.ROOM_TOOL_PREFIX,
+    toolPrefix: options.toolPrefix?.trim() || g.ROOM_TOOL_PREFIX,
   });
   g.ROOM_TOOL_PREFIX = resolvedNames.toolPrefix;
 
@@ -397,7 +397,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const resolvedNames = namesMod.roomNames({
     instanceName: typeof g.ROOM_INSTANCE_NAME === 'string' ? g.ROOM_INSTANCE_NAME : undefined,
     assistantName: typeof g.ROOM_ASSISTANT_NAME === 'string' ? g.ROOM_ASSISTANT_NAME : undefined,
-    toolPrefix: rawPrefix ?? g.ROOM_TOOL_PREFIX,
+    toolPrefix: rawPrefix || g.ROOM_TOOL_PREFIX,
   });
   g.ROOM_TOOL_PREFIX = resolvedNames.toolPrefix;
 
