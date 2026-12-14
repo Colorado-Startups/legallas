@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "exceptions": {
+    "ci.yml/checks": {
+      "rules": ["runner", "cache"],
+      "why": "Selects runner via choose-runner (build_minutes_guard.py, BLACKSMITH_ALLOWED=False so ubuntu-latest fallback) and intentionally isolates HOME without restoring npm caches before inputs_passed.py."
+    },
+    "ci.yml/office-mac": {
+      "rules": ["runner"],
+      "why": "Runs macOS-only /usr/bin/textutil office-reader tests on xcode-27."
+    },
+    "ci.yml/sync-windows": {
+      "rules": ["runner", "cache"],
+      "why": "Runs Windows OCR API tests on windows-latest and installs web/ with --ignore-scripts without a cache."
+    },
+    "claude-confinement.yml/confinement": {
+      "rules": ["runner"],
+      "why": "Allows workflow_dispatch choice between ubuntu-24.04 and ubuntu-26.04 to test bubblewrap sandbox confinement."
+    },
+    "dynamic-scan.yml/scan": {
+      "rules": ["cache"],
+      "why": "Uses isolated Private HOME and runs npm ci --ignore-scripts without restoring caches."
+    },
+    "fixture-room.yml/fixture-room": {
+      "rules": ["cache"],
+      "why": "Uses isolated Private HOME and runs npm ci --ignore-scripts without restoring caches."
+    },
+    "law-pack.yml/dry-run": {
+      "rules": ["cache"],
+      "why": "Uses isolated Private HOME and runs npm ci --ignore-scripts without restoring caches."
+    },
+    "mcp-views.yml/views": {
+      "rules": ["cache"],
+      "why": "Uses isolated Private HOME and runs npm ci --ignore-scripts without restoring caches."
+    },
+    "people-eval.yml/eval": {
+      "rules": ["cache"],
+      "why": "Intentionally skips dependency caches alongside LIVE_ROOM_CLOUDFLARE_TOKEN eval."
+    },
+    "quality-speed.yml/live-room": {
+      "rules": ["cache"],
+      "why": "Intentionally runs npm ci --ignore-scripts without dependency caches in eval lane."
+    },
+    "quality-speed.yml/law-eval": {
+      "rules": ["cache"],
+      "why": "Intentionally runs npm ci --ignore-scripts without dependency caches in eval lane."
+    },
+    "quality-speed.yml/collect": {
+      "rules": ["runner", "cache"],
+      "why": "Matrix lanes select ubuntu-slim/choose-runner per lanes.ts and intentionally run npm ci --ignore-scripts without caches."
+    },
+    "quality-speed.yml/collect-hosted": {
+      "rules": ["runner", "cache"],
+      "why": "Matrix lanes run macOS/Windows/Linux collectors per lanes.ts and intentionally run npm ci --ignore-scripts without caches."
+    },
+    "quality-speed.yml/collect-app": {
+      "rules": ["cache"],
+      "why": "Intentionally runs npm ci --ignore-scripts without dependency caches in app collector lane."
+    },
+    "replica-eval.yml/eval": {
+      "rules": ["cache"],
+      "why": "Explicitly avoids dependency caches in eval lane (# No dependency cache, as in Deploy)."
+    },
+    "sample-room-lab.yml/lab": {
+      "rules": ["cache"],
+      "why": "Uses isolated Private HOME and runs npm ci --ignore-scripts without restoring caches."
+    }
+  }
+}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' ipc: http://ipc.localhost; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Legallas | Colorado Startups</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <p class="eyebrow">Colorado Startups · Apache-2.0 Linux Shell</p>
+        <h1>Legallas Desktop</h1>
+        <p class="lead">
+          Self-hosted legal workspace and private data room on your own Cloudflare account.
+          Not a lawyer or law firm; have your own lawyer review before you sign, file, or rely on anything.
+        </p>
+      </header>
+
+      <section class="grid" aria-label="Workspace architecture">
+        <article class="card">
+          <h2>1. Keychain Custody</h2>
+          <p>
+            Allowlisted secrets (<code>legallas-room-secret</code>, <code>legallas-mcp-token</code>,
+            <code>legallas-control-prefix</code>) live in your Linux Secret Service keyring.
+            Provider OAuth tokens stay in native Rust memory and never cross IPC.
+          </p>
+        </article>
+        <article class="card">
+          <h2>2. Cloudflare &amp; GitHub Setup</h2>
+          <p>
+            PKCE loopback OAuth and RFC 8628 GitHub Device Flow delegate to
+            <code>character-kit-core</code> with explicit user-approval windows for destructive or deploy actions.
+          </p>
+        </article>
+        <article class="card">
+          <h2>3. Atomic Local State &amp; Exports</h2>
+          <p>
+            Configuration exports validate save names and write atomically with <code>0600</code> Unix permissions
+            via <code>files::validate_save_name</code> and <code>files::write_atomic</code>.
+          </p>
+        </article>
+      </section>
+
+      <section class="panel" aria-label="Local shell check">
+        <div class="panel-head">
+          <h2>Shell Readiness</h2>
+          <button id="check-state" type="button">Check Local State</button>
+        </div>
+        <p id="status-line" class="status">Ready. Click "Check Local State" to verify Tauri IPC.</p>
+      </section>
+    </main>
+    <script defer src="./app.js"></script>
+  </body>
+</html>
