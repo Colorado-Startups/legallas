@@ -62,7 +62,9 @@ impl SecretStore for KeyringStore {
     fn set(&self, service: &str, key: &str, value: &str) -> Result<(), SecretError> {
         let entry =
             keyring::Entry::new(service, key).map_err(|e| SecretError::Backend(e.to_string()))?;
-        entry.set_password(value).map_err(|e| SecretError::Backend(e.to_string()))
+        entry
+            .set_password(value)
+            .map_err(|e| SecretError::Backend(e.to_string()))
     }
 
     fn delete(&self, service: &str, key: &str) -> Result<(), SecretError> {
@@ -186,7 +188,11 @@ impl ShellConfig {
         if self.user_agent.trim().is_empty() {
             return Err(String::from("ShellConfig.user_agent cannot be empty"));
         }
-        for key in self.writable_secrets.iter().chain(self.readable_secrets.iter()) {
+        for key in self
+            .writable_secrets
+            .iter()
+            .chain(self.readable_secrets.iter())
+        {
             if key.trim().starts_with(RESERVED_SECRET_PREFIX) {
                 return Err(format!(
                     "Secret key prefix {RESERVED_SECRET_PREFIX} is reserved for native sessions"
@@ -203,7 +209,9 @@ impl ShellConfig {
         let clean_approval = self.approval_path.trim();
         let rel = files::validate_relative_path(clean_approval).map_err(|e| e.to_string())?;
         if rel.extension().and_then(|e| e.to_str()) != Some("html") {
-            return Err(String::from("ShellConfig.approval_path must end with .html"));
+            return Err(String::from(
+                "ShellConfig.approval_path must end with .html",
+            ));
         }
         files::validate_save_name(&self.state_filename, &["json"]).map_err(|e| e.to_string())?;
         if let Some(raw) = self.bundle_json.as_deref() {
@@ -221,7 +229,10 @@ struct StoredToken {
 }
 
 fn now_unix_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs()
 }
 
 /// Pending loopback OAuth flow stored natively per external provider ID.
@@ -295,7 +306,11 @@ impl ShellState {
     }
 
     fn load_persisted_token(&self, key: &str) -> Option<Token> {
-        let raw = self.provider_store.get(&self.config.service_id, key).ok().flatten()?;
+        let raw = self
+            .provider_store
+            .get(&self.config.service_id, key)
+            .ok()
+            .flatten()?;
         let Ok(stored) = serde_json::from_str::<StoredToken>(&raw) else {
             let _ = self.provider_store.delete(&self.config.service_id, key);
             return None;
@@ -305,7 +320,11 @@ impl ShellState {
             let _ = self.provider_store.delete(&self.config.service_id, key);
             return None;
         }
-        Some(Token::from_remaining(stored.secret, stored.refresh_secret, remaining))
+        Some(Token::from_remaining(
+            stored.secret,
+            stored.refresh_secret,
+            remaining,
+        ))
     }
 
     fn persist_token_fields(
@@ -345,7 +364,9 @@ impl ShellState {
 
     /// Clears any persisted Cloudflare OAuth token from native keychain storage.
     pub fn clear_cf_token(&self) -> Result<(), String> {
-        self.provider_store.delete(&self.config.service_id, CF_TOKEN_KEY).map_err(|e| e.to_string())
+        self.provider_store
+            .delete(&self.config.service_id, CF_TOKEN_KEY)
+            .map_err(|e| e.to_string())
     }
 
     /// Persists the active GitHub App token under a native-only keychain slot, serialized with disconnect.
@@ -365,7 +386,9 @@ impl ShellState {
 
     /// Clears any persisted GitHub App token from native keychain storage.
     pub fn clear_gh_token(&self) -> Result<(), String> {
-        self.provider_store.delete(&self.config.service_id, GH_TOKEN_KEY).map_err(|e| e.to_string())
+        self.provider_store
+            .delete(&self.config.service_id, GH_TOKEN_KEY)
+            .map_err(|e| e.to_string())
     }
 
     /// Returns a current Cloudflare bearer token from memory.
@@ -502,7 +525,10 @@ pub mod commands {
 
     #[tauri::command]
     pub async fn secret_has(key: String, state: State<'_, ShellState>) -> Result<bool, String> {
-        state.secrets.has(&state.config.service_id, &key).map_err(|e| e.to_string())
+        state
+            .secrets
+            .has(&state.config.service_id, &key)
+            .map_err(|e| e.to_string())
     }
 
     #[tauri::command]
@@ -511,18 +537,27 @@ pub mod commands {
         value: String,
         state: State<'_, ShellState>,
     ) -> Result<(), String> {
-        state.secrets.set(&state.config.service_id, &key, &value).map_err(|e| e.to_string())
+        state
+            .secrets
+            .set(&state.config.service_id, &key, &value)
+            .map_err(|e| e.to_string())
     }
 
     #[tauri::command]
     pub async fn secret_delete(key: String, state: State<'_, ShellState>) -> Result<(), String> {
-        state.secrets.delete(&state.config.service_id, &key).map_err(|e| e.to_string())
+        state
+            .secrets
+            .delete(&state.config.service_id, &key)
+            .map_err(|e| e.to_string())
     }
 
     #[tauri::command]
     pub async fn secret_clear_all(state: State<'_, ShellState>) -> Result<(), String> {
         for key in &state.config.writable_secrets {
-            state.secrets.delete(&state.config.service_id, key).map_err(|e| e.to_string())?;
+            state
+                .secrets
+                .delete(&state.config.service_id, key)
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -535,7 +570,10 @@ pub mod commands {
         if !state.readable_secrets.contains(&key) {
             return Err(format!("{key} is not in the readable secrets subset"));
         }
-        state.secrets.get(&state.config.service_id, &key).map_err(|e| e.to_string())
+        state
+            .secrets
+            .get(&state.config.service_id, &key)
+            .map_err(|e| e.to_string())
     }
 
     #[tauri::command]
@@ -572,7 +610,9 @@ pub mod commands {
         state: State<'_, ShellState>,
     ) -> Result<bool, String> {
         if app.try_state::<Opener<R>>().is_none() {
-            return Err(String::from("tauri-plugin-opener must be registered on the host app"));
+            return Err(String::from(
+                "tauri-plugin-opener must be registered on the host app",
+            ));
         }
         let provider = state
             .config
@@ -580,10 +620,12 @@ pub mod commands {
             .clone()
             .ok_or_else(|| String::from("Cloudflare OAuth provider is not configured"))?;
         let (generation, cancel_rx) = state.cf_slot.begin();
-        let flow = Flow::begin(provider, &state.config.app_name).await.map_err(|e| {
-            state.cf_slot.cancel();
-            connect_err_msg(e)
-        })?;
+        let flow = Flow::begin(provider, &state.config.app_name)
+            .await
+            .map_err(|e| {
+                state.cf_slot.cancel();
+                connect_err_msg(e)
+            })?;
         if let Err(err) = app.opener().open_url(&flow.url, None::<&str>) {
             state.cf_slot.cancel();
             return Err(err.to_string());
@@ -655,13 +697,19 @@ pub mod commands {
 
         let bearer = state.cf_bearer()?;
         let api = cloudflare::Api::new(&state.http, &bearer);
-        let acct = match req.account_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(id) => cloudflare::validate_account_id(id).map_err(|e| e.to_string())?.to_owned(),
-            None => {
-                api.account_for_subdomain(req.subdomain.as_deref())
-                    .await
-                    .map_err(|e| e.to_string())?
-            }
+        let acct = match req
+            .account_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(id) => cloudflare::validate_account_id(id)
+                .map_err(|e| e.to_string())?
+                .to_owned(),
+            None => api
+                .account_for_subdomain(req.subdomain.as_deref())
+                .await
+                .map_err(|e| e.to_string())?,
         };
         let clean_d1_name = req
             .d1_name
@@ -671,10 +719,15 @@ pub mod commands {
             .map_err(|e| e.to_string())?;
         bundle
             .form_with_d1_binding(
-                clean_d1_name.as_ref().map(|_| "00000000-0000-4000-8000-000000000000"),
+                clean_d1_name
+                    .as_ref()
+                    .map(|_| "00000000-0000-4000-8000-000000000000"),
             )
             .map_err(|e| e.to_string())?;
-        let exists = api.script_exists(&acct, &clean_script).await.map_err(|e| e.to_string())?;
+        let exists = api
+            .script_exists(&acct, &clean_script)
+            .await
+            .map_err(|e| e.to_string())?;
         let existing_d1 = match clean_d1_name.as_deref() {
             Some(name) => api.find_d1(&acct, name).await.map_err(|e| e.to_string())?,
             None => None,
@@ -699,32 +752,42 @@ pub mod commands {
             "secretNames": secret_names,
             "warnings": limits.warnings,
         });
-        state.request_approval(&app, "Approve Cloudflare Deploy", &summary).await?;
+        state
+            .request_approval(&app, "Approve Cloudflare Deploy", &summary)
+            .await?;
 
         let fresh_bearer = state.cf_bearer()?;
         let api = cloudflare::Api::new(&state.http, &fresh_bearer);
 
         let (d1_id, d1_plan) = match clean_d1_name.as_deref() {
             Some(name) => {
-                let db = api.ensure_d1_database(&acct, name).await.map_err(|e| e.to_string())?;
+                let db = api
+                    .ensure_d1_database(&acct, name)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 (Some(db.uuid), bundle.migration_plan())
             }
             None => (None, Vec::new()),
         };
 
-        let (content_type, body) =
-            bundle.form_with_d1_binding(d1_id.as_deref()).map_err(|e| e.to_string())?;
+        let (content_type, body) = bundle
+            .form_with_d1_binding(d1_id.as_deref())
+            .map_err(|e| e.to_string())?;
         if let Some(ref uuid) = d1_id
             && !d1_plan.is_empty()
         {
-            api.apply_d1_migrations(&acct, uuid, &d1_plan).await.map_err(|e| e.to_string())?;
+            api.apply_d1_migrations(&acct, uuid, &d1_plan)
+                .await
+                .map_err(|e| e.to_string())?;
         }
         api.upload_script(&acct, &clean_script, &content_type, body)
             .await
             .map_err(|e| e.to_string())?;
 
-        let pair_refs: Vec<(&str, &str)> =
-            secret_pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let pair_refs: Vec<(&str, &str)> = secret_pairs
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
         let applied_secrets = if pair_refs.is_empty() {
             Vec::new()
         } else {
@@ -765,8 +828,11 @@ pub mod commands {
         script_name: String,
         secret_keys: Vec<String>,
     ) -> Result<Vec<String>, String> {
-        let acct = cloudflare::validate_account_id(&account_id).map_err(|e| e.to_string())?.to_owned();
-        let clean_script = cloudflare::validate_script_name(&script_name).map_err(|e| e.to_string())?;
+        let acct = cloudflare::validate_account_id(&account_id)
+            .map_err(|e| e.to_string())?
+            .to_owned();
+        let clean_script =
+            cloudflare::validate_script_name(&script_name).map_err(|e| e.to_string())?;
         let mut secret_pairs: Vec<(String, String)> = Vec::new();
         for key in &secret_keys {
             cloudflare::validate_secret_name(key).map_err(|e| e.to_string())?;
@@ -784,13 +850,19 @@ pub mod commands {
             "scriptName": clean_script,
             "secretNames": key_names,
         });
-        state.request_approval(&app, "Approve Worker Secrets", &summary).await?;
+        state
+            .request_approval(&app, "Approve Worker Secrets", &summary)
+            .await?;
 
         let bearer = state.cf_bearer()?;
         let api = cloudflare::Api::new(&state.http, &bearer);
-        let pair_refs: Vec<(&str, &str)> =
-            secret_pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        api.set_secrets(&acct, &clean_script, &pair_refs).await.map_err(|e| e.to_string())
+        let pair_refs: Vec<(&str, &str)> = secret_pairs
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        api.set_secrets(&acct, &clean_script, &pair_refs)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     #[tauri::command]
@@ -800,22 +872,31 @@ pub mod commands {
         account_id: String,
         script_name: String,
     ) -> Result<bool, String> {
-        let acct = cloudflare::validate_account_id(&account_id).map_err(|e| e.to_string())?.to_owned();
-        let clean_script = cloudflare::validate_script_name(&script_name).map_err(|e| e.to_string())?;
+        let acct = cloudflare::validate_account_id(&account_id)
+            .map_err(|e| e.to_string())?
+            .to_owned();
+        let clean_script =
+            cloudflare::validate_script_name(&script_name).map_err(|e| e.to_string())?;
         let summary = json!({
             "action": "cf_remove",
             "accountId": acct,
             "scriptName": clean_script,
         });
-        state.request_approval(&app, "Approve Worker Removal", &summary).await?;
+        state
+            .request_approval(&app, "Approve Worker Removal", &summary)
+            .await?;
 
         let bearer = state.cf_bearer()?;
         let api = cloudflare::Api::new(&state.http, &bearer);
-        api.remove_script(&acct, &clean_script).await.map_err(|e| e.to_string())
+        api.remove_script(&acct, &clean_script)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     #[tauri::command]
-    pub async fn gh_device_start(state: State<'_, ShellState>) -> Result<PublicDevicePrompt, String> {
+    pub async fn gh_device_start(
+        state: State<'_, ShellState>,
+    ) -> Result<PublicDevicePrompt, String> {
         let client_id = state
             .config
             .gh_client_id
@@ -891,7 +972,9 @@ pub mod commands {
             "filePaths": file_paths,
             "enableActionsPr": req.enable_actions_pr,
         });
-        state.request_approval(&app, "Approve Private Repository Setup", &summary).await?;
+        state
+            .request_approval(&app, "Approve Private Repository Setup", &summary)
+            .await?;
 
         let bearer = state.gh_bearer()?;
         let api = github::Api::new(&state.http, &bearer);
@@ -910,7 +993,10 @@ pub mod commands {
             api.ensure_branch(&owner_login, &repo_slug, &repo.default_branch, branch)
                 .await
                 .map_err(|e| e.to_string())?;
-            let msg = req.commit_message.as_deref().unwrap_or("Seed repository files");
+            let msg = req
+                .commit_message
+                .as_deref()
+                .unwrap_or("Seed repository files");
             let sha = api
                 .seed_files_single_commit(&owner_login, &repo_slug, branch, msg, &req.files)
                 .await
@@ -927,6 +1013,20 @@ pub mod commands {
         Ok(GhCreateRepoResult { repo, commit_sha })
     }
 
+    pub(crate) fn cancel_oauth_slot(state: &ShellState, provider_id: &str, generation: u64) {
+        let mut map = state
+            .oauth_pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = map.get_mut(provider_id)
+            && entry.slot.is_current(generation)
+        {
+            entry.slot.cancel();
+            entry.flow = None;
+            entry.cancel_rx = None;
+        }
+    }
+
     #[tauri::command]
     pub async fn oauth_loopback_start<R: Runtime>(
         app: AppHandle<R>,
@@ -934,7 +1034,9 @@ pub mod commands {
         provider_id: String,
     ) -> Result<String, String> {
         if app.try_state::<Opener<R>>().is_none() {
-            return Err(String::from("tauri-plugin-opener must be registered on the host app"));
+            return Err(String::from(
+                "tauri-plugin-opener must be registered on the host app",
+            ));
         }
         let provider = state
             .config
@@ -944,7 +1046,10 @@ pub mod commands {
             .ok_or_else(|| format!("Unknown OAuth provider: {provider_id}"))?;
 
         let slot = {
-            let mut map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = state
+                .oauth_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let entry = map.entry(provider_id.clone()).or_default();
             let (generation, cancel_rx) = entry.slot.begin();
             entry.generation = generation;
@@ -953,13 +1058,23 @@ pub mod commands {
             generation
         };
 
-        let flow = Flow::begin(provider, &state.config.app_name).await.map_err(connect_err_msg)?;
+        let flow = match Flow::begin(provider, &state.config.app_name).await {
+            Ok(flow) => flow,
+            Err(err) => {
+                cancel_oauth_slot(&state, &provider_id, slot);
+                return Err(connect_err_msg(err));
+            }
+        };
         let auth_url = flow.url.clone();
         if let Err(err) = app.opener().open_url(&auth_url, None::<&str>) {
+            cancel_oauth_slot(&state, &provider_id, slot);
             return Err(err.to_string());
         }
 
-        let mut map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = state
+            .oauth_pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(entry) = map.get_mut(&provider_id) else {
             return Err(String::from("OAuth session missing"));
         };
@@ -976,7 +1091,10 @@ pub mod commands {
         provider_id: String,
     ) -> Result<bool, String> {
         let (generation, flow, cancel_rx) = {
-            let mut map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = state
+                .oauth_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let Some(entry) = map.get_mut(&provider_id) else {
                 return Err(format!("No pending sign-in for provider {provider_id}"));
             };
@@ -992,12 +1110,18 @@ pub mod commands {
             (generation, flow, cancel_rx)
         };
 
-        let token =
-            flow.finish(&state.http, OAUTH_WAIT_TIMEOUT, cancel_rx).await.map_err(connect_err_msg)?;
+        let token = flow
+            .finish(&state.http, OAUTH_WAIT_TIMEOUT, cancel_rx)
+            .await
+            .map_err(connect_err_msg)?;
         let mut tokens = state.oauth_tokens.lock().unwrap_or_else(|e| e.into_inner());
         let current = {
-            let map = state.oauth_pending.lock().unwrap_or_else(|e| e.into_inner());
-            map.get(&provider_id).is_some_and(|e| e.slot.is_current(generation))
+            let map = state
+                .oauth_pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            map.get(&provider_id)
+                .is_some_and(|e| e.slot.is_current(generation))
         };
         if !current {
             return Err(String::from("OAuth sign-in was cancelled"));
@@ -1045,10 +1169,16 @@ pub mod commands {
         bytes: Vec<u8>,
     ) -> Result<String, String> {
         if app.try_state::<Dialog<R>>().is_none() {
-            return Err(String::from("tauri-plugin-dialog must be registered on the host app"));
+            return Err(String::from(
+                "tauri-plugin-dialog must be registered on the host app",
+            ));
         }
-        let ext_refs: Vec<&str> =
-            state.config.allowed_save_extensions.iter().map(String::as_str).collect();
+        let ext_refs: Vec<&str> = state
+            .config
+            .allowed_save_extensions
+            .iter()
+            .map(String::as_str)
+            .collect();
         let safe_name = files::validate_save_name(&name, &ext_refs).map_err(|e| e.to_string())?;
         let ext = safe_name.rsplit('.').next().unwrap_or("json").to_owned();
         let filter_label = state.config.app_name.clone();
@@ -1108,9 +1238,16 @@ pub fn run() {
         .on_window_event(|window, event| {
             let label = window.label();
             if is_approval_window_label(label)
-                && matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed)
+                && matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                )
             {
-                window.app_handle().state::<ShellState>().approval.cancel(label);
+                window
+                    .app_handle()
+                    .state::<ShellState>()
+                    .approval
+                    .cancel(label);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1145,7 +1282,10 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::WindowEvent { label, event, .. } = event
                 && is_approval_window_label(&label)
-                && matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed)
+                && matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                )
             {
                 app.state::<ShellState>().approval.cancel(&label);
             }
@@ -1164,7 +1304,11 @@ mod tests {
     use super::*;
 
     fn run_async<F: Future>(future: F) -> F::Output {
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
     }
 
     async fn spawn_mock_http_once(status_line: &str, content_type: &str, body: &str) -> String {
@@ -1195,7 +1339,9 @@ mod tests {
         assert!(bad_subset.validate().is_err());
 
         let mut reserved = cfg.clone();
-        reserved.writable_secrets.push(String::from("__character_kit_cf_token"));
+        reserved
+            .writable_secrets
+            .push(String::from("__character_kit_cf_token"));
         assert!(reserved.validate().is_err());
 
         let mut bad_approval_path = cfg.clone();
@@ -1213,19 +1359,36 @@ mod tests {
         let cfg = ShellConfig::legallas_default();
         let state = ShellState::with_shared_store(cfg.clone(), store.clone()).unwrap();
 
-        state.secrets.set(&cfg.service_id, "legallas-control-prefix", "matter-2026").unwrap();
-        assert!(state.secrets.has(&cfg.service_id, "legallas-control-prefix").unwrap());
+        state
+            .secrets
+            .set(&cfg.service_id, "legallas-control-prefix", "matter-2026")
+            .unwrap();
+        assert!(
+            state
+                .secrets
+                .has(&cfg.service_id, "legallas-control-prefix")
+                .unwrap()
+        );
         assert_eq!(
-            state.secrets.get(&cfg.service_id, "legallas-control-prefix").unwrap().as_deref(),
+            state
+                .secrets
+                .get(&cfg.service_id, "legallas-control-prefix")
+                .unwrap()
+                .as_deref(),
             Some("matter-2026")
         );
         assert!(matches!(
-            state.secrets.get(&cfg.service_id, "__character_kit_cf_token"),
+            state
+                .secrets
+                .get(&cfg.service_id, "__character_kit_cf_token"),
             Err(SecretError::UnknownKey(_))
         ));
 
-        let cf_tok =
-            Token::with_refresh(String::from("cf-mock-bearer"), Some(String::from("cf-ref")), 900);
+        let cf_tok = Token::with_refresh(
+            String::from("cf-mock-bearer"),
+            Some(String::from("cf-ref")),
+            900,
+        );
         state.persist_cf_token(&cf_tok);
         let gh_tok = Token::with_refresh(String::from("gh-mock-bearer"), None, 900);
         state.gh_auth.restore_token(gh_tok);
@@ -1250,7 +1413,12 @@ mod tests {
             .unwrap();
         let after_expired = ShellState::with_shared_store(cfg.clone(), store.clone()).unwrap();
         assert!(after_expired.cf_bearer().is_err());
-        assert_eq!(store.get(&cfg.service_id, "__character_kit_cf_token").unwrap(), None);
+        assert_eq!(
+            store
+                .get(&cfg.service_id, "__character_kit_cf_token")
+                .unwrap(),
+            None
+        );
     }
 
     struct FailingDeleteStore {
@@ -1274,11 +1442,20 @@ mod tests {
 
     #[test]
     fn disconnect_propagates_keyring_delete_errors() {
-        let store = Arc::new(FailingDeleteStore { inner: MemoryStore::new() });
+        let store = Arc::new(FailingDeleteStore {
+            inner: MemoryStore::new(),
+        });
         let state = ShellState::with_shared_store(ShellConfig::legallas_default(), store).unwrap();
-        state.gh_auth.restore_token(Token::with_refresh(String::from("gh-tok"), None, 900));
+        state
+            .gh_auth
+            .restore_token(Token::with_refresh(String::from("gh-tok"), None, 900));
         state.persist_gh_token();
-        assert!(state.disconnect_gh().unwrap_err().contains("keyring locked"));
+        assert!(
+            state
+                .disconnect_gh()
+                .unwrap_err()
+                .contains("keyring locked")
+        );
     }
 
     #[test]
@@ -1289,13 +1466,25 @@ mod tests {
                 Arc::new(MemoryStore::new()),
             )
             .unwrap();
-            let ticket = state.approval.open(String::from(r#"{"action":"cf_remove"}"#));
+            let ticket = state
+                .approval
+                .open(String::from(r#"{"action":"cf_remove"}"#));
             let view = state.approval.view(&ticket.label).unwrap();
-            assert!(!state.approval.answer_with_digest(&ticket.label, true, "deadbeef"));
-            assert!(state.approval.answer_with_digest(&ticket.label, true, &view.digest));
+            assert!(
+                !state
+                    .approval
+                    .answer_with_digest(&ticket.label, true, "deadbeef")
+            );
+            assert!(
+                state
+                    .approval
+                    .answer_with_digest(&ticket.label, true, &view.digest)
+            );
             assert!(ticket.receiver.await.unwrap());
 
-            let ticket2 = state.approval.open(String::from(r#"{"action":"gh_create_repo"}"#));
+            let ticket2 = state
+                .approval
+                .open(String::from(r#"{"action":"gh_create_repo"}"#));
             state.approval.cancel(&ticket2.label);
             assert!(!ticket2.receiver.await.unwrap());
         });
@@ -1304,16 +1493,27 @@ mod tests {
     #[test]
     fn files_and_state_store_write_atomically_with_strict_validation() {
         let cfg = ShellConfig::legallas_default();
-        let ext_refs: Vec<&str> = cfg.allowed_save_extensions.iter().map(String::as_str).collect();
-        assert_eq!(files::validate_save_name("legallas-export.json", &ext_refs).unwrap(), "legallas-export.json");
+        let ext_refs: Vec<&str> = cfg
+            .allowed_save_extensions
+            .iter()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            files::validate_save_name("legallas-export.json", &ext_refs).unwrap(),
+            "legallas-export.json"
+        );
         assert!(files::validate_save_name("../escape.json", &ext_refs).is_err());
         assert!(files::validate_save_name("script.sh", &ext_refs).is_err());
 
-        let tmp = std::env::temp_dir().join(format!("legallas-desktop-test-{}", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("legallas-desktop-test-{}", std::process::id()));
         let state_file = tmp.join(&cfg.state_filename);
         let store = StateStore::new(state_file.clone());
         store.save(r#"{"step":"ready"}"#).unwrap();
-        assert_eq!(store.load().unwrap().as_deref(), Some(r#"{"step":"ready"}"#));
+        assert_eq!(
+            store.load().unwrap().as_deref(),
+            Some(r#"{"step":"ready"}"#)
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -1387,7 +1587,10 @@ mod tests {
             )
             .await;
             let gh_auth = GitHubAuth::new();
-            let prompt = gh_auth.start(&http, &gh_code_url, "gh-client-1").await.unwrap();
+            let prompt = gh_auth
+                .start(&http, &gh_code_url, "gh-client-1")
+                .await
+                .unwrap();
             assert_eq!(prompt.user_code, "ABCD-EFGH");
 
             let gh_token_url = spawn_mock_http_once(
@@ -1396,7 +1599,10 @@ mod tests {
                 r#"{"access_token":"ghu_mock_1","token_type":"bearer","expires_in":3600}"#,
             )
             .await;
-            let poll = gh_auth.poll(&http, &gh_token_url, "gh-client-1").await.unwrap();
+            let poll = gh_auth
+                .poll(&http, &gh_token_url, "gh-client-1")
+                .await
+                .unwrap();
             assert_eq!(poll, PollStatus::Authorized);
             let gh_bearer = gh_auth.bearer().unwrap();
             assert_eq!(gh_bearer, "ghu_mock_1");
@@ -1426,5 +1632,47 @@ mod tests {
             );
             assert!(net::validate_public_https_url("http://127.0.0.1:8080/").is_err());
         });
+    }
+
+    #[test]
+    fn oauth_slot_cancel_clears_only_current_generation() {
+        let state = ShellState::with_shared_store(
+            ShellConfig::legallas_default(),
+            Arc::new(MemoryStore::new()),
+        )
+        .unwrap();
+        let first_gen = {
+            let mut map = state.oauth_pending.lock().unwrap();
+            let entry = map.entry(String::from("demo")).or_default();
+            let (generation, cancel_rx) = entry.slot.begin();
+            entry.generation = generation;
+            entry.cancel_rx = Some(cancel_rx);
+            generation
+        };
+        commands::cancel_oauth_slot(&state, "demo", first_gen);
+        {
+            let map = state.oauth_pending.lock().unwrap();
+            let entry = map.get("demo").unwrap();
+            assert!(!entry.slot.is_current(first_gen));
+            assert!(entry.cancel_rx.is_none());
+            assert!(entry.flow.is_none());
+        }
+
+        let second_gen = {
+            let mut map = state.oauth_pending.lock().unwrap();
+            let entry = map.entry(String::from("demo")).or_default();
+            let (generation, cancel_rx) = entry.slot.begin();
+            entry.generation = generation;
+            entry.cancel_rx = Some(cancel_rx);
+            generation
+        };
+        // Stale error path from first_gen must not clear the newer second_gen slot.
+        commands::cancel_oauth_slot(&state, "demo", first_gen);
+        {
+            let map = state.oauth_pending.lock().unwrap();
+            let entry = map.get("demo").unwrap();
+            assert!(entry.slot.is_current(second_gen));
+            assert!(entry.cancel_rx.is_some());
+        }
     }
 }

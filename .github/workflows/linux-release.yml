@@ -31,4 +31,4 @@ jobs:
       node-version: "24"
       architectures: x64,arm64
       artifact-prefix: legallas-linux
-      attach-release: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      attach-release: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}

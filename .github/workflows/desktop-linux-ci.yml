@@ -1,0 +1,45 @@
+name: desktop-linux-ci
+
+# Runs fmt, clippy, and unit tests for the open-source Linux Tauri shell on ubuntu-latest.
+on:
+  pull_request:
+    paths:
+      - "desktop-linux/**"
+      - ".github/workflows/desktop-linux-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "desktop-linux/**"
+      - ".github/workflows/desktop-linux-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-linux-ci-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
+      - name: Format check
+        run: cargo +1.94.0 fmt --manifest-path desktop-linux/src-tauri/Cargo.toml --all -- --check
+      - name: Clippy
+        run: cargo +1.94.0 clippy --manifest-path desktop-linux/src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo +1.94.0 test --manifest-path desktop-linux/src-tauri/Cargo.toml --locked
