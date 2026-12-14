@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' ipc: http://ipc.localhost; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Approve Action | Legallas</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <p class="eyebrow">Isolated Approval Window</p>
+        <h1>Confirm Privileged Action</h1>
+        <p class="lead">
+          Review the exact payload below before approving. This window has access only to
+          <code>approve_ready</code> and <code>approve_answer</code>.
+        </p>
+      </header>
+
+      <section class="panel">
+        <pre id="approval-payload" class="payload">Loading pending approval payload...</pre>
+        <div class="actions">
+          <button id="approve-btn" type="button" disabled>Approve</button>
+          <button id="deny-btn" type="button" class="secondary" disabled>Cancel</button>
+        </div>
+        <p id="approval-status" class="status"></p>
+      </section>
+    </main>
+    <script defer src="./approve.js"></script>
+  </body>
+</html>
