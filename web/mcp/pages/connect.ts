@@ -434,7 +434,7 @@ const OPEN_WEIGHT = `<section class="cx-tool prose" id="open-weight" aria-labell
 ${list(OPEN_WEIGHT_STEPS.you)}
 <p>The kits: unzip the skill folder on the card into <code>~/.agents/skills/</code>.</p>
 <details class="cx-it" id="open-weight-wizard">
-<summary>Personal bearer token and client configs (Antigravity, OpenCode, Ollama, Zed, Goose)</summary>
+<summary>Personal bearer token and desktop/CLI client configs</summary>
 <div>
 <h4>Personal bearer token (any desktop AI, IDE or CLI)</h4>
 <p>Instead of browser OAuth, open <a href="/connections">Your AI connections</a>, sign in with your room email, and create a personal MCP token (<code>lgl_...</code>). Personal tokens receive standard responses and visual images, and can be revoked anytime.</p>

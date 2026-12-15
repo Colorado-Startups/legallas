@@ -202,7 +202,7 @@ interface Looked {
 
 /** The kind and the refusal of a grant's client through the OAuth library (cached as kindCache says); `unknown` on failure. */
 async function lookUp(env: Pick<McpEnv, 'OAUTH_PROVIDER'>, clientId: string): Promise<Looked> {
-  // A personal D1 bearer token (`token:<id>`) is used by a desktop/CLI tool (Antigravity, OpenCode, Ollama, Zed, Goose).
+  // A personal D1 bearer token (`token:<id>`) is used by a desktop or CLI MCP tool.
   if (clientId.startsWith('token:')) return { kind: 'desktop', refused: false };
   // A client ID on an unsupported AI's host is a metadata document: refused before the library fetches it, so a failed
   // fetch can't fall through to serving the call.
