@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// A store-only ZIP writer (no compression, no new dependencies), for the Copilot agent package
-// (connect/copilot/package.ts) and the MCP smoke's fake one. The app package holds three small JSON files and two
-// PNGs that are already deflated, so storing them costs a few hundred bytes. Timestamps are fixed at 1980-01-01 so
-// the same inputs always give byte-identical output.
+// A store-only ZIP reader/writer delegating CRC-32 to @colorado-startups/character-kit/pack, for the Copilot
+// agent package (connect/copilot/package.ts) and the MCP smoke's fake one. Timestamps are fixed at 1980-01-01
+// so the same inputs always give byte-identical output.
+import { crc32 as kitCrc32 } from '@colorado-startups/character-kit/pack';
 
 /** One file in the archive. Names use forward slashes; the app package keeps everything at the root. */
 export interface ZipEntry {
@@ -10,23 +10,9 @@ export interface ZipEntry {
   data: Uint8Array;
 }
 
-const CRC_TABLE = buildCrcTable();
-
-function buildCrcTable(): Uint32Array {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  return table;
-}
-
 /** CRC-32 (ISO 3309), as ZIP and PNG both use it. */
 export function crc32(data: Uint8Array): number {
-  let c = 0xffffffff;
-  for (const byte of data) c = CRC_TABLE[(c ^ byte) & 0xff]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
+  return kitCrc32(data);
 }
 
 /** MS-DOS date for 1980-01-01 (day 1, month 1, year offset 0); time 00:00:00. */
@@ -64,7 +50,6 @@ function centralHeader(name: Buffer, entry: ZipEntry, crc: number, offset: numbe
   header.writeUInt32LE(entry.data.length, 20);
   header.writeUInt32LE(entry.data.length, 24);
   header.writeUInt16LE(name.length, 28);
-  // extra length, comment length, disk number, internal and external attributes stay 0
   header.writeUInt32LE(offset, 42);
   return Buffer.concat([header, name]);
 }

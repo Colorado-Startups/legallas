@@ -14,7 +14,6 @@ import { devCdp, devShoot, mcpClient, mcpFence, mcpFlow, type Browser, type CdpE
 
 const { launch } = devCdp;
 const { CSP_PROBE, describeEvent, mediaFor, readShift, settle, SHIFT_PROBE } = devShoot;
-const { LEGACY_VERSION, McpSession, resultValue, summarizeTool, toolCallOk } = mcpClient;
 const { localGrant, localOptions, Report } = mcpFlow;
 
 /**
@@ -500,6 +499,7 @@ export async function connector(base: string, questions: QuestionSet['questions'
   const report = new Report();
   const grant = await localGrant(report, fetch, base, await localOptions());
   if (!grant) throw new Error(`The local grant failed: ${report.checks.filter((check) => check.outcome === 'fail').map((check) => check.name).join(', ')}`);
+  const { LEGACY_VERSION, McpSession, resultValue, summarizeTool, toolCallOk } = await mcpClient();
   const session = new McpSession(fetch, `${base}/mcp`, grant.accessToken, LEGACY_VERSION);
   await session.open();
   const call = async (run: Samples, name: string, args: Record<string, unknown>): Promise<Record<string, unknown> | null> => {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The MCP endpoint: one stateless McpServer per request (MCP TypeScript SDK v2), serving the 2026-07-28
-// protocol and 2025-era clients through the SDK's stateless fallback. mcp/index.ts calls serveMcp with the
+// The MCP endpoint: one stateless McpServer per request (MCP TypeScript SDK v2), serving the latest
+// dual-spec protocol and legacy clients through the SDK's stateless fallback. mcp/index.ts calls serveMcp with the
 // props the OAuth library decrypted from the bearer token; nothing here reads tokens itself.
 import { isUnsupportedAiUri } from './redirects.ts';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';

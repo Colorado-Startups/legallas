@@ -8,6 +8,7 @@
 //   node connect/copilot/mcp-tools.ts --check    exits 1 when they have drifted from the server
 //   node connect/copilot/mcp-tools.ts --room     a room's own package, in its build folder (room-package.ts)
 // mcp-tools.test.ts runs the same check under npm test. Never edit mcp-tools.json by hand.
+import { DEFAULT_PROTOCOL_VERSION } from '@colorado-startups/character-kit/worker';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +45,7 @@ const LISTING_PROPS: Props = { email: 'tools-list@example.test', role: 'counsel'
 export async function listTools(env: McpEnv = LISTING_ENV): Promise<ToolList> {
   const request = new Request('https://mcp.example.test/mcp', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': DEFAULT_PROTOCOL_VERSION },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   });
   const text = await (await createMcpHandler(() => buildServer(env, LISTING_PROPS)).fetch(request)).text();
