@@ -191,7 +191,7 @@ export async function probeChallenge(fetcher: Fetch, endpoint: string): Promise<
  * Discovery as an MCP client does it: 401 challenge, then RFC 9728, then RFC 8414. A local server may serve no
  * RFC 9728 document: workers-oauth-provider serves it only when the request's origin is the resource's
  * (MCP_ORIGIN), and under `wrangler dev` it is http://localhost. Then, locally only, the MCP server's own origin
- * stands in as the authorization server (the MCP 2025-03-26 fallback) and `prmServed` is false.
+ * stands in as the authorization server (the legacy fallback) and `prmServed` is false.
  */
 export async function discover(fetcher: Fetch, base: string): Promise<Discovery> {
   const challenge = await probeChallenge(fetcher, `${base}/mcp`);

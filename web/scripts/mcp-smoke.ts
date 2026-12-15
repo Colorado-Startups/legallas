@@ -98,11 +98,11 @@ export function probeArgs(name: string, docId: string | null): Record<string, un
   }
 }
 
-/** JSON-RPC errors that mean "this server does not speak 2026-07-28": method not found, unsupported version. */
+/** JSON-RPC errors that mean "this server does not speak the latest protocol revision": method not found, unsupported version. */
 const NOT_OFFERED: ReadonlySet<string> = new Set(['rpc_-32601', 'rpc_-32022']);
 
 /**
- * The 2026-07-28 check: PASS when agreed, SKIP only when the server says it does not offer the revision (an
+ * The modern protocol check: PASS when agreed, SKIP only when the server says it does not offer the revision (an
  * error in NOT_OFFERED, or a discover reply that does not list it), FAIL on anything else (a 500, a 401, no
  * reply), which would hide a broken server behind a skip.
  */
@@ -112,7 +112,7 @@ export function discoverOutcome(reply: { result: Record<string, unknown> | null;
   return Array.isArray(reply.result?.supportedVersions) ? null : false;
 }
 
-/** Opens both protocol revisions and returns the session to use for calls (2026-07-28 when agreed). */
+/** Opens both protocol revisions and returns the session to use for calls (modern revision when agreed). */
 async function openSteps(report: Report, fetcher: Fetch, endpoint: string, token: string): Promise<McpSession | null> {
   const legacy = new McpSession(fetcher, endpoint, token, LEGACY_VERSION);
   const init = await legacy.open();

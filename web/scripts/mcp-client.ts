@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // A minimal MCP client over streamable HTTP for the legallas-mcp smoke and eval scripts. It speaks both wire
 // forms the server serves (mcp/server.ts):
-//   2025-11-25: `initialize` handshake, then requests with the MCP-Protocol-Version header.
-//   2026-07-28: no handshake; every request carries the version in `_meta` (the per-request envelope) and
-//               the MCP-Protocol-Version, Mcp-Method and (for tools/call and prompts/get) Mcp-Name headers. `server/discover`
-//               replaces `initialize`.
+//   legacy:  `initialize` handshake, then requests with the MCP-Protocol-Version header.
+//   modern:  no handshake; every request carries the version in `_meta` (the per-request envelope) and
+//            the MCP-Protocol-Version, Mcp-Method and (for tools/call and prompts/get) Mcp-Name headers. `server/discover`
+//            replaces `initialize`.
 // Responses may be JSON or an SSE stream (src/scripts/chat-sse.ts parses the frames). Results are summarized
 // as codes and lengths: tool text is case content and never leaves this module unless a caller asks for it.
+import { DEFAULT_PROTOCOL_VERSION, LATEST_PROTOCOL_VERSION } from '@colorado-startups/character-kit/worker';
 import { sseParser } from '../src/scripts/chat-sse.ts';
 import { timeout, type Fetch } from './mcp-oauth.ts';
 
-export const LEGACY_VERSION = '2025-11-25';
-export const MODERN_VERSION = '2026-07-28';
+export const LEGACY_VERSION = DEFAULT_PROTOCOL_VERSION;
+export const MODERN_VERSION = LATEST_PROTOCOL_VERSION;
 export type ProtocolVersion = typeof LEGACY_VERSION | typeof MODERN_VERSION;
 
 const CLIENT_INFO = { name: 'legallas-mcp-smoke', version: '1.0.0' };
 
 /**
- * 2026-07-28: the body field the Mcp-Name header mirrors, per method (SEP-2243; the MCP SDK's MCP_NAME_HEADER_SOURCE).
+ * Per-request envelope: the body field the Mcp-Name header mirrors, per method (SEP-2243; the MCP SDK's MCP_NAME_HEADER_SOURCE).
  * The server refuses a request on this list without it (-32020).
  */
 const MCP_NAME_FIELD: Readonly<Record<string, string>> = { 'tools/call': 'name', 'prompts/get': 'name', 'resources/read': 'uri' };
@@ -121,8 +122,8 @@ export class McpSession {
   }
 
   /**
-   * Opens the connection: `initialize` plus `notifications/initialized` for 2025-11-25, `server/discover` for
-   * 2026-07-28. Returns the reply with the version the server agreed to (null when it refused).
+   * Opens the connection: `initialize` plus `notifications/initialized` for legacy clients, `server/discover` for
+   * dual-spec clients. Returns the reply with the version the server agreed to (null when it refused).
    */
   async open(): Promise<RpcReply & { agreed: string | null }> {
     if (this.version === MODERN_VERSION) {
