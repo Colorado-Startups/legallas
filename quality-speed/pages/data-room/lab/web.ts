@@ -124,7 +124,8 @@ export interface McpSession {
   callTool(name: string, args: Record<string, unknown>): Promise<RpcReply>;
 }
 
-export const mcpClient = await webModule<{
+/** Loaded when a run reaches it: mcp-client pulls @colorado-startups/character-kit/worker. */
+export const mcpClient = () => webModule<{
   LEGACY_VERSION: string;
   McpSession: new (fetcher: typeof fetch, endpoint: string, token: string, version: string) => McpSession;
   resultValue(result: Record<string, unknown> | null): Record<string, unknown> | null;
