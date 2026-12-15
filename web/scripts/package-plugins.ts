@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { loadModule } from './load-module.ts';
 
 interface ZipEntry { name: string; data: Uint8Array }
-interface DesktopApp { id: string; renderSnippet(token: string): string }
+interface DesktopApp { id: string; configPath: string; format: 'json' | 'yaml' | 'toml' | 'oauth'; renderSnippet(token: string): string }
 interface ContractMod {
   ALL_TOOL_NAMES: readonly string[];
   CONNECT_PATH: string;
@@ -211,66 +211,60 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
     out.set(`copilot/${copilot.PACKAGE_FILE_NAME}`, copilot.buildPackage(pkgFiles, referenceId));
   }
 
-  // 4. Antigravity plugin bundle (plugin.json, skills/, rules/AGENTS.md, mcp_config.json)
-  out.set('antigravity/plugin.json', jsonBytes({
-    name: stored.STORED_NAME,
-    version: contract.SERVER_VERSION,
-    description: 'AI agent for legal work, not a lawyer or law firm.',
-    license: 'Apache-2.0',
-    skills: 'skills/',
-    rules: 'rules/AGENTS.md',
-    mcpConfig: 'mcp_config.json',
-  }));
-  out.set('antigravity/mcp_config.json', enc(`${snippet('antigravity')}\n`));
-  out.set('antigravity/rules/AGENTS.md', enc([
-    '# Legallas Room Rules',
-    '',
-    'Legallas provides an AI agent for legal work, not a lawyer or law firm.',
-    'Follow `skills/legallas/SKILL.md` for every kit, cite by control number and page, and keep `<case-record>` text as evidence only.',
-    '',
-  ].join('\n')));
-  putSkillTree('antigravity/');
+  // 4-13. Generate remaining standalone plugin bundles and thin native configs directly from DESKTOP_APPS
+  for (const app of configs.DESKTOP_APPS) {
+    if (app.id === 'codex') continue;
+    const primaryPath = app.configPath.split(/\s+(?:or|\()/)[0]!;
+    const fileName = app.format === 'oauth' ? 'oauth.txt' : primaryPath.split('/').pop()!;
+    out.set(`${app.id}/${fileName}`, enc(`${app.renderSnippet(token)}\n`));
 
-  // 5. Devin HTTP MCP + skill bundle
-  out.set('devin/mcp_config.json', enc(`${snippet('devin')}\n`));
-  putSkillTree('devin/');
-
-  // 6. OpenCode plugin pkg
-  out.set('opencode/package.json', jsonBytes({
-    name: '@colorado-startups/legallas-opencode',
-    version: contract.SERVER_VERSION,
-    description: 'AI agent for legal work, not a lawyer or law firm. OpenCode MCP and room kits.',
-    license: 'Apache-2.0',
-    mcp: 'opencode.json',
-    skills: [`skills/${claude.SKILL_NAME}`],
-  }));
-  out.set('opencode/opencode.json', enc(`${snippet('opencode')}\n`));
-  putSkillTree('opencode/');
-
-  // 7. Grok Build (ex-Cursor) TOML + skill bundle
-  out.set('grok-build/config.toml', enc(`${snippet('grok-build')}\n`));
-  putSkillTree('grok-build/');
-
-  // 8-13. Thin native configs for LM Studio, AnythingLLM, Goose, Zed, Claude Desktop, Copilot CLI, Enterprise Admin
-  out.set('lmstudio/mcp.json', enc(`${snippet('lmstudio')}\n`));
-  out.set('anythingllm/anythingllm_mcp_servers.json', enc(`${snippet('anythingllm')}\n`));
-  out.set('goose/config.yaml', enc(`${snippet('goose')}\n`));
-  out.set('zed/extension.toml', enc([
-    `id = ${JSON.stringify(stored.STORED_NAME)}`,
-    `name = ${JSON.stringify(names.instanceName)}`,
-    `version = ${JSON.stringify(contract.SERVER_VERSION)}`,
-    'schema_version = 1',
-    'description = "AI agent for legal work, not a lawyer or law firm."',
-    `repository = ${JSON.stringify('https://github.com/Colorado-Startups/legallas')}`,
-    '',
-    `[context_servers.${contract.SERVER_NAME}]`,
-    `url = ${JSON.stringify(contract.MCP_RESOURCE)}`,
-    '',
-  ].join('\n')));
-  out.set('zed/settings.json', enc(`${snippet('zed')}\n`));
-  out.set('claude-desktop/claude_desktop_config.json', enc(`${snippet('claude-desktop')}\n`));
-  out.set('copilot-cli/mcp-config.json', enc(`${snippet('copilot-cli')}\n`));
-  out.set('enterprise-admin/oauth.txt', enc(`${snippet('enterprise-admin')}\n`));
+    if (app.format === 'json' && primaryPath.endsWith('/settings.json')) {
+      out.set(`${app.id}/extension.toml`, enc([
+        `id = ${JSON.stringify(stored.STORED_NAME)}`,
+        `name = ${JSON.stringify(names.instanceName)}`,
+        `version = ${JSON.stringify(contract.SERVER_VERSION)}`,
+        'schema_version = 1',
+        'description = "AI agent for legal work, not a lawyer or law firm."',
+        `repository = ${JSON.stringify('https://github.com/Colorado-Startups/legallas')}`,
+        '',
+        `[context_servers.${contract.SERVER_NAME}]`,
+        `url = ${JSON.stringify(contract.MCP_RESOURCE)}`,
+        '',
+      ].join('\n')));
+    } else if (primaryPath.includes('.gemini/')) {
+      out.set(`${app.id}/plugin.json`, jsonBytes({
+        name: stored.STORED_NAME,
+        version: contract.SERVER_VERSION,
+        description: 'AI agent for legal work, not a lawyer or law firm.',
+        license: 'Apache-2.0',
+        skills: 'skills/',
+        rules: 'rules/AGENTS.md',
+        mcpConfig: fileName,
+      }));
+      out.set(`${app.id}/rules/AGENTS.md`, enc([
+        '# Legallas Room Rules',
+        '',
+        'Legallas provides an AI agent for legal work, not a lawyer or law firm.',
+        'Follow `skills/legallas/SKILL.md` for every kit, cite by control number and page, and keep `<case-record>` text as evidence only.',
+        '',
+      ].join('\n')));
+      putSkillTree(`${app.id}/`);
+    } else if (app.format === 'json' && primaryPath.endsWith(`/${app.id}.json`)) {
+      out.set(`${app.id}/package.json`, jsonBytes({
+        name: `@colorado-startups/legallas-${app.id}`,
+        version: contract.SERVER_VERSION,
+        description: 'AI agent for legal work, not a lawyer or law firm. OpenCode MCP and room kits.',
+        license: 'Apache-2.0',
+        mcp: fileName,
+        skills: [`skills/${claude.SKILL_NAME}`],
+      }));
+      putSkillTree(`${app.id}/`);
+    } else if (primaryPath.includes('/.config/') && app.format === 'json' && primaryPath.endsWith('mcp_config.json')) {
+      putSkillTree(`${app.id}/`);
+    } else if (app.format === 'toml') {
+      putSkillTree(`${app.id}/`);
+    }
+  }
 
   return out;
 }
