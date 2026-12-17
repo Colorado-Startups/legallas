@@ -7,9 +7,9 @@ import type { Detail, Reading as DetailReading } from '../../core/detail.ts';
 
 /** The read-out the admin job writes, under `$KEY_JOB_OUTPUT_DIR/admin-read/`. */
 export const READ_OUT = 'projects-board.txt';
-/** The org's Legallas board, as the orchestrator named it (draft 117's `backlog_board`). */
+/** The organisation's public product board. */
 export const ORG = 'Colorado-Startups';
-export const BOARD_NUMBER = 1;
+export const BOARD_NUMBER = 6;
 /** One night's read-out, plus room for a late run. */
 export const MAX_AGE_HOURS = 30;
 /** Clock drift allowed for a Date header ahead of this run's clock. */

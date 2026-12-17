@@ -137,8 +137,8 @@ Ranked by total points. Law and templates follow the backlog, each in its own sm
 |---|---|---|---|---|
 | 1 | The statute's words for the periodic report deadline in the checklist: "the last day of the second calendar month following" (7-90-501(4)(c)(I)) | +13.3 | Small | After the checklist rewrite (#170) merges |
 | 2 | A person's copy of the fee schedule, then the fees and the statement curing delinquency in the checklist | +1.1 | Small, plus a person's read | The owner's call on asking the Secretary of State |
-| 3 | Templates: one-member Colorado LLC agreement; Colorado LLC initial consent | +2.3 | Large: drafting and an independent read | Filed on Project 1 |
-| 4 | Read the nonprofit acts (7-30, 7-121 to 7-137) in full and mark them VERIFIED | +1.1 | Small to medium: about 170 sections | Filed on Project 1 |
+| 3 | Templates: one-member Colorado LLC agreement; Colorado LLC initial consent | +2.3 | Large: drafting and an independent read | [Template gap review](https://github.com/orgs/Colorado-Startups/projects/6?pane=issue&itemId=305939051) |
+| 4 | Read the nonprofit acts (7-30, 7-121 to 7-137) in full and mark them VERIFIED | +1.1 | Small to medium: about 170 sections | [Nonprofit reading](https://github.com/orgs/Colorado-Startups/projects/6?pane=issue&itemId=305939677) |
 
 2026-11-07: `sos-cure-delinquency` and `sos-periodic-report-fee` now point at the periodic report item, which quotes the fee schedule. The fee need still waits on a person's dated read (`checked: null`), fix 2.
 

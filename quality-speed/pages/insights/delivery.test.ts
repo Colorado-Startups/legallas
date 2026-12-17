@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { BOARD_NUMBER } from '../projects/board.ts';
 import {
   DAY_MS,
   NO_REVIEW,
@@ -283,6 +285,14 @@ describe('metrics', () => {
     const h = history([{ number: 1, mergedDaysAgo: 2, body: 'Issue: https://github.com/orgs/Colorado-Startups/projects/2?itemId=7' }]);
     assert.equal(analyze(h, NOW).changes[0]?.tied, false);
     assert.equal(analyze(h, NOW, { ...NO_REVIEW, backlog_board: 2 }).changes[0]?.tied, true);
+  });
+
+  it('credits only the current product board in the reviewed backlog', () => {
+    const reviewed = JSON.parse(readFileSync(new URL('./reviewed.json', import.meta.url), 'utf8'));
+    assert.equal(BOARD_NUMBER, 6);
+    assert.equal(reviewed.backlog_board, BOARD_NUMBER);
+    const h = history([6, 1, 12].map((board, i) => ({ number: 801 + i, mergedDaysAgo: 4 - i, body: `Issue: https://github.com/orgs/Colorado-Startups/projects/${board}?itemId=123` })));
+    assert.deepEqual(analyze(h, NOW, reviewed).changes.map((c) => c.tied), [true, false, false]);
   });
 
   it('counts a follow-up to a change merged elsewhere as rework, and a failure only on main', () => {

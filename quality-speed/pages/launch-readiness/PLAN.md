@@ -49,13 +49,13 @@
 | Issue number here | Closed as completed | The close | Yes |
 | None | Never | | Yes, open |
 | None, with `eval` (a path) | Never; the row links the eval | | Yes, open |
-| `{ "card": <id> }`, Project 1 | Not read | | **No**: shown as "Board" |
+| `{ "card": <id> }`, Project 6 | Not read | | **No**: shown as "Board" |
 | Owner's row | Has evidence | | No: shown as "Needs the owner" |
 
 Anything else is open: not planned, duplicate, merged elsewhere, reopened. Never a number from a private repository.
 
-**Card rows** (`answers`, `lookups`, `retention`, `templates`): their issues (#19, #24, #25, #16) closed as not planned on 2026-11-02, and
-no lane token reads Project 1, so they are out of scoring. Each returns when a pull request or issue that covers it exists.
+**Card rows** (`answers`, `lookups`, `retention`, `templates`) point to product plans on [Project 6](https://github.com/orgs/Colorado-Startups/projects/6).
+This collector does not read the board. Keep these rows unscored until a verified issue or pull request covers the condition.
 
 ## Metrics
 

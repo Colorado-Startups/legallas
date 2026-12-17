@@ -18,7 +18,7 @@ test('only a definite answer counts: alive, dead, or unverified', () => {
 test('one fetch per page; this organization\'s private repositories are left out', () => {
   assert.equal(pageOf('https://example.com/a#b'), 'https://example.com/a');
   assert.equal(isOwnRepo('https://github.com/Colorado-Startups/legallas/issues'), true);
-  assert.equal(isOwnRepo('https://github.com/orgs/Colorado-Startups/projects/1'), true);
+  assert.equal(isOwnRepo('https://github.com/orgs/Colorado-Startups/projects/6'), true);
   assert.equal(isOwnRepo('https://github.com/other/repo'), false);
   assert.equal(isPlaceholder('https://mcp.room.example.com/connect'), true);
   assert.equal(isPlaceholder('https://a.example.test/x'), true);

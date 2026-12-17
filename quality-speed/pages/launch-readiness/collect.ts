@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Launch readiness collector, the daily lane. A condition is met when its evidence is a pull request merged into main or
 // an issue closed as completed in this repository. Only conditions a session can close and a lane can read are scored: the
-// owner's, and those whose evidence is a Project 1 card (no lane token reads the board), are shown, not scored. Writes
+// owner's, and those whose evidence is a Project 6 card (this collector does not read the board), are shown, not scored. Writes
 // records in the shared format (quality-speed/contract) to the --out file, and each scored condition met or not to
 // $DETAIL_DIR/detail.json. Any failed read makes every record "missing": an API error never reads as progress.
 //
@@ -27,7 +27,7 @@ export interface Condition {
   from: 'gate' | 'review' | 'brief';
   /** A condition that can't start until this one is met. It doesn't count as open for speed until then. */
   after?: string;
-  /** An issue or pull request number here, or a Project 1 card's item id. */
+  /** An issue or pull request number here, or a Project 6 card's item id. */
   evidence: Evidence;
   /** The eval that tests it, a path in this repository: the row links it until the condition has evidence. */
   eval?: string;

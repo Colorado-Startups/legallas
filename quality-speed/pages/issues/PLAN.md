@@ -52,7 +52,7 @@ Read 2026-11-04 from `github/docs` (docs.github.com isn't reachable here). No da
 flowchart LR
   F[filed] -->|4 parts| R{ranked}
   R -->|P1 to P3| X[fixed]
-  R -->|feature| C[Project 1 card]
+  R -->|feature| C[Project 6 mini-plan]
   X -->|Closes #N, merged| Z[closed]
   F -.->|missing_parts| M((count))
   R -.->|unranked| M

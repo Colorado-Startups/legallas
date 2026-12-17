@@ -2,11 +2,11 @@
   "start": "2026-11-01",
   "groups": ["regulatory", "claims", "ai", "ip", "third_party", "contracts", "privacy", "filing", "security"],
   "conditions": [
-    { "id": "answers", "group": "regulatory", "label": "Answers follow the owner's decisions", "owner": false, "from": "review", "evidence": { "card": 290656302 } },
+    { "id": "answers", "group": "regulatory", "label": "Answers follow the owner's decisions", "owner": false, "from": "review", "evidence": { "card": 345258073 } },
     { "id": "scope", "group": "regulatory", "label": "Out-of-scope features stay out", "owner": false, "from": "review", "evidence": null },
     { "id": "guidance", "group": "regulatory", "label": "Colorado guidance and case law re-checked", "owner": false, "from": "review", "after": "go_ahead", "evidence": null },
     { "id": "states", "group": "regulatory", "label": "Launch states named", "owner": true, "from": "brief", "evidence": null },
-    { "id": "lookups", "group": "regulatory", "label": "Lookup safeguards built", "owner": false, "from": "review", "evidence": { "card": 290656536 } },
+    { "id": "lookups", "group": "regulatory", "label": "Lookup safeguards built", "owner": false, "from": "review", "evidence": { "card": 345258266 } },
 
     { "id": "description", "group": "claims", "label": "New description used everywhere", "owner": false, "from": "gate", "evidence": 12 },
     { "id": "copy", "group": "claims", "label": "Wording rules applied everywhere", "owner": false, "from": "review", "evidence": 12 },
@@ -22,7 +22,7 @@
 
     { "id": "trademark", "group": "ip", "label": "Full trademark search done", "owner": false, "from": "gate", "evidence": null },
     { "id": "trademark_filed", "group": "ip", "label": "Trademark application filed", "owner": true, "from": "review", "evidence": null },
-    { "id": "templates", "group": "ip", "label": "Every shipped template cleared", "owner": false, "from": "review", "evidence": { "card": 290655931 } },
+    { "id": "templates", "group": "ip", "label": "Every shipped template cleared", "owner": false, "from": "review", "evidence": { "card": 345258091 } },
     { "id": "marks", "group": "ip", "label": "Neutral marks confirmed", "owner": false, "from": "gate", "evidence": 12 },
     { "id": "licences", "group": "ip", "label": "Licence review rerun on the launch commit", "owner": false, "from": "gate", "after": "go_ahead", "evidence": 12 },
 
@@ -34,7 +34,7 @@
     { "id": "terms_match", "group": "contracts", "label": "Marketing matches the terms", "owner": false, "from": "review", "evidence": null },
 
     { "id": "privacy_notice", "group": "privacy", "label": "Privacy notice posted", "owner": false, "from": "review", "evidence": null },
-    { "id": "retention", "group": "privacy", "label": "Retention card for each AI", "owner": false, "from": "review", "evidence": { "card": 290656345 } },
+    { "id": "retention", "group": "privacy", "label": "Retention card for each AI", "owner": false, "from": "review", "evidence": { "card": 345258229 } },
     { "id": "egress", "group": "privacy", "label": "Release test: no data leaves", "owner": false, "from": "review", "evidence": null },
     { "id": "case_room", "group": "privacy", "label": "No-AI class, legal hold, counsel record", "owner": false, "from": "review", "evidence": null },
     { "id": "history_scan", "group": "privacy", "label": "Case-word scan of the whole history", "owner": false, "from": "gate", "after": "go_ahead", "evidence": 1 },

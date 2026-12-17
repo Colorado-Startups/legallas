@@ -15,7 +15,7 @@ flowchart LR
 
 | You have | Do |
 |---|---|
-| An idea or an improvement | Open a [Discussion in Ideas](https://github.com/Colorado-Startups/legallas/discussions/categories/ideas). A maintainer turns an accepted idea into a card on the Legallas Project board, which sets the order |
+| An idea or an improvement | Open a [Discussion in Ideas](https://github.com/Colorado-Startups/legallas/discussions/categories/ideas). A maintainer turns an accepted idea into a card on the [Legallas Project board](https://github.com/orgs/Colorado-Startups/projects/6), which sets the order |
 | A question | Ask in [Q&A](https://github.com/Colorado-Startups/legallas/discussions/categories/q-a) |
 | A bug or a quick fix | Open an [issue](https://github.com/Colorado-Startups/legallas/issues/new/choose) with the bug or quick fix form |
 | A security problem, or case data that leaked | [`SECURITY.md`](SECURITY.md); never a public issue |
