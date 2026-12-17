@@ -16,11 +16,26 @@
 
 | Work | Lives in |
 |---|---|
-| Bugs, errors, quick fixes | GitHub issues |
+| Bugs, errors, bounded quick fixes | GitHub Issues |
 | Ideas, questions | GitHub Discussions; a maintainer turns an accepted idea into a card |
-| Features, improvements | Cards on the org's Legallas Project board, which sets the order |
+| Features, improvements, substantial refactors | Session-sized mini-plans on the [Legallas Project board](https://github.com/orgs/Colorado-Startups/projects/6), which sets the order |
 
 Each says its goal, customer, files and done when. The product and why: `docs/product.md`.
+
+| Work tracking and execution | Required contract |
+|---|---|
+| Executor | Devin is the Autonomous Agentic Adaptive Developer; routine engineering decisions belong to Devin |
+| Mini-plan | Project cards are session-sized mini-plans: outcome, scope/non-goals, dependencies, acceptance checks and completion evidence |
+| Session | One bounded outcome; split oversized plans and leave a concise, verified handoff |
+| Bug | Reproduction/evidence, expected versus actual behavior, bounded fix and regression check |
+| Large bug | Complex defects stay canonical in Issues; link any necessary refactor mini-plans |
+| Full review | Read complete bodies, relevant comments, linked work, dependencies and unique acceptance obligations, including backlog and completed items |
+| Consolidate | Preserve every still-needed obligation in its canonical destination; repair references and verify coverage before removal |
+| Delete | Remove genuinely obsolete work after exact-target confirmation; no archive clutter or unrelated work combined to reduce counts |
+| Membership | Removing a board membership is not deleting its Issue; preserve repository and public/private boundaries |
+| Source cleanup | Understand callers, contracts and cross-file effects before relevant code, documentation, wiki or comment cleanup; verify changes |
+| Proof | Report before/after counts and reviewed, rewritten, moved, consolidated and deleted separately; rewritten or PR-open is not finished |
+| Gates | Distinguish implemented, verified, reviewed, merged and released; required CI and review gates remain unchanged |
 
 **Read in batches.** Every tool call re-reads the whole context, 140K tokens or more: put independent reads in one command or one message of parallel calls, and read only the lines you need.
 

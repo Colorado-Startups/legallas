@@ -174,7 +174,7 @@ list names, and #316 verified them. CI's daily lane takes over from the next run
 ## Fixes
 
 Ranked by points on today's total. One need is worth 0.9. Law goes into the default pack, each its own small pull request in
-`web/scripts/law/default-pack-units.ts` and `docs/design/law-pack-plan.toml`, on the Project 1 cards filed from this page.
+`web/scripts/law/default-pack-units.ts` and `docs/design/law-pack-plan.toml`, with [coverage checks](https://github.com/orgs/Colorado-Startups/projects/6?pane=issue&itemId=345209105) and [annual order checks](https://github.com/orgs/Colorado-Startups/projects/6?pane=issue&itemId=345258147) tracked separately.
 
 | Rank | Fix | Gain | Waits on |
 |---|---|---|---|

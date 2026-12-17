@@ -1,4 +1,4 @@
-# Files one card on the org's Legallas Project board (Project 1): a draft item
+# Files one card on the org's Legallas Project board (Project 6): a draft item
 # with its Stage, Order and Codebase set. Features and improvements are cards,
 # never issues (CLAUDE.md, "Start here"), and a cloud session can't reach the
 # Projects API itself, so the board clerk starts this by hand
@@ -73,7 +73,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           OWNER: ${{ github.repository_owner }}
-          PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER || '1' }}
+          PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER || '6' }}
           TITLE: ${{ inputs.title }}
           BODY: ${{ inputs.body }}
           STAGE: ${{ inputs.stage }}
@@ -88,6 +88,7 @@ jobs:
             echo "::error title=Board card::${message//$'\n'/%0A}" >&2
             exit 1
           }
+          [[ "$PROJECT_NUMBER" == '6' ]] || fail "expected the Legallas product board (6)"
 
           [[ -n "${TITLE//[[:space:]]/}" ]] || fail "the title is empty"
           (( ${#TITLE} <= 256 )) || fail "the title is over 256 characters"

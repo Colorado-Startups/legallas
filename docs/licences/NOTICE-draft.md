@@ -114,7 +114,7 @@ produce at `1dd2093`; the bundler's metafile is the source of truth.
 | Where it's shown | Status |
 |---|---|
 | Inside the bundle, served at `/THIRD-PARTY-NOTICES.txt` in the room | Ready: the release workflow writes it there |
-| A link from the room's account menu | A card on Project 1 |
+| A link from the room's account menu | Linked in [Room.astro](../../web/src/layouts/Room.astro); verify the notice file in the release bundle |
 | The Mac app's About screen | Not needed: the app holds Apple SDKs only, no third-party code |
 
 On 2026-11-02 the room and MCP Workers plus the site drew on 54 packages and 9 copied pdf.js licence files.

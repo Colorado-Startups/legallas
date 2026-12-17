@@ -201,8 +201,8 @@ Ranked by score gained, on the baseline above.
 | The forecast and `usd_per_merge` | Quality up to 18 | The rollout's pace has to fall, and the week's data has to build up. `qs-ci-overview` does the optimizing, and this page keeps measuring | #241, watching |
 | Prove `claude.yml` | Quality up to 1 | It asks for `OWNER` and this login reads `MEMBER`, so it takes the organization owner's own login | #234, waits on the owner |
 | Read cap | Stops 11 metrics going missing together | `ledger.ts` keeps each finished run's jobs in `facts/runs-ledger.json.gz`, so a pass reads only new and rerun runs; 40,000 invented runs gzip to 252 KB, under the 2 MiB facts cap. A pass that leaves a run unread reads missing, never an estimate, since Blacksmith is a gate, and keeps its ledger so the next pass carries on | #240, fixed by the ledger |
-| Read the other repositories | Closes the blind spot | Sum their spend through the metrics key once it exists, or read the billing report if it starts answering | Project 1, order 934 |
-| The review's other suggestions | None scored, each closes a way to read better than the truth | | Project 1, order 935 |
+| Read the other repositories | Closes the blind spot | Sum their spend through the metrics key once it exists, or read the billing report if it starts answering | Review against [CI platform evidence](https://github.com/orgs/Colorado-Startups/projects/6?pane=issue&itemId=345061665) |
+| The review's other suggestions | None scored, each closes a way to read better than the truth | | Open review items, not score evidence |
 
 Done already:
 - `fixture-room.yml` and `claude-confinement.yml` run for real, which took `workflows_proven_pct` from 25 to 75.

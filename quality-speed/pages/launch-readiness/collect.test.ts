@@ -55,6 +55,9 @@ test('days to clear: the pace of the last 28 days, 0 when done, never past 365',
 test('card rows and the owner\'s are shown, never scored or read', () => {
   const cards = list.conditions.filter((c) => typeof c.evidence === 'object' && c.evidence !== null);
   assert.equal(cards.length, 4);
+  assert.deepEqual(Object.fromEntries(cards.map((c) => [c.id, c.evidence])), {
+    answers: { card: 345258073 }, lookups: { card: 345258266 }, templates: { card: 345258091 }, retention: { card: 345258229 },
+  });
   assert.ok(cards.every((c) => !isScored(c)));
   const rows = detail(list, new Map());
   const ids = Object.keys(checks(rows).checks);
