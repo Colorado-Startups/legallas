@@ -3,7 +3,7 @@
 
 /** Wherever the agent speaks: the room's footer, the top of Ask and the connector's first reply in a session. */
 export const SHORT_LINE =
-  'Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.';
+  'Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.';
 
 /** Above Ask's options and recommendation, the room's own model (A4). */
 export const RECOMMENDATION_STAMP = 'Draft for your review. Prepared with AI. Not reviewed by a qualified person.';

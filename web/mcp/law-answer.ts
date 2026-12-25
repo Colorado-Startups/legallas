@@ -21,7 +21,7 @@ export const DEFAULT_PASSAGES = 6;
 
 /** The notice sent with law results: public law for research, to be reviewed by the member's own lawyer. */
 export const NOTICE =
-  'Public law from the law library, for research by an AI agent for legal work, not a lawyer. Have your own lawyer review how it applies. ' +
+  'Public law from the law library, for research by an AI-powered Hero Agent for legal work, not a lawyer. Have your own lawyer review how it applies. ' +
   `Case law in the library runs through ${CASE_LAW_THROUGH}; check for newer authority. Cite the authority, never this tool.`;
 
 /** What a track or an opinion's writing means. An answer carries the lines of the values it uses, once, as `notes`. */

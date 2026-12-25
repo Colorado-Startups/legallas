@@ -1,7 +1,7 @@
 <!-- Generated from baseline.toml and README.template.md by web/scripts/checklist/generate.ts. Edit those, then run it. -->
 # Baseline company checklist
 
-> Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
+> Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
 >
 > **You aren't receiving legal advice from a licensed lawyer. No lawyer has reviewed this list. Tax items show the law with its source; have your own tax professional review.** Drafted 2026-10-31 by Claude from the public sources linked below.
 

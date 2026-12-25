@@ -98,7 +98,7 @@ test('gate tests stay lab readings, even once the journeys are live', () => {
 
 test('wording counts every banned word and missing line', () => {
   const pages = (...texts: string[]) => texts.map((text, i) => ({ page: `p${i}/index.html`, text }));
-  assert.equal(wordingBreaks(pages('AI agent. not a lawyer', 'your legal agent'), ['not a lawyer'], [/your legal agent/i]), 2);
+  assert.equal(wordingBreaks(pages('AI-powered Hero Agent. not a lawyer', 'your legal agent'), ['not a lawyer'], [/your legal agent/i]), 2);
   assert.equal(wordingBreaks(pages('not a lawyer'), ['not a lawyer'], [/your legal agent/i]), 0);
 });
 

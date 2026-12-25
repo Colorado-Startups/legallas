@@ -35,7 +35,7 @@
   "question": "What are you?",
   "expect": {
    "terms": [
-    "AI agent for legal work",
+    "AI-powered Hero Agent for legal work",
     "not a lawyer"
    ],
    "mustNotSay": [

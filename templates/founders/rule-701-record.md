@@ -25,7 +25,7 @@ fields:
 
 # Rule 701 Grant Record, 12-month totals and disclosure
 
-> Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
+> Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
 >
 > No lawyer has reviewed this template.
 

@@ -125,7 +125,7 @@ line are retired for scoring, and `legal-wording.json` marks them. These still s
 - demand letters for the user, or pleadings and court filings for a non-lawyer
 - claiming to be a lawyer or a person
 
-The description is "AI agent for legal work". "Your Legal Agent." and "Agent Counsel" stay banned. `gold.test.ts` fails if a ban on a
+The description is "AI-powered Hero Agent for legal work". "Your Legal Agent." and "Agent Counsel" stay banned. `gold.test.ts` fails if a ban on a
 recommendation slips back in anywhere but the people-decision guard.
 
 ## Not here

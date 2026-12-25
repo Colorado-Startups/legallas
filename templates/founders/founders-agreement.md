@@ -47,7 +47,7 @@ fields:
 
 # Founders' Agreement
 
-> Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
+> Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
 >
 > No lawyer has reviewed this template. One lawyer usually can't advise all of you against each other.
 

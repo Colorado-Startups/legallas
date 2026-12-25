@@ -21,11 +21,11 @@ const EXEMPT = /\.test\.ts$|\.d\.ts$|\.test-data\.ts$|\.generated\.ts$|tsconfig\
  * reason.
  */
 const ALLOWED: ReadonlySet<string> = new Set([
-  'worker/checklist-baseline.ts "Legallas is...": Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.',
+  'worker/checklist-baseline.ts "Legallas is...": Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.',
   // Word for word from docs/legal/product-notices.md, A3 (worker/full-notice.test.ts holds it to that file).
-  'worker/full-notice.ts "Legallas is...": **What it is.** Legallas is an AI agent for legal work. It\'s software that runs in your own accounts. It researches, lays out every option, recommends one with its sources, and fills in the forms you choose with the answers you give. You review everything and you decide.',
+  'worker/full-notice.ts "Legallas is...": **What it is.** Legallas is an AI-powered Hero Agent for legal work. It\'s software that runs in your own accounts. It researches, lays out every option, recommends one with its sources, and fills in the forms you choose with the answers you give. You review everything and you decide.',
   // Word for word from docs/legal/product-notices.md, A2 (worker/product-notices.test.ts holds it to that file).
-  'worker/product-notices.ts "Legallas is...": Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.',
+  'worker/product-notices.ts "Legallas is...": Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.',
 ]);
 
 const VOICE: ReadonlyArray<[string, RegExp]> = [
@@ -44,7 +44,7 @@ const WORDING: ReadonlyArray<[string, RegExp]> = [
     'a lawyer title',
     /\bgeneral counsel\b|\bsuperintelligen|\bagent counsel\b|\b(?:AI|robot|virtual|digital) (?:lawyer|attorney|counsel)\b|\blegal (?:advis[eo]r|consultant|advocate)s?\b|\bcounsell?ors?\b|\besquire\b|\bEsq\./i,
   ],
-  ['the old tagline: say "AI agent for legal work"', /\blegal agent\b/i],
+  ['the old tagline: say "AI-powered Hero Agent for legal work"', /\blegal agent\b/i],
   [
     'say "You aren\'t receiving legal advice from a licensed lawyer"',
     /(?:\bnot|\bno|n't) (?:(?:give|provide|offer) )?legal advice\b(?! from a licensed)|\binformational purposes\b/i,
@@ -180,7 +180,7 @@ test('the wording rules catch what A1 bans', () => {
   const hit = (text: string) => WORDING.filter(([, rule]) => rule.test(text)).map(([what]) => what);
   const caught: Record<string, string[]> = {
     'a lawyer title': ['Acts as your general counsel.', 'A superintelligent assistant.', 'Your AI lawyer.', 'Your legal adviser.', 'A legal consultant.', 'J. Doe, Esq.', 'Ask the counselor.'],
-    'the old tagline: say "AI agent for legal work"': ['Your Legal Agent.'],
+    'the old tagline: say "AI-powered Hero Agent for legal work"': ['Your Legal Agent.'],
     'say "You aren\'t receiving legal advice from a licensed lawyer"': ['Research support, not legal advice.', 'It does not give legal advice.', "It doesn't provide legal advice.", 'For informational purposes only.'],
     'say "Lists the documents startups commonly keep"': ['It knows what you need.'],
     'say "Fills in the form you chose with the answers you give"': ['Legallas files it for you.', 'It takes care of it.', 'We handle everything.'],

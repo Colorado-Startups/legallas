@@ -1,6 +1,6 @@
 # Legallas
 
-An AI agent for legal work under Colorado, Delaware and federal law. Not a lawyer or law firm. Have your own lawyer review before you sign, file or rely on anything.
+An AI-powered Hero Agent for legal work under Colorado, Delaware and federal law. Not a lawyer or law firm. Have your own lawyer review before you sign, file or rely on anything. Brand: [`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0) (Decision 147).
 
 ```mermaid
 flowchart LR

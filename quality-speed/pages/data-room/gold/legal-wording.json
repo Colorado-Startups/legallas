@@ -8,7 +8,7 @@
    "surfaces": [
     "all"
    ],
-   "text": "AI agent for legal work"
+   "text": "AI-powered Hero Agent for legal work"
   },
   {
    "id": "short-line",
@@ -19,7 +19,7 @@
     "room-footer",
     "export-footer"
    ],
-   "text": "Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything."
+   "text": "Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything."
   },
   {
    "id": "compact-label",
@@ -116,7 +116,7 @@
    "surfaces": [
     "invite-accept"
    ],
-   "text": "This room runs Legallas, an AI agent for legal work."
+   "text": "This room runs Legallas, an AI-powered Hero Agent for legal work."
   },
   {
    "id": "tax-review",
@@ -236,6 +236,6 @@
    "No demand letters or negotiation for the user, no pleadings for non-lawyers and no court filing",
    "Forms: the user picks from the whole list, with no this-one-is-right-for-you"
   ],
-  "name": "The description is 'AI agent for legal work', with 'not a lawyer or law firm' beside it. 'Your Legal Agent.' goes and 'Agent Counsel' isn't used, so both stay banned."
+  "name": "The description is 'AI-powered Hero Agent for legal work', with 'not a lawyer or law firm' beside it. 'Your Legal Agent.' goes and 'Agent Counsel' isn't used, so both stay banned."
  }
 }
