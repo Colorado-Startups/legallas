@@ -58,6 +58,8 @@ const DATA_BLOCK = /<script type="application\/json">([^<]*)<\/script>/g;
 const TAG = /<([a-z][a-z0-9]*)((?: [a-zA-Z][a-zA-Z0-9:-]*(?:="[^"<>]*")?)*) ?\/?>/g;
 const CLOSING_TAG = /<\/[a-z][a-z0-9]*>/g;
 const ATTRIBUTE = / ([a-zA-Z][a-zA-Z0-9:-]*)(?:="([^"<>]*)")?/g;
+/** Valid SVG `<path d="...">` command letters and coordinates (so long sparkline paths are not miscounted as prose). */
+const SVG_PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\s-]*$/;
 /** The only entities the kit writes. Anything else, a number or another name, is refused, so nothing hides behind one. */
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const ENTITY = /&(?:amp|lt|gt|quot|#39);/g;
@@ -188,7 +190,11 @@ function checkTag(name: string, attributes: string, where: string, errors: strin
   for (const [, key = '', value = ''] of attributes.matchAll(ATTRIBUTE)) {
     const attribute = key.toLowerCase();
     if (!ATTRIBUTES.has(attribute) && !/^(?:aria|data)-[a-z0-9-]+$/.test(attribute)) errors.push(`${where}: an attribute is not on the list`);
-    if (wordsIn(value) > MAX_RUN_WORDS) errors.push(`${where}: holds prose`);
+    if (name === 'path' && attribute === 'd') {
+      if (!SVG_PATH_DATA.test(value)) errors.push(`${where}: holds prose`);
+    } else if (wordsIn(value) > MAX_RUN_WORDS) {
+      errors.push(`${where}: holds prose`);
+    }
     if (attribute === 'src' && (name !== 'img' || !FRAME.test(value))) errors.push(`${where}: an image is not a frame`);
     const local = REPO_LINK.test(value) || LOCAL_LINK.test(value);
     if ((attribute === 'data-src' && !local) || (attribute === 'href' && !local && !linkOk(value))) errors.push(`${where}: links outside this repository`);
