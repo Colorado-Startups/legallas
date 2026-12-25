@@ -29,7 +29,7 @@ fields:
 
 # Limited partnership agreement outline
 
-**Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything. No lawyer has reviewed this.** The partnership agreement is the fund's most
+**Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything. No lawyer has reviewed this.** The partnership agreement is the fund's most
 important document; a fund lawyer drafts it.
 
 ## In one screen

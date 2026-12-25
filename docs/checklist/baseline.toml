@@ -8,7 +8,7 @@
 
 schema_version = 1
 title = "Legallas baseline company checklist"
-notice = "Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything."
+notice = "Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything."
 template_notice = "Here's every template we have for this. You choose. We don't pick one for you. We fill in only the answers you give us."
 template_licence_notice = "Licence: CC0 1.0, a public-domain dedication by Colorado Startups, LTD. Free to use, change and pass on, with no conditions. Forms from other publishers keep their own licences."
 template_card_notice = "Not reviewed by a lawyer. It's a starting point, and it may not fit your facts. Have your own lawyer review before you sign."

@@ -8,7 +8,7 @@ This is what the product itself shows. Square brackets mark something to fill in
 
 | Question | Answer |
 |---|---|
-| What it calls itself | "AI agent for legal work", with "not a lawyer or law firm" beside it. "Your Legal Agent." goes |
+| What it calls itself | "AI-powered Hero Agent for legal work" (updated from "AI agent for legal work" per Brand Decision 147, [`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0)), with "not a lawyer or law firm" beside it. "Your Legal Agent." goes |
 | A recommendation | Options and a recommendation, always: with no lawyer connected, on investor questions and in a dispute |
 | A dispute | Treated like any other question, with no referral to a lawyer first |
 | Still never | Finding investors, touching money or securities, contacting anyone for the user, or a verdict on hiring, firing, pay, credit or housing for a named person |
@@ -21,7 +21,7 @@ The review rates this as a high risk of practising law, and investor verdicts as
 
 | Say | Don't say |
 |---|---|
-| AI agent for legal work; legal software | Your legal agent, legal agent as a title; counsel, counselor, attorney, lawyer, esquire, general counsel, legal adviser, legal consultant, legal advocate |
+| AI-powered Hero Agent for legal work; legal software | Your legal agent, legal agent as a title; counsel, counselor, attorney, lawyer, esquire, general counsel, legal adviser, legal consultant, legal advocate |
 | You aren't receiving legal advice from a licensed lawyer | Does not give legal advice; for informational purposes only |
 | Lists the documents startups commonly keep | Knows what you need; you should have; you need |
 | Fills in the form you chose with the answers you give | Files for you; takes care of it; takes over; we handle |
@@ -42,7 +42,7 @@ The review rates this as a high risk of practising law, and investor verdicts as
 
 Show this wherever the agent speaks: at the top of Ask, in the connector's first reply each session, and in the room's footer.
 
-> Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
+> Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything.
 
 **Compact label**, for narrow spaces, always visible during a conversation:
 
@@ -56,7 +56,7 @@ Show this in Setup before the first use, with a tick required. Show it on the we
 
 > **Before you use Legallas**
 >
-> **What it is.** Legallas is an AI agent for legal work. It's software that runs in your own accounts. It researches, lays out every option, recommends one with its sources, and fills in the forms you choose with the answers you give. You review everything and you decide.
+> **What it is.** Legallas is an AI-powered Hero Agent for legal work. It's software that runs in your own accounts. It researches, lays out every option, recommends one with its sources, and fills in the forms you choose with the answers you give. You review everything and you decide.
 >
 > **What it isn't.** It isn't a lawyer or a law firm, a licensed legal paraprofessional, a tax professional or a registered investment adviser. Nobody at Colorado Startups acts as your lawyer. No lawyer has reviewed Legallas, its templates or how it answers. Using it doesn't create an attorney-client relationship with anyone.
 >
@@ -317,7 +317,7 @@ The second answer gets:
 
 **Accept page, for a lawyer, investor or other invited person:**
 
-> [Owner] invited you to this room as [role], for [scope], until [date]. This room runs Legallas, an AI agent for legal work. It isn't a lawyer or law firm. Its output isn't legal advice from a licensed lawyer, and using it creates no attorney-client relationship. If you connect an AI, passages go to that AI under its own terms.
+> [Owner] invited you to this room as [role], for [scope], until [date]. This room runs Legallas, an AI-powered Hero Agent for legal work. It isn't a lawyer or law firm. Its output isn't legal advice from a licensed lawyer, and using it creates no attorney-client relationship. If you connect an AI, passages go to that AI under its own terms.
 
 ## A11. What the connector tells a connected AI
 

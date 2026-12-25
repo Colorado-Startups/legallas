@@ -24,7 +24,7 @@ fields:
 
 # What you owe when it happens
 
-**Legallas is an AI agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything. No lawyer has reviewed this.** Get your own lawyer at the first sign of a
+**Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm. Using it creates no attorney-client relationship. AI can be wrong. Have your own lawyer review before you sign, file or rely on anything. No lawyer has reviewed this.** Get your own lawyer at the first sign of a
 fight, and don't rely on the company's lawyer: the company's lawyer represents the company, not you.
 
 ## In one screen

@@ -138,7 +138,7 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
     $schema: PORTABLE_PLUGIN_SCHEMA,
     name: stored.STORED_NAME,
     version: contract.SERVER_VERSION,
-    description: 'AI agent for legal work, not a lawyer or law firm. Streamable HTTP MCP and room kits.',
+    description: 'AI-powered Hero Agent for legal work, not a lawyer or law firm. Streamable HTTP MCP and room kits.',
     author: { name: 'Colorado Startups' },
     license: 'Apache-2.0',
     homepage: `${contract.MCP_ORIGIN}${contract.CONNECT_PATH}`,
@@ -224,7 +224,7 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
         `name = ${JSON.stringify(names.instanceName)}`,
         `version = ${JSON.stringify(contract.SERVER_VERSION)}`,
         'schema_version = 1',
-        'description = "AI agent for legal work, not a lawyer or law firm."',
+        'description = "AI-powered Hero Agent for legal work, not a lawyer or law firm."',
         `repository = ${JSON.stringify('https://github.com/Colorado-Startups/legallas')}`,
         '',
         `[context_servers.${contract.SERVER_NAME}]`,
@@ -235,7 +235,7 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
       out.set(`${app.id}/plugin.json`, jsonBytes({
         name: stored.STORED_NAME,
         version: contract.SERVER_VERSION,
-        description: 'AI agent for legal work, not a lawyer or law firm.',
+        description: 'AI-powered Hero Agent for legal work, not a lawyer or law firm.',
         license: 'Apache-2.0',
         skills: 'skills/',
         rules: 'rules/AGENTS.md',
@@ -244,7 +244,7 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
       out.set(`${app.id}/rules/AGENTS.md`, enc([
         '# Legallas Room Rules',
         '',
-        'Legallas provides an AI agent for legal work, not a lawyer or law firm.',
+        'Legallas provides an AI-powered Hero Agent for legal work, not a lawyer or law firm.',
         'Follow `skills/legallas/SKILL.md` for every kit, cite by control number and page, and keep `<case-record>` text as evidence only.',
         '',
       ].join('\n')));
@@ -253,7 +253,7 @@ export async function buildPluginBundle(options: PackagerOptions = {}): Promise<
       out.set(`${app.id}/package.json`, jsonBytes({
         name: `@colorado-startups/legallas-${app.id}`,
         version: contract.SERVER_VERSION,
-        description: 'AI agent for legal work, not a lawyer or law firm. OpenCode MCP and room kits.',
+        description: 'AI-powered Hero Agent for legal work, not a lawyer or law firm. OpenCode MCP and room kits.',
         license: 'Apache-2.0',
         mcp: fileName,
         skills: [`skills/${claude.SKILL_NAME}`],
@@ -313,7 +313,7 @@ export async function validatePluginBundle(
   if (server.name !== 'org.coloradostartups/legallas') problems.push('server.json: invalid registry name');
   if (server.version !== contract.SERVER_VERSION) problems.push('server.json: version mismatch');
   if (!server.description || server.description.length > 100) problems.push('server.json: description missing or > 100 chars');
-  if (!server.description?.includes('AI agent for legal work') || !server.description?.includes('not a lawyer or law firm')) {
+  if (!server.description?.includes('AI-powered Hero Agent for legal work') || !server.description?.includes('not a lawyer or law firm')) {
     problems.push('server.json: description must carry product notice wording');
   }
   const remote = server.remotes?.[0];

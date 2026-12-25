@@ -3,7 +3,7 @@
 
 export const FULL_NOTICE = [
   '**Before you use Legallas**',
-  "**What it is.** Legallas is an AI agent for legal work. It's software that runs in your own accounts. It researches, lays out every option, recommends one with its sources, and fills in the forms you choose with the answers you give. You review everything and you decide.",
+  "**What it is.** Legallas is an AI-powered Hero Agent for legal work. It's software that runs in your own accounts. It researches, lays out every option, recommends one with its sources, and fills in the forms you choose with the answers you give. You review everything and you decide.",
   "**What it isn't.** It isn't a lawyer or a law firm, a licensed legal paraprofessional, a tax professional or a registered investment adviser. Nobody at Colorado Startups acts as your lawyer. No lawyer has reviewed Legallas, its templates or how it answers. Using it doesn't create an attorney-client relationship with anyone.",
   "**AI can be wrong.** It can misread a document, miss a rule or a deadline, or invent a case or a citation that doesn't exist. Check every source yourself. If you file something with a made-up citation, the court can sanction you.",
   "**Have your own lawyer review before you sign, file or rely on anything.** Some mistakes can't be fixed later. The cost of a review is often small next to the cost of a mistake. Your state bar's referral service can help you find a lawyer.",

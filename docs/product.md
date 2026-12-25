@@ -15,7 +15,7 @@ setup, licensing, signing and sales are not in this repository.
 | [`licences/`](licences/dependency-review.md) | Dependency licence review and notice outline |
 | [`legal/product-notices.md`](legal/product-notices.md) | What the product says to users: not a lawyer, AI can be wrong, have your own lawyer review |
 
-Legallas is an AI agent for legal work, not a lawyer or law firm, for founders, angels, angel groups and VC funds: formation, agreements,
+Legallas is an AI-powered Hero Agent for legal work, not a lawyer or law firm, for founders, angels, angel groups and VC funds: formation, agreements,
 data rooms, raises, securities compliance and disputes, under Colorado, Delaware and federal law. It keeps every document in the
 customer's own accounts, knows which documents and agreements a company should have, helps put them in order, and gives the
 people the customer chooses access to them.
@@ -75,7 +75,7 @@ a VC/Angel/Startup buys it and downloads it." Not on sale yet. Customers also pa
 |---|---|
 | **Research, then options** | "Always research, analyze the users asks, then give options with a recommendation." For everyone: with no lawyer connected, on investor questions and in a dispute, with no referral to a lawyer first. Never on hiring, firing, pay, credit or housing for a named person, and never finding investors. Every recommendation shows its sources, says what it couldn't verify, and says Legallas isn't a lawyer. Ask and the connector do this while the room's `RECOMMEND` is "1" ([notices](legal/product-notices.md#a4-on-each-recommendation)) |
 | **As much as it can, with approvals** | "Legallas should do as much as it can obviously with approvals by the user at major steps": preparing documents and filings, sending them for signature through a service the customer already uses, and filing where the government site allows it. Nothing is signed or filed without the user's approval |
-| **No lawyer signs off on the product** | Claude does its best attempt with every legal skill, plugin, connector and tool available or findable, and says what it couldn't verify. The product says it's an AI agent for legal work, not a lawyer or law firm, and that each customer "should have their own lawyer sign off" |
+| **No lawyer signs off on the product** | Claude does its best attempt with every legal skill, plugin, connector and tool available or findable, and says what it couldn't verify. The product says it's an AI-powered Hero Agent for legal work, not a lawyer or law firm, and that each customer "should have their own lawyer sign off" |
 | **Wording** | Copy never calls the product a lawyer, "general counsel" or "superintelligent" (`web/scripts/copy-voice.test.ts`), and shows the short line, "not a lawyer or law firm", wherever the agent speaks ([notices](legal/product-notices.md)) |
 | **Templates** | Well-known public forms whose licences allow bundling, checked form by form, each showing its source and date. Where no form can be bundled, Legallas ships original drafts. The customer's AI fills them in and the customer approves |
 | **Checking who you're dealing with** | Helps a founder, angel or fund look up an investor, group or fund in public records (SEC filings and registrations, state records), shows what it found with its sources, and says what it couldn't find |
