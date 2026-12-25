@@ -58,6 +58,16 @@ const DATA_BLOCK = /<script type="application\/json">([^<]*)<\/script>/g;
 const TAG = /<([a-z][a-z0-9]*)((?: [a-zA-Z][a-zA-Z0-9:-]*(?:="[^"<>]*")?)*) ?\/?>/g;
 const CLOSING_TAG = /<\/[a-z][a-z0-9]*>/g;
 const ATTRIBUTE = / ([a-zA-Z][a-zA-Z0-9:-]*)(?:="([^"<>]*)")?/g;
+/** Sticky tokenizer for valid SVG `<path d="...">` commands and coordinates (prevents prose hidden in command letters). */
+const SVG_PATH_TOKEN = /\s*(?:[Zz]|[MmLlHhVvCcSsQqTtAa](?:[\s,]*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)+)/y;
+function isSvgPathData(value: string): boolean {
+  const s = value.trim();
+  SVG_PATH_TOKEN.lastIndex = 0;
+  while (SVG_PATH_TOKEN.lastIndex < s.length) {
+    if (!SVG_PATH_TOKEN.exec(s)) return false;
+  }
+  return true;
+}
 /** The only entities the kit writes. Anything else, a number or another name, is refused, so nothing hides behind one. */
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const ENTITY = /&(?:amp|lt|gt|quot|#39);/g;
@@ -188,7 +198,11 @@ function checkTag(name: string, attributes: string, where: string, errors: strin
   for (const [, key = '', value = ''] of attributes.matchAll(ATTRIBUTE)) {
     const attribute = key.toLowerCase();
     if (!ATTRIBUTES.has(attribute) && !/^(?:aria|data)-[a-z0-9-]+$/.test(attribute)) errors.push(`${where}: an attribute is not on the list`);
-    if (wordsIn(value) > MAX_RUN_WORDS) errors.push(`${where}: holds prose`);
+    if (name === 'path' && attribute === 'd') {
+      if (!isSvgPathData(value)) errors.push(`${where}: holds prose`);
+    } else if (wordsIn(value) > MAX_RUN_WORDS) {
+      errors.push(`${where}: holds prose`);
+    }
     if (attribute === 'src' && (name !== 'img' || !FRAME.test(value))) errors.push(`${where}: an image is not a frame`);
     const local = REPO_LINK.test(value) || LOCAL_LINK.test(value);
     if ((attribute === 'data-src' && !local) || (attribute === 'href' && !local && !linkOk(value))) errors.push(`${where}: links outside this repository`);
