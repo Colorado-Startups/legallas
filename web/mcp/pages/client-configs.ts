@@ -56,121 +56,152 @@ const cliFromTemplate = (kit: AiClientEntry): string | undefined =>
     ?.replaceAll('{slug}', SERVER_NAME)
     .replaceAll('{url}', MCP_RESOURCE);
 
-function buildAppFromKit(kit: AiClientEntry): DesktopAppConfig | null {
-  if (kit.aliases.includes('ollmcp') || kit.configFormat === 'portal' || kit.docUrl.includes('/context/model-context-protocol') || kit.configPath.includes('.codeium/')) {
-    return null;
-  }
+const KIT_APP_ORDER = [
+  'devin',
+  'claude',
+  'github-copilot',
+  'antigravity',
+  'opencode',
+  'zed',
+  'goose',
+  'openai',
+  'grok',
+  'lmstudio',
+  'anythingllm',
+] as const;
 
+const WIZARD_APP_IDS = new Set(['antigravity', 'opencode', 'zed', 'goose']);
+
+function buildAppFromKit(kit: AiClientEntry): DesktopAppConfig | null {
   let ov: AppOverride;
-  if (kit.configFormat === 'json' && kit.remoteConfigKind === 'mcpServers' && !kit.aliases.length) {
-    ov = {
-      configPath: `${kit.configPath} or %APPDATA%\\${kit.id}\\mcp_config.json`,
-      matchTerms: [kit.id],
-      notes: 'Streamable HTTP transport ("transport": "http") under mcpServers.',
-      renderSnippet: (token) => stdJson(token, { transport: 'http' }),
-    };
-  } else if (kit.aliases[0]?.endsWith('-desktop') && kit.configFormat === 'json') {
-    const brandWord = kit.name.split(' ')[0]!;
-    ov = {
-      id: kit.aliases[0]!,
-      name: kit.name.split(' / ')[0]!,
-      auth: 'Custom Connector UI or Bearer token',
-      configPath: `~/Library/Application Support/${brandWord}/${kit.configPath} or %APPDATA%\\${brandWord}\\${kit.configPath}`,
-      matchTerms: [kit.id],
-      notes: 'Prefer Settings > Connectors > Add custom connector with the room URL, or bridge a personal token via npx -y mcp-remote.',
-      links: [{ href: `#${kit.id}`, label: `${brandWord} OAuth steps` }],
-      renderSnippet: (token) =>
-        json({ mcpServers: { [SERVER_NAME]: { command: 'npx', args: ['-y', 'mcp-remote', MCP_RESOURCE, '--header', `Authorization: Bearer ${token}`] } } }),
-    };
-  } else if (kit.remoteConfigKind === 'vscodeServers') {
-    const vs = kit.aliases[0]!;
-    ov = {
-      id: `${kit.aliases[1]!.split('-')[0]!}-cli`,
-      name: 'GitHub / VS Code Copilot',
-      configPath: '~/.copilot/mcp-config.json',
-      matchTerms: [kit.aliases[1]!.split('-')[0]!, 'github', vs, 'vs code'],
-      notes: 'Uses mcpServers.<name>.{type: "http", url, headers} for Copilot CLI and desktop integrations.',
-      renderSnippet: (token) => stdJsonPre({ type: 'http' }, token),
-    };
-  } else if (kit.aliases.includes('agy')) {
-    const firstWord = kit.name.split(' / ')[0]!;
-    ov = {
-      name: `${firstWord} Desktop`,
-      auth: 'Bearer token or CLI',
-      matchTerms: [kit.id, 'agy'],
-      notes: `Uses mcpServers.<name>.{url, headers}. Legacy ~/.${kit.aliases[0]!}/${kit.id}/mcp_config.json builds also accept "serverUrl".`,
-      cliCommand: cliFromTemplate(kit),
-      renderSnippet: (token) => stdJson(token),
-    };
-  } else if (kit.remoteConfigKind === 'opencodeMcp') {
-    ov = {
-      name: `${kit.name} Desktop`,
-      auth: 'Bearer token or OAuth',
-      matchTerms: [kit.id, 'open-weight', 'ollama'],
-      notes: 'Remote MCP block with enabled: true. Pair with open-weight or zero-retention models.',
-      links: [{ href: '#open-weight', label: `${kit.name} ZDR guide` }],
-      renderSnippet: (token) =>
-        json({ mcp: { [SERVER_NAME]: { type: 'remote', url: MCP_RESOURCE, enabled: true, headers: { Authorization: `Bearer ${token}` } } } }),
-    };
-  } else if (kit.remoteConfigKind === 'zedContextServers') {
-    ov = {
-      name: `${kit.name} Desktop`,
-      configPath: `${kit.configPath} or %APPDATA%\\Zed\\settings.json`,
-      matchTerms: [kit.id],
-      notes: 'Flat context_servers.<name>.{url, headers} entry with no settings wrapper.',
-      renderSnippet: (token) =>
-        json({ context_servers: { [SERVER_NAME]: { url: MCP_RESOURCE, headers: { Authorization: `Bearer ${token}` } } } }),
-    };
-  } else if (kit.configFormat === 'yaml') {
-    ov = {
-      name: `${kit.name} Desktop`,
-      configPath: `${kit.configPath} or %APPDATA%\\Block\\${kit.id}\\config\\config.yaml`,
-      matchTerms: [kit.id],
-      notes: 'YAML extension entry under extensions.<name> with type: streamable_http and uri.',
-      renderSnippet: (token) =>
-        [
-          'extensions:',
-          `  ${SERVER_NAME}:`,
-          '    enabled: true',
-          `    name: ${instanceName}`,
-          '    type: streamable_http',
-          `    uri: ${MCP_RESOURCE}`,
-          '    headers:',
-          `      Authorization: ${JSON.stringify(`Bearer ${token}`)}`,
-        ].join('\n'),
-    };
-  } else if (kit.remoteConfigKind === 'tomlMcpServers' && kit.id === 'openai') {
-    const [chatName, cliId] = kit.aliases;
-    ov = {
-      id: cliId!,
-      name: 'ChatGPT / Codex Desktop',
-      auth: 'Streamable HTTP OAuth or Bearer token',
-      configPath: `${kit.configPath} or ChatGPT Apps Settings`,
-      matchTerms: [cliId!, chatName!, kit.id],
-      notes: 'TOML [mcp_servers.<name>] with http_headers for Codex, or ChatGPT Apps Streamable HTTP with SKILL.md.',
-      cliCommand: cliFromTemplate(kit),
-      renderSnippet: (token) => tomlSnippet('http_headers', token),
-    };
-  } else if (kit.remoteConfigKind === 'tomlMcpServers') {
-    ov = {
-      id: kit.aliases[0]!,
-      name: 'Grok Build (ex-Cursor)',
-      auth: 'Bearer token, TOML, or CLI',
-      configPath: `${kit.configPath} (fallback: ~/.cursor/mcp.json)`,
-      matchTerms: [kit.id, 'cursor', 'xai'],
-      notes: `TOML [mcp_servers.<name>] in ${kit.configPath} (or JSON mcpServers in ~/.cursor/mcp.json).`,
-      cliCommand: `grok mcp add --transport http --header "Authorization: Bearer ${PLACEHOLDER_TOKEN}" ${SERVER_NAME} ${MCP_RESOURCE}`,
-      renderSnippet: (token) => tomlSnippet('headers', token),
-    };
-  } else {
-    const primaryBrand = kit.name.split(' / ')[0]!;
-    ov = {
-      name: primaryBrand,
-      configPath: kit.configPath,
-      matchTerms: [kit.id, primaryBrand.toLowerCase()],
-      notes: 'Streamable HTTP mcpServers.<name>.{url, headers}; pair with local open-weight models.',
-      renderSnippet: (token) => stdJson(token),
-    };
+  switch (kit.id) {
+    case 'devin':
+      ov = {
+        configPath: `${kit.configPath} or %APPDATA%\\${kit.id}\\mcp_config.json`,
+        matchTerms: [kit.id],
+        notes: 'Streamable HTTP transport ("transport": "http") under mcpServers.',
+        renderSnippet: (token) => stdJson(token, { transport: 'http' }),
+      };
+      break;
+    case 'claude':
+      ov = {
+        id: 'claude-desktop',
+        name: kit.name.split(' / ')[0]!,
+        auth: 'Custom Connector UI or Bearer token',
+        configPath: `~/Library/Application Support/Claude/${kit.configPath} or %APPDATA%\\Claude\\${kit.configPath}`,
+        matchTerms: ['claude'],
+        notes: 'Prefer Settings > Connectors > Add custom connector with the room URL, or bridge a personal token via npx -y mcp-remote.',
+        links: [{ href: '#claude', label: 'Claude OAuth steps' }],
+        renderSnippet: (token) =>
+          json({ mcpServers: { [SERVER_NAME]: { command: 'npx', args: ['-y', 'mcp-remote', MCP_RESOURCE, '--header', `Authorization: Bearer ${token}`] } } }),
+      };
+      break;
+    case 'github-copilot':
+      ov = {
+        id: 'copilot-cli',
+        name: 'GitHub / VS Code Copilot',
+        configPath: '~/.copilot/mcp-config.json',
+        matchTerms: ['copilot', 'github', 'vscode', 'vs code'],
+        notes: 'Uses mcpServers.<name>.{type: "http", url, headers} for Copilot CLI and desktop integrations.',
+        renderSnippet: (token) => stdJsonPre({ type: 'http' }, token),
+      };
+      break;
+    case 'antigravity':
+      ov = {
+        name: 'Antigravity Desktop',
+        auth: 'Bearer token or CLI',
+        matchTerms: ['antigravity', 'agy'],
+        notes: 'Uses mcpServers.<name>.{url, headers}. Legacy ~/.gemini/antigravity/mcp_config.json builds also accept "serverUrl".',
+        cliCommand: cliFromTemplate(kit),
+        renderSnippet: (token) => stdJson(token),
+      };
+      break;
+    case 'opencode':
+      ov = {
+        name: `${kit.name} Desktop`,
+        auth: 'Bearer token or OAuth',
+        matchTerms: ['opencode', 'open-weight', 'ollama'],
+        notes: 'Remote MCP block with enabled: true. Pair with open-weight or zero-retention models.',
+        links: [{ href: '#open-weight', label: `${kit.name} ZDR guide` }],
+        renderSnippet: (token) =>
+          json({ mcp: { [SERVER_NAME]: { type: 'remote', url: MCP_RESOURCE, enabled: true, headers: { Authorization: `Bearer ${token}` } } } }),
+      };
+      break;
+    case 'zed':
+      ov = {
+        name: `${kit.name} Desktop`,
+        configPath: `${kit.configPath} or %APPDATA%\\Zed\\settings.json`,
+        matchTerms: ['zed'],
+        notes: 'Flat context_servers.<name>.{url, headers} entry with no settings wrapper.',
+        renderSnippet: (token) =>
+          json({ context_servers: { [SERVER_NAME]: { url: MCP_RESOURCE, headers: { Authorization: `Bearer ${token}` } } } }),
+      };
+      break;
+    case 'goose':
+      ov = {
+        name: `${kit.name} Desktop`,
+        configPath: `${kit.configPath} or %APPDATA%\\Block\\${kit.id}\\config\\config.yaml`,
+        matchTerms: ['goose'],
+        notes: 'YAML extension entry under extensions.<name> with type: streamable_http and uri.',
+        renderSnippet: (token) =>
+          [
+            'extensions:',
+            `  ${SERVER_NAME}:`,
+            '    enabled: true',
+            `    name: ${instanceName}`,
+            '    type: streamable_http',
+            `    uri: ${MCP_RESOURCE}`,
+            '    headers:',
+            `      Authorization: ${JSON.stringify(`Bearer ${token}`)}`,
+          ].join('\n'),
+      };
+      break;
+    case 'openai':
+      ov = {
+        id: 'codex',
+        name: 'ChatGPT / Codex Desktop',
+        auth: 'Streamable HTTP OAuth or Bearer token',
+        configPath: `${kit.configPath} or ChatGPT Apps Settings`,
+        matchTerms: ['codex', 'chatgpt', 'openai'],
+        notes: 'TOML [mcp_servers.<name>] with http_headers for Codex, or ChatGPT Apps Streamable HTTP with SKILL.md.',
+        cliCommand: cliFromTemplate(kit),
+        renderSnippet: (token) => tomlSnippet('http_headers', token),
+      };
+      break;
+    case 'grok':
+      ov = {
+        id: 'grok-build',
+        name: 'Grok Build (ex-Cursor)',
+        auth: 'Bearer token, TOML, or CLI',
+        configPath: `${kit.configPath} (fallback: ~/.cursor/mcp.json)`,
+        matchTerms: ['grok', 'cursor', 'xai'],
+        notes: `TOML [mcp_servers.<name>] in ${kit.configPath} (or JSON mcpServers in ~/.cursor/mcp.json).`,
+        cliCommand: `grok mcp add --transport http --header "Authorization: Bearer ${PLACEHOLDER_TOKEN}" ${SERVER_NAME} ${MCP_RESOURCE}`,
+        renderSnippet: (token) => tomlSnippet('headers', token),
+      };
+      break;
+    case 'lmstudio':
+      ov = {
+        name: 'LM Studio',
+        configPath: kit.configPath,
+        matchTerms: ['lmstudio', 'lm studio'],
+        notes: 'Streamable HTTP mcpServers.<name>.{url, headers}; pair with local open-weight models.',
+        renderSnippet: (token) => stdJson(token),
+      };
+      break;
+    case 'anythingllm':
+      ov = {
+        id: 'anythingllm',
+        name: 'AnythingLLM',
+        configPath: 'anythingllm_mcp_servers.json',
+        matchTerms: ['anythingllm', 'anything'],
+        notes: 'Streamable HTTP entry under mcpServers.<name>.{type: "streamable", url, headers}.',
+        renderSnippet: (token) =>
+          json({ mcpServers: { [SERVER_NAME]: { type: 'streamable', url: MCP_RESOURCE, headers: { Authorization: `Bearer ${token}` } } } }),
+      };
+      break;
+    default:
+      return null;
   }
 
   return {
@@ -188,24 +219,11 @@ function buildAppFromKit(kit: AiClientEntry): DesktopAppConfig | null {
   };
 }
 
-const DERIVED_BY_ORDER = AI_CLIENTS.map(buildAppFromKit).filter((x): x is DesktopAppConfig => x !== null);
-const SECONDARY_HOST_KIT = AI_CLIENTS.find(
-  (k) => k.aliases.length === 1 && k.configFormat === 'json' && k.remoteConfigKind === 'mcpServers' && k.configPath.endsWith('/mcp.json'),
-);
-const SECONDARY_JSON_HOST: DesktopAppConfig | null = SECONDARY_HOST_KIT
-  ? {
-      id: SECONDARY_HOST_KIT.aliases[0]!,
-      name: SECONDARY_HOST_KIT.name.split(' / ')[1]!,
-      auth: 'Bearer token',
-      configPath: `${SECONDARY_HOST_KIT.aliases[0]!}_mcp_servers.json`,
-      format: 'json',
-      usesToken: true,
-      matchTerms: [SECONDARY_HOST_KIT.aliases[0]!, 'anything'],
-      notes: 'Streamable HTTP entry under mcpServers.<name>.{type: "streamable", url, headers}.',
-      renderSnippet: (token) =>
-        json({ mcpServers: { [SERVER_NAME]: { type: 'streamable', url: MCP_RESOURCE, headers: { Authorization: `Bearer ${token}` } } } }),
-    }
-  : null;
+const DERIVED_APPS: readonly DesktopAppConfig[] = KIT_APP_ORDER
+  .map((id) => AI_CLIENTS.find((k) => k.id === id))
+  .filter((k): k is AiClientEntry => Boolean(k))
+  .map(buildAppFromKit)
+  .filter((x): x is DesktopAppConfig => x !== null);
 
 const ENTERPRISE_ADMIN_ITEM: DesktopAppConfig = {
   id: 'enterprise-admin',
@@ -233,16 +251,8 @@ const ENTERPRISE_ADMIN_ITEM: DesktopAppConfig = {
     ].join('\n'),
 };
 
-const ORDER_INDEX = new Map<string, number>();
-// Preserve exact /connect display order across the 10 kit-derived entries before appending secondary JSON host & enterprise admin.
-[0, 1, 8, 2, 4, 3, 5, 6, 7, 9].forEach((kitIdx, outIdx) => {
-  const item = DERIVED_BY_ORDER[kitIdx];
-  if (item) ORDER_INDEX.set(item.id, outIdx);
-});
-
 export const DESKTOP_APPS: readonly DesktopAppConfig[] = [
-  ...[...DERIVED_BY_ORDER].sort((a, b) => (ORDER_INDEX.get(a.id) ?? 99) - (ORDER_INDEX.get(b.id) ?? 99)),
-  ...(SECONDARY_JSON_HOST ? [SECONDARY_JSON_HOST] : []),
+  ...DERIVED_APPS,
   ENTERPRISE_ADMIN_ITEM,
 ];
 
@@ -275,9 +285,8 @@ export function renderDesktopHubSection(): string {
 
 /** Compact config list inside #open-weight-wizard on /connect, sharing the exact same schemas. */
 export function renderWizardClientConfigs(): string {
-  const wanted = new Set(AI_CLIENTS.filter((k) => k.aliases.includes('agy') || k.remoteConfigKind === 'opencodeMcp' || k.remoteConfigKind === 'zedContextServers' || k.configFormat === 'yaml').map((k) => k.id));
   return DESKTOP_APPS
-    .filter((app) => wanted.has(app.id))
+    .filter((app) => WIZARD_APP_IDS.has(app.id))
     .map((app) =>
       `<p><strong>${escapeHtml(app.name)}</strong> (<code>${escapeHtml(app.configPath)}</code>):</p>\n` +
       `<pre class="cx-pre"><code>${escapeHtml(app.renderSnippet(PLACEHOLDER_TOKEN))}</code></pre>`)
