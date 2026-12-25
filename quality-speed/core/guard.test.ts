@@ -399,8 +399,11 @@ test("a private page's files are not on the list, so a site that holds one is re
   assert.match(guardSite(site, { allowSynthetic: true }).join(), /a file is not on the list/);
 });
 
-test('long SVG path coordinates pass, while non-path text in d still fails (#258)', () => {
+test('long SVG path coordinates pass, while prose or malformed path data still fails (#258)', () => {
   const longPath = `M0 42${Array.from({ length: 40 }, (_, i) => `L${i * 2} ${(i % 5) * 3}`).join('')}L100 42Z`;
   assert.equal(run({ 'code/x.html': page(`<svg viewBox="0 0 100 42"><path d="${longPath}"/></svg>`) }).errors, '');
-  refuses('prose inside path d', /holds prose/, { 'code/x.html': page(`<svg viewBox="0 0 100 42"><path d="M0 0 ${words(3)}"/></svg>`) });
+  for (const bad of ['M0 0 word word word', 'cat hat sell call all', 'the team met at the hall, settle the cash sale at last', 'M', ',,,---']) {
+    refuses(`bad path d: ${bad}`, /holds prose/, { 'code/x.html': page(`<svg viewBox="0 0 100 42"><path d="${bad}"/></svg>`) });
+  }
+  refuses('non-path d attribute holding prose', /holds prose/, { 'code/x.html': page(`<svg viewBox="0 0 100 42"><rect d="${longPath}"/></svg>`) });
 });
