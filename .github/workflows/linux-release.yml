@@ -24,7 +24,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: write
-    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@49aae7774d55c1ba5b7961ec0d285d7503bcbec1 # v1.1.1
+    uses: Colorado-Startups/character-kit/.github/workflows/linux-build.yml@9e62ff12eae7375c4796c9adffeb065108fb2479 # v1.7.0
     with:
       app-dir: desktop-linux
       tauri-cli: "2.13.0"
