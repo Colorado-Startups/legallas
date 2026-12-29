@@ -62,7 +62,7 @@ test('GET and HEAD /health bypass auth on room.ts with security headers; POST re
 
   const getRes = await handle(new Request(`${HOST}/health`), env, ctx);
   assert.equal(getRes.status, 200);
-  assert.equal(getRes.headers.get('Cache-Control'), 'no-store');
+  assert.equal(getRes.headers.get('Cache-Control'), 'private, no-store');
   assert.equal(getRes.headers.get('X-Content-Type-Options'), 'nosniff');
   const body = (await getRes.json()) as { ok: boolean; service: string; auth: { signing_ready: boolean; mfa_required: boolean } };
   assert.equal(body.ok, true);

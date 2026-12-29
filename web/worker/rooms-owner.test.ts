@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resetDocFactsCache } from './doc-facts-serve.ts';
 import { handle } from './index.ts';
-import { COUNSEL, DOC, HOST, IVY, OTTO, OWNER, ROOM_A, ROOM_B, addRoom, roomsDb, roomsEnv, SAME_ORIGIN } from './rooms-fixtures.ts';
+import { COUNSEL, DOC, HOST, IVY, OTTO, OWNER, ROOM_A, addRoom, roomsDb, roomsEnv, SAME_ORIGIN } from './rooms-fixtures.ts';
 
 const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext;
 const VIEWER = { 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Site': 'same-origin' };
@@ -32,7 +32,8 @@ test('the owner sees which investor opened which document and when', async () =>
 
 test('/api/invites enforces owner-only access, role-to-room-kind parity, and revoke (LG-3)', async () => {
   const { db, sqlite } = roomsDb();
-  addRoom(sqlite, ROOM_B, 'Harbor Dispute', ['Matters/Harbor'], 'matter');
+  const MATTER_ROOM = 'eeeeeeee-0000-4000-8000-00000000000e';
+  addRoom(sqlite, MATTER_ROOM, 'Harbor Dispute', ['Matters/Harbor'], 'matter');
   const { as } = client(db);
   const post = (email: string, path: string, body: unknown) =>
     as(email, path, { method: 'POST', headers: SAME_ORIGIN, body: JSON.stringify(body) });
@@ -47,7 +48,7 @@ test('/api/invites enforces owner-only access, role-to-room-kind parity, and rev
 
   assert.equal((await post(OWNER, '/api/invites', { roomId: ROOM_A, email: 'bad@example.test', role: 'owner' })).status, 400);
   assert.equal((await post(OWNER, '/api/invites', { roomId: ROOM_A, email: 'bad@example.test', role: 'counsel' })).status, 400);
-  assert.equal((await post(OWNER, '/api/invites', { roomId: ROOM_B, email: 'bad@example.test', role: 'investor' })).status, 400);
+  assert.equal((await post(OWNER, '/api/invites', { roomId: MATTER_ROOM, email: 'bad@example.test', role: 'investor' })).status, 400);
 
   const dealRes = await post(OWNER, '/api/invites', { roomId: ROOM_A, email: 'newvc@fund.example', role: 'investor', days: 30 });
   assert.equal(dealRes.status, 201);
@@ -56,7 +57,7 @@ test('/api/invites enforces owner-only access, role-to-room-kind parity, and rev
   assert.match(dealBody.share.connectUrl, /\/connect\?for=investor$/);
   assert.ok(dealBody.share.message.length > 0);
 
-  const matterRes = await post(OWNER, '/api/invites', { roomId: ROOM_B, email: 'newcounsel@firm.example', role: 'counsel', days: 30 });
+  const matterRes = await post(OWNER, '/api/invites', { roomId: MATTER_ROOM, email: 'newcounsel@firm.example', role: 'counsel', days: 30 });
   assert.equal(matterRes.status, 201);
   const matterBody = (await matterRes.json()) as { role: string; share: { connectUrl: string } };
   assert.equal(matterBody.role, 'counsel');
