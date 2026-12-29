@@ -58,17 +58,17 @@ const sessionReq = (value?: string) =>
 test('isAuthorizedEmail allows members, active guests only when ROOMS_ENABLED="1", and refuses strangers', async () => {
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role) VALUES ('owner@firm.example', 'owner')").run();
-  sqlite.prepare("INSERT INTO rooms (id, name, kind, created_by) VALUES ('r1', 'Seed', 'deal', 'owner@firm.example')").run();
+  sqlite.prepare("INSERT INTO rooms (id, name, kind, created_by) VALUES ('0a1b2c3d', 'Seed', 'deal', 'owner@firm.example')").run();
   sqlite
     .prepare(
       'INSERT INTO room_members (id, room_id, email, role, invited_by, invited_at, accept_by, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .run('g1', 'r1', 'guest@investor.example', 'investor', 'owner@firm.example', PAST, FUTURE, FUTURE, null);
+    .run('g1', '0a1b2c3d', 'guest@investor.example', 'investor', 'owner@firm.example', PAST, FUTURE, FUTURE, null);
   sqlite
     .prepare(
       'INSERT INTO room_members (id, room_id, email, role, invited_by, invited_at, accept_by, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .run('g2', 'r1', 'revoked@investor.example', 'investor', 'owner@firm.example', PAST, FUTURE, FUTURE, NOW.toISOString());
+    .run('g2', '0a1b2c3d', 'revoked@investor.example', 'investor', 'owner@firm.example', PAST, FUTURE, FUTURE, NOW.toISOString());
 
   assert.equal((await isAuthorizedEmail(db, 'Owner@Firm.example', '0', NOW))?.kind, 'member');
   assert.equal(await isAuthorizedEmail(db, 'guest@investor.example', '0', NOW), null);
@@ -82,12 +82,12 @@ test('verifyRoomPqSession validates session, invite-only membership, email verif
   sqlite.prepare("INSERT INTO members (email, role) VALUES ('owner@firm.example', 'owner')").run();
   sqlite.prepare("INSERT INTO members (email, role) VALUES ('counsel@firm.example', 'counsel')").run();
   sqlite.prepare("INSERT INTO members (email, role) VALUES ('unverified@firm.example', 'counsel')").run();
-  sqlite.prepare("INSERT INTO rooms (id, name, kind, created_by) VALUES ('r1', 'Seed', 'deal', 'owner@firm.example')").run();
+  sqlite.prepare("INSERT INTO rooms (id, name, kind, created_by) VALUES ('0a1b2c3d', 'Seed', 'deal', 'owner@firm.example')").run();
   sqlite
     .prepare(
       'INSERT INTO room_members (id, room_id, email, role, invited_by, invited_at, accept_by, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .run('g1', 'r1', 'guest@investor.example', 'investor', 'owner@firm.example', PAST, FUTURE, FUTURE, null);
+    .run('g1', '0a1b2c3d', 'guest@investor.example', 'investor', 'owner@firm.example', PAST, FUTURE, FUTURE, null);
 
   await addCommunityMember(sqlite, 'm1', 'owner@firm.example');
   await addCommunityMember(sqlite, 'm2', 'counsel@firm.example');
