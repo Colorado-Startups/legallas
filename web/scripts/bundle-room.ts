@@ -233,24 +233,50 @@ export function buildWorkerBundle(input: {
 
 interface WranglerShape {
   name?: string;
+  main?: string;
   compatibility_date?: string;
   compatibility_flags?: string[];
-  assets?: { binding?: string };
+  assets?: { binding?: string; run_worker_first?: boolean; not_found_handling?: string };
   d1_databases?: { binding: string; database_name?: string }[];
   kv_namespaces?: { binding: string }[];
   r2_buckets?: { binding: string; bucket_name?: string }[];
   ai?: { binding: string };
   ratelimits?: { name: string; namespace_id: string; simple: { limit: number; period: number } }[];
   durable_objects?: { bindings?: { name: string; class_name: string }[] };
-  migrations?: Record<string, unknown>[];
+  migrations?: ({ tag?: string } & Record<string, unknown>)[];
   services?: { binding: string; service: string; entrypoint?: string }[];
   ai_search?: { binding: string; instance_name: string }[];
-  send_email?: { name: string }[];
+  send_email?: { name: string; destination_address?: string; allowed_sender_addresses?: string[] }[];
   workflows?: { name: string; binding: string; class_name: string }[];
+}
+
+/** Derives the emitted JS main module filename from a wrangler config's `main` path. */
+export function deriveMainModule(cfgMain: string | undefined, fallback = 'index.js'): string {
+  if (!cfgMain) return fallback;
+  const base = path.posix.basename(cfgMain.replace(/\\/g, '/').replace(/^\.\//, ''));
+  return base.replace(/\.[cm]?ts$/i, '.js') || fallback;
 }
 
 function readExampleWrangler(filePath: string): WranglerShape {
   return JSON.parse(stripJsonc(readFileSync(filePath, 'utf8'))) as WranglerShape;
+}
+
+function translateMigrationsForUpload(
+  migrations: WranglerShape['migrations'],
+): { new_tag: string; steps: Record<string, unknown>[] } | undefined {
+  if (!migrations || migrations.length === 0) return undefined;
+  const lastTag = migrations[migrations.length - 1]?.tag;
+  if (typeof lastTag !== 'string' || !lastTag.trim()) {
+    throw new Error('Wrangler migrations entries must include a tag for upload metadata');
+  }
+  const steps = migrations.map((entry) => {
+    const step: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(entry)) {
+      if (k !== 'tag') step[k] = v;
+    }
+    return step;
+  });
+  return { new_tag: lastTag, steps };
 }
 
 function metadataFromWrangler(cfg: WranglerShape, mainModule: string): {
@@ -297,7 +323,12 @@ function metadataFromWrangler(cfg: WranglerShape, mainModule: string): {
     bindings.push({ type: 'ai_search', name: search.binding, instance_name: search.instance_name });
   }
   for (const mail of cfg.send_email ?? []) {
-    bindings.push({ type: 'send_email', name: mail.name });
+    bindings.push({
+      type: 'send_email',
+      name: mail.name,
+      ...(mail.destination_address ? { destination_address: mail.destination_address } : {}),
+      ...(mail.allowed_sender_addresses ? { allowed_sender_addresses: mail.allowed_sender_addresses } : {}),
+    });
   }
   for (const wf of cfg.workflows ?? []) {
     bindings.push({ type: 'workflow', name: wf.binding, workflow_name: wf.name, class_name: wf.class_name });
@@ -308,8 +339,17 @@ function metadataFromWrangler(cfg: WranglerShape, mainModule: string): {
     compatibility_flags: cfg.compatibility_flags ?? [],
     bindings,
   };
-  if (cfg.migrations && cfg.migrations.length > 0) {
-    metadata.migrations = cfg.migrations;
+  if (cfg.assets && (cfg.assets.run_worker_first !== undefined || cfg.assets.not_found_handling !== undefined)) {
+    metadata.assets = {
+      config: {
+        ...(cfg.assets.run_worker_first !== undefined ? { run_worker_first: cfg.assets.run_worker_first } : {}),
+        ...(cfg.assets.not_found_handling !== undefined ? { not_found_handling: cfg.assets.not_found_handling } : {}),
+      },
+    };
+  }
+  const uploadMigrations = translateMigrationsForUpload(cfg.migrations);
+  if (uploadMigrations) {
+    metadata.migrations = uploadMigrations;
   }
   return {
     metadata,
@@ -366,6 +406,9 @@ export function buildRoomDeployContract(opts: {
   webModules?: readonly BundleModuleInput[];
   mcpModules?: readonly BundleModuleInput[];
   backupModules?: readonly BundleModuleInput[];
+  webMain?: string;
+  mcpMain?: string;
+  backupMain?: string;
 }): BuiltRoomContract {
   const pkg = JSON.parse(readFileSync(path.join(opts.webDir, 'package.json'), 'utf8')) as { version?: string };
   const version = opts.version ?? pkg.version ?? '0.1.0';
@@ -376,7 +419,7 @@ export function buildRoomDeployContract(opts: {
     role: RoomWorkerRole;
     configFile: string;
     bundleFile: string;
-    mainModule: string;
+    mainOverride?: string;
     healthPath: string | null;
     modules?: readonly BundleModuleInput[];
     attachMigrations: boolean;
@@ -385,7 +428,7 @@ export function buildRoomDeployContract(opts: {
       role: 'web',
       configFile: 'wrangler.example.jsonc',
       bundleFile: 'web.bundle.json',
-      mainModule: 'index.js',
+      mainOverride: opts.webMain,
       healthPath: '/health',
       modules: opts.webModules,
       attachMigrations: true,
@@ -394,7 +437,7 @@ export function buildRoomDeployContract(opts: {
       role: 'mcp',
       configFile: 'wrangler.mcp.example.jsonc',
       bundleFile: 'mcp.bundle.json',
-      mainModule: 'index.js',
+      mainOverride: opts.mcpMain,
       healthPath: '/health',
       modules: opts.mcpModules,
       attachMigrations: false,
@@ -405,7 +448,7 @@ export function buildRoomDeployContract(opts: {
       role: 'backup',
       configFile: 'wrangler.backup.example.jsonc',
       bundleFile: 'backup.bundle.json',
-      mainModule: 'index.js',
+      mainOverride: opts.backupMain,
       healthPath: null,
       modules: opts.backupModules,
       attachMigrations: false,
@@ -417,13 +460,14 @@ export function buildRoomDeployContract(opts: {
 
   for (const spec of specs) {
     const cfg = readExampleWrangler(path.join(opts.webDir, spec.configFile));
-    const extracted = metadataFromWrangler(cfg, spec.mainModule);
+    const mainModule = spec.mainOverride ?? deriveMainModule(cfg.main);
+    const extracted = metadataFromWrangler(cfg, mainModule);
     if (!spec.modules && opts.allowDryRunStubs !== true) {
       throw new Error(`Missing built modules for legallas-${spec.role}; pass modules or allowDryRunStubs: true for dry-run inspection.`);
     }
     const bundle = buildWorkerBundle({
-      mainModule: spec.mainModule,
-      modules: spec.modules ?? placeholderModule(spec.mainModule, spec.role),
+      mainModule,
+      modules: spec.modules ?? placeholderModule(mainModule, spec.role),
       metadata: extracted.metadata,
       migrations: spec.attachMigrations ? migrations : [],
     });
@@ -492,8 +536,11 @@ function main(argv: readonly string[]): void {
   const webModulesDir = readFlagValue(argv, '--web-dir');
   const mcpModulesDir = readFlagValue(argv, '--mcp-dir');
   const backupModulesDir = readFlagValue(argv, '--backup-dir');
+  const webMainOverride = readFlagValue(argv, '--web-main');
+  const mcpMainOverride = readFlagValue(argv, '--mcp-main');
+  const backupMainOverride = readFlagValue(argv, '--backup-main');
   if (!dryRun && !outDir) {
-    console.error('Usage: bundle-room.ts (--dry-run | --out <dir> --web-dir <dir> --mcp-dir <dir> [--backup-dir <dir>]) [--include-backup]');
+    console.error('Usage: bundle-room.ts (--dry-run | --out <dir> --web-dir <dir> --mcp-dir <dir> [--backup-dir <dir>]) [--include-backup] [--web-main <file>] [--mcp-main <file>] [--backup-main <file>]');
     process.exit(1);
   }
   if (outDir && !dryRun && (!webModulesDir || !mcpModulesDir || (includeBackup && !backupModulesDir))) {
@@ -501,13 +548,19 @@ function main(argv: readonly string[]): void {
     process.exit(1);
   }
   const webDir = path.resolve(import.meta.dirname, '..');
+  const webMain = webMainOverride ?? deriveMainModule(readExampleWrangler(path.join(webDir, 'wrangler.example.jsonc')).main);
+  const mcpMain = mcpMainOverride ?? deriveMainModule(readExampleWrangler(path.join(webDir, 'wrangler.mcp.example.jsonc')).main);
+  const backupMain = backupMainOverride ?? deriveMainModule(readExampleWrangler(path.join(webDir, 'wrangler.backup.example.jsonc')).main);
   const built = buildRoomDeployContract({
     webDir,
     includeBackup,
     allowDryRunStubs: dryRun,
-    webModules: webModulesDir ? readModulesFromDir(webModulesDir, 'index.js') : undefined,
-    mcpModules: mcpModulesDir ? readModulesFromDir(mcpModulesDir, 'index.js') : undefined,
-    backupModules: backupModulesDir ? readModulesFromDir(backupModulesDir, 'index.js') : undefined,
+    webMain,
+    mcpMain,
+    backupMain,
+    webModules: webModulesDir ? readModulesFromDir(webModulesDir, webMain) : undefined,
+    mcpModules: mcpModulesDir ? readModulesFromDir(mcpModulesDir, mcpMain) : undefined,
+    backupModules: backupModulesDir ? readModulesFromDir(backupModulesDir, backupMain) : undefined,
   });
   if (outDir && !dryRun) {
     mkdirSync(outDir, { recursive: true });

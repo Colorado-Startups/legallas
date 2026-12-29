@@ -73,9 +73,25 @@ test('buildRoomDeployContract is deterministic, preserves required bindings, and
   }
   assert.ok(namesOf('backup.bundle.json').includes('BACKUP_FLOW'), 'backup missing BACKUP_FLOW');
 
-  const webBindings = (a.bundles['web.bundle.json']?.metadata.bindings ?? []) as { type: string; id?: string }[];
+  assert.equal(a.bundles['web.bundle.json']?.main_module, 'entry-pro.js');
+  assert.equal(a.bundles['mcp.bundle.json']?.main_module, 'entry-pro.js');
+  assert.equal(a.bundles['backup.bundle.json']?.main_module, 'entry.js');
+  assert.deepEqual(a.bundles['web.bundle.json']?.metadata.migrations, {
+    new_tag: 'v1',
+    steps: [{ new_sqlite_classes: ['LegallasResearch'] }],
+  });
+  assert.deepEqual(a.bundles['web.bundle.json']?.metadata.assets, {
+    config: { run_worker_first: true, not_found_handling: '404-page' },
+  });
+
+  const webBindings = (a.bundles['web.bundle.json']?.metadata.bindings ?? []) as {
+    type: string; id?: string; destination_address?: string; allowed_sender_addresses?: string[];
+  }[];
   assert.equal(webBindings.find((entry) => entry.type === 'd1')?.id, PLACEHOLDER_D1_ID);
   assert.doesNotMatch(PLACEHOLDER_D1_ID, /^[0-9a-f-]{36}$/i);
+  const webEmail = webBindings.find((entry) => entry.type === 'send_email');
+  assert.equal(webEmail?.destination_address, 'owner@example.com');
+  assert.deepEqual(webEmail?.allowed_sender_addresses, ['room@example.com']);
   const mcpBindings = (a.bundles['mcp.bundle.json']?.metadata.bindings ?? []) as { type: string; namespace_id?: string }[];
   assert.equal(mcpBindings.find((entry) => entry.type === 'kv_namespace')?.namespace_id, PLACEHOLDER_KV_ID);
 
@@ -89,11 +105,11 @@ test('buildRoomDeployContract is deterministic, preserves required bindings, and
 test('readModulesFromDir loads real modules and rejects missing main_module', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'legallas-bundle-'));
   try {
-    assert.throws(() => readModulesFromDir(dir, 'index.js'), /main_module missing/);
-    writeFileSync(path.join(dir, 'index.js'), 'export default { fetch() { return new Response("ok"); } };\n');
-    const mods = readModulesFromDir(dir, 'index.js');
+    assert.throws(() => readModulesFromDir(dir, 'entry-pro.js'), /main_module missing/);
+    writeFileSync(path.join(dir, 'entry-pro.js'), 'export default { fetch() { return new Response("ok"); } };\n');
+    const mods = readModulesFromDir(dir, 'entry-pro.js');
     assert.equal(mods.length, 1);
-    assert.equal(mods[0]?.name, 'index.js');
+    assert.equal(mods[0]?.name, 'entry-pro.js');
     assert.equal(mods[0]?.contentType, 'application/javascript+module');
   } finally {
     rmSync(dir, { recursive: true, force: true });
