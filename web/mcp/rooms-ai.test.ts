@@ -52,10 +52,10 @@ test('R13: an investor with an active invitation connects their own AI: consent,
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth, { ROOMS_ENABLED: '1' } as Partial<McpEnv>);
   await inviteThrough(env.DB, IVY);
-  const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY), env, { verifyKeys });
+  const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY, {}, env), env, { verifyKeys });
   assert.equal(shown.status, 200);
   assert.doesNotMatch(await shown.text(), /type="checkbox"/, 'a guest is never offered proposals');
-  const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }), env, { verifyKeys });
+  const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env), env, { verifyKeys });
   assert.equal(posted.status, 302);
   const complete = oauth.calls.find((call) => call.name === 'completeAuthorization')?.args[0] as { userId: string; props: Props };
   assert.equal(complete.userId, IVY);
@@ -79,10 +79,10 @@ test('R13: /authorize refuses a guest who may not connect, on GET and POST, befo
     const oauth = fakeOAuth();
     const env = fakeEnv(oauth, extra);
     if (fields) await inviteThrough(env.DB, IVY, fields);
-    const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY), env, { verifyKeys });
+    const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY, {}, env), env, { verifyKeys });
     assert.equal(shown.status, 403, name);
     assert.match(await shown.text(), /not a member/, name);
-    const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }), env, { verifyKeys });
+    const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env), env, { verifyKeys });
     assert.equal(posted.status, 403, name);
     assert.deepEqual(oauth.names(), [], name);
   }

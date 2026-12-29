@@ -17,7 +17,7 @@ test('until the member ticks the current notice, AI sign-in and every tool call 
   t.mock.method(console, 'error', () => {}); // the fixture has no search or file bindings: those tools fail, coded
   const env = fakeEnv();
   const tick = (version: string) => env.DB.prepare('INSERT INTO notice_acks (email, version) VALUES (?1, ?2)').bind(COUNSEL, version).run();
-  const signIn = async () => requireMember(await signedRequest('/authorize', COUNSEL), env, { verifyKeys });
+  const signIn = async () => requireMember(await signedRequest('/authorize', COUNSEL, {}, env), env, { verifyKeys });
   const calls = async () => Promise.all(listedTools().map(async (tool) => text(await runTool(tool, {}, env, PROPS, undefined, NOW))));
   await env.DB.prepare('DELETE FROM notice_acks').run();
 

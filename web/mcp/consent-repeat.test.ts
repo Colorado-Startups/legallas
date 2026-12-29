@@ -25,11 +25,11 @@ function instant() {
 async function connect(env: McpEnv, deps: GateDeps, email = COUNSEL, cookie: string | null = binding('h1')): Promise<Response> {
   const headers: Record<string, string> = cookie ? { Cookie: cookie } : {};
   const body = new URLSearchParams({ handle: 'h1', decision: 'approve' });
-  return handleAuthorize(await signedRequest('/authorize', email, { method: 'POST', body, headers }), env, deps);
+  return handleAuthorize(await signedRequest('/authorize', email, { method: 'POST', body, headers }, env), env, deps);
 }
 
 async function shown(env: McpEnv, deps: GateDeps): Promise<void> {
-  assert.equal((await handleAuthorize(await signedRequest(pageUrl, COUNSEL), env, deps)).status, 200);
+  assert.equal((await handleAuthorize(await signedRequest(pageUrl, COUNSEL, {}, env), env, deps)).status, 200);
 }
 
 test('a second Connect click in the same browser gets the same redirect, with no-store and the binding cleared', async (t: TestContext) => {

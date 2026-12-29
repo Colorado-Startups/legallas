@@ -13,7 +13,7 @@ const deps = { verifyKeys };
 const URL_ = `/authorize?${new URLSearchParams({ response_type: 'code', client_id: CIMD_CLIENT, redirect_uri: CLAUDE_REDIRECT, state: 's1' })}`;
 
 async function page(env: McpEnv, email: string): Promise<string> {
-  const shown = await handleAuthorize(await signedRequest(URL_, email), env, deps);
+  const shown = await handleAuthorize(await signedRequest(URL_, email, {}, env), env, deps);
   assert.equal(shown.status, 200);
   return shown.text();
 }
@@ -22,7 +22,7 @@ async function page(env: McpEnv, email: string): Promise<string> {
 async function approve(env: McpEnv, oauth: FakeOAuth, email: string, fields: Record<string, string>): Promise<Record<string, unknown>> {
   await page(env, email);
   const body = new URLSearchParams({ handle: 'h1', decision: 'approve', ...fields });
-  const response = await handleAuthorize(await signedRequest('/authorize', email, { method: 'POST', body }), env, deps);
+  const response = await handleAuthorize(await signedRequest('/authorize', email, { method: 'POST', body }, env), env, deps);
   assert.equal(response.status, 302);
   const complete = oauth.calls.find((call) => call.name === 'completeAuthorization')?.args[0] as { props: Record<string, unknown> };
   return complete.props;
@@ -64,7 +64,7 @@ test('declining with the box ticked still grants nothing', async () => {
   const env = fakeEnv(oauth, { PROPOSALS_ENABLED: '1' });
   await page(env, COUNSEL);
   const body = new URLSearchParams({ handle: 'h1', decision: 'deny', propose: '1' });
-  await handleAuthorize(await signedRequest('/authorize', COUNSEL, { method: 'POST', body }), env, deps);
+  await handleAuthorize(await signedRequest('/authorize', COUNSEL, { method: 'POST', body }, env), env, deps);
   assert.ok(!oauth.names().includes('completeAuthorization'));
 });
 

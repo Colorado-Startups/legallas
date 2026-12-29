@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Test support only (never imported by the Worker): a recording fake of the OAuth helpers, a locally signed
 // ML-DSA-65 handoff assertion, and an McpEnv over the SQLite-backed D1. Lets the OAuth routes run in plain `node --test`.
+import { randomBytes, randomUUID } from 'node:crypto';
+import { sha256Hex } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
 import {
   exportMlDsa65PrivateSeed,
   generateMlDsa65KeyPair,
@@ -9,12 +11,12 @@ import {
 import {
   buildFederationJwks,
   issueVerifiedMemberAssertionV2,
-  VERIFIED_SESSION_HEADER,
 } from '@colorado-startups/post-quantum-encrypted-logins/federation';
 import type { AuthRequest, ClientInfo, ConsentDescription } from '@cloudflare/workers-oauth-provider';
 import { MFA_VERIFIED_SCOPE } from '../worker/pq-auth.ts';
 import { testDb } from '../worker/sqlite-d1.ts';
 import { MCP_ORIGIN, MCP_RESOURCE, ROOM_ORIGIN, type McpEnv, type OAuthHelpersLike } from './contract.ts';
+import { HANDOFF_SESSION_PREFIX, MCP_AUTH_COOKIE, MCP_HANDOFF_SESSION_TTL_SECONDS } from './pq-handoff.ts';
 
 export const TEST_PQ_KID = 'test-dsa-v2';
 export const OWNER = 'owner@example.test';
@@ -290,9 +292,63 @@ export function fakeEnv(oauth: FakeOAuth = fakeOAuth(), extra: Partial<McpEnv> =
   return { DB: db, PQ_VERIFY_KEYS_V2: verifyKeysJson, ALERTS_ENABLED: '0', OAUTH_PROVIDER: oauth.helpers, OAUTH_KV: oauth.kv.namespace, ...extra } as unknown as McpEnv;
 }
 
-/** A request on the production origin, signed in as `email` with an MFA-verified handoff assertion (or anonymous). */
-export async function signedRequest(path: string, email: string | null, init: RequestInit = {}): Promise<Request> {
+/**
+ * Seeds a live D1 `member_sessions` row and matching `OAUTH_KV` handoff cookie record for `email`,
+ * returning a `Cookie` header value matching the real `POST /handoff` session format.
+ */
+export async function issueTestMcpCookie(
+  env: Pick<McpEnv, 'DB' | 'OAUTH_KV'>,
+  email: string,
+  opts: { mfaVerified?: boolean; now?: Date } = {},
+): Promise<string> {
+  const now = opts.now ?? new Date();
+  const nowIso = now.toISOString();
+  const futureIso = new Date(now.getTime() + MCP_HANDOFF_SESSION_TTL_SECONDS * 1000).toISOString();
+  const mfaVerified = opts.mfaVerified ?? true;
+  const existing = await env.DB.prepare('SELECT id FROM community_members WHERE email = ?1').bind(email).first<{ id: string }>();
+  const memberId = existing?.id ?? randomUUID();
+  if (!existing) {
+    await env.DB.prepare(
+      'INSERT INTO community_members (id, email, email_verified_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?3, ?3)',
+    )
+      .bind(memberId, email, nowIso)
+      .run();
+  }
+  const sessionTokenHash = await sha256Hex(randomBytes(32).toString('base64url'));
+  await env.DB.prepare(
+    'INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at, session_mfa_method, mfa_verified_at) VALUES (?1, ?2, ?3, ?4, ?3, ?5, ?6)',
+  )
+    .bind(sessionTokenHash, memberId, nowIso, futureIso, mfaVerified ? 'passkey' : null, mfaVerified ? nowIso : null)
+    .run();
+  const rawCookie = randomBytes(32).toString('base64url');
+  const cookieHash = await sha256Hex(rawCookie);
+  await env.OAUTH_KV.put(
+    `${HANDOFF_SESSION_PREFIX}${cookieHash}`,
+    JSON.stringify({
+      email,
+      memberId,
+      secondFactor: mfaVerified,
+      expiresAt: now.getTime() + MCP_HANDOFF_SESSION_TTL_SECONDS * 1000,
+    }),
+    { expirationTtl: MCP_HANDOFF_SESSION_TTL_SECONDS },
+  );
+  return `${MCP_AUTH_COOKIE}=${rawCookie}`;
+}
+
+/** A request on the production origin, signed in as `email` via a real MCP handoff cookie (or anonymous). */
+export async function signedRequest(
+  path: string,
+  email: string | null,
+  init: RequestInit = {},
+  env?: Pick<McpEnv, 'DB' | 'OAUTH_KV'>,
+  opts: { mfaVerified?: boolean; now?: Date } = {},
+): Promise<Request> {
   const headers = new Headers(init.headers);
-  if (email) headers.set(VERIFIED_SESSION_HEADER, await handoffToken(email, { mfaVerified: true }));
+  if (email) {
+    if (!env) throw new Error('signedRequest requires env when email is provided');
+    const authCookie = await issueTestMcpCookie(env, email, opts);
+    const existing = headers.get('cookie');
+    headers.set('cookie', existing ? `${existing}; ${authCookie}` : authCookie);
+  }
   return new Request(new URL(path, MCP_ORIGIN), { ...init, headers });
 }

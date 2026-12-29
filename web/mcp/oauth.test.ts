@@ -122,7 +122,7 @@ test('the default handler gates /connections, /authorize and /admin/clients on A
   assert.equal((await envOnlyHandler.fetch(new Request(`${MCP_ORIGIN}/connections`), fakeEnv(oauth, { PQ_VERIFY_KEYS_V2: '' }))).status, 403);
   assert.deepEqual(oauth.names(), []);
   // Past the gate, /connections belongs to its own module (session C2).
-  const member = await handler.fetch(await signedRequest('/connections', COUNSEL), env);
+  const member = await handler.fetch(await signedRequest('/connections', COUNSEL, {}, env), env);
   assert.notEqual(member.status, 403);
   assert.notEqual(member.status, 302);
 });
@@ -146,7 +146,8 @@ test('an unexpected failure becomes a 500 page with a code-only log', async (t) 
   oauth.helpers.beginConsent = async () => {
     throw new TypeError('kv down: secret detail');
   };
-  const response = await route(await signedRequest('/authorize', COUNSEL), fakeEnv(oauth), { verifyKeys });
+  const oauthEnv = fakeEnv(oauth);
+  const response = await route(await signedRequest('/authorize', COUNSEL, {}, oauthEnv), oauthEnv, { verifyKeys });
   assert.equal(response.status, 500);
   assert.deepEqual(error.mock.calls.map((call) => call.arguments), [['mcp_page_failed', 'TypeError']]);
 });

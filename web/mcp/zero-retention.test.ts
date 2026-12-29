@@ -21,7 +21,7 @@ test('a room set to zero retention refuses a consumer AI plan', async () => {
   const oauth = fakeOAuth();
   oauth.register(1); // dcr-1: Claude, on claude.ai's redirect, the way every consumer plan connects
   oauth.clients.push({ clientId: 'dcr-harvey', clientName: 'Harvey', redirectUris: [HARVEY_REDIRECT], tokenEndpointAuthMethod: 'none' });
-  const show = async (env: McpEnv, clientId: string, redirectUri: string) => handleAuthorize(await signedRequest(url(clientId, redirectUri), COUNSEL), env, deps);
+  const show = async (env: McpEnv, clientId: string, redirectUri: string) => handleAuthorize(await signedRequest(url(clientId, redirectUri), COUNSEL, {}, env), env, deps);
 
   // Off, as today: the consent page.
   assert.equal((await show(fakeEnv(oauth), 'dcr-1', CLAUDE_REDIRECT)).status, 200);
@@ -36,7 +36,7 @@ test('a room set to zero retention refuses a consumer AI plan', async () => {
   const begun = await show(fakeEnv(oauth), 'dcr-1', CLAUDE_REDIRECT);
   const handle = /__Host-oauth-consent=(\w+)/.exec(begun.headers.get('set-cookie') ?? '')![1]!;
   const body = new URLSearchParams({ [FIELDS.handle]: handle, [FIELDS.decision]: DECISIONS.approve });
-  assert.equal((await handleAuthorize(await signedRequest('/authorize', COUNSEL, { method: 'POST', body }), zdr, deps)).status, 403);
+  assert.equal((await handleAuthorize(await signedRequest('/authorize', COUNSEL, { method: 'POST', body }, zdr), zdr, deps)).status, 403);
   assert.ok(!oauth.names().includes('completeAuthorization'), 'no grant made');
 
   // A grant made before the setting fails at its next call, for every tool, before the cap counts.
@@ -66,7 +66,7 @@ test("a desktop app's shared client id, confirmed for one member, still refuses 
   oauth.clients.push({ clientId: 'dcr-desktop', clientName: 'Desktop', redirectUris: [LOOPBACK], tokenEndpointAuthMethod: 'none' });
   const room = (clients: string) => fakeEnv(oauth, { ...ZDR, AI_ZDR_CLIENTS: clients, MCP_REDIRECT_ALLOW: 'http://127.0.0.1' } as Partial<McpEnv>);
   const show = async (env: McpEnv, email: string, clientId: string) => {
-    const response = await handleAuthorize(await signedRequest(url(clientId, LOOPBACK), email), env, deps);
+    const response = await handleAuthorize(await signedRequest(url(clientId, LOOPBACK), email, {}, env), env, deps);
     if (response.status === 403) assert.match(await response.text(), /the room owner hasn&#39;t confirmed this app keeps nothing/);
     return response.status;
   };

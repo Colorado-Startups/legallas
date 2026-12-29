@@ -129,10 +129,10 @@ test('full cross-worker handoff: web issues ML-DSA-65 form -> mcp POST /handoff 
   const returnTo = extractHidden(html, 'return_to');
   assert.equal(returnTo, AUTHORIZE);
 
-  // 2. legallas-mcp POST /handoff verifies ML-DSA-65 assertion, sets __Host- cookie, redirects to /authorize.
+  // 2. legallas-mcp POST /handoff verifies Origin + ML-DSA-65 assertion, sets __Host- cookie, redirects to /authorize.
   const handoffBody = new URLSearchParams({ assertion, return_to: returnTo });
   const handoffRes = await route(
-    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', body: handoffBody }),
+    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', headers: { origin: ROOM_ORIGIN }, body: handoffBody }),
     mcpEnv,
     { verifyKeys, now: () => now },
   );
@@ -143,11 +143,29 @@ test('full cross-worker handoff: web issues ML-DSA-65 form -> mcp POST /handoff 
 
   // 3. Replaying the same assertion (jti) is rejected with 403.
   const replayRes = await handleHandoff(
-    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', body: handoffBody }),
+    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', headers: { origin: ROOM_ORIGIN }, body: handoffBody }),
     mcpEnv,
     { verifyKeys, now },
   );
   assert.equal(replayRes.status, 403);
+
+  // 3b. Direct X-CS-Verified-Session header on gated routes is ignored/rejected (cannot bypass jti or revocation).
+  const directHeaderRes = await handleAuthorize(
+    new Request(`${MCP_ORIGIN}${AUTHORIZE}`, { headers: { 'X-CS-Verified-Session': assertion } }),
+    mcpEnv,
+    { verifyKeys, now: () => now },
+  );
+  assert.equal(directHeaderRes.status, 302);
+  const directHeaderPost = await handleAuthorize(
+    new Request(`${MCP_ORIGIN}/authorize`, {
+      method: 'POST',
+      headers: { 'X-CS-Verified-Session': assertion },
+      body: new URLSearchParams({ handle: 'h1', decision: 'approve' }),
+    }),
+    mcpEnv,
+    { verifyKeys, now: () => now },
+  );
+  assert.equal(directHeaderPost.status, 403);
 
   // 4. Subsequent GET /authorize and POST /authorize succeed with the exchanged cookie.
   const shown = await handleAuthorize(
@@ -243,7 +261,7 @@ test('GET /api/auth/mcp-handoff enforces auth, invite-only, MFA, and safe return
   }
 });
 
-test('POST /handoff rejects open redirects, non-POST methods, and missing active session', async (t) => {
+test('POST /handoff rejects missing/wrong Origin, open redirects, non-POST methods, and missing active session', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const { mcpEnv, now } = await sharedRoom();
 
@@ -251,8 +269,18 @@ test('POST /handoff rejects open redirects, non-POST methods, and missing active
   assert.equal(getRes.status, 405);
 
   const valid = await handoffToken(COUNSEL, { mfaVerified: true });
+  for (const origin of [null, 'https://evil.example', MCP_ORIGIN]) {
+    const headers = origin ? { origin } : {};
+    const badOrigin = await handleHandoff(
+      new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', headers, body: new URLSearchParams({ assertion: valid, return_to: '/connections' }) }),
+      mcpEnv,
+      { verifyKeys, now },
+    );
+    assert.equal(badOrigin.status, 403, String(origin));
+  }
+
   const badDest = await handleHandoff(
-    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', body: new URLSearchParams({ assertion: valid, return_to: 'https://evil.example/cb' }) }),
+    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', headers: { origin: ROOM_ORIGIN }, body: new URLSearchParams({ assertion: valid, return_to: 'https://evil.example/cb' }) }),
     mcpEnv,
     { verifyKeys, now },
   );
@@ -260,7 +288,7 @@ test('POST /handoff rejects open redirects, non-POST methods, and missing active
 
   // Valid assertion for a member with no active D1 session row fails closed with 403.
   const noSession = await handleHandoff(
-    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', body: new URLSearchParams({ assertion: valid, return_to: '/connections' }) }),
+    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', headers: { origin: ROOM_ORIGIN }, body: new URLSearchParams({ assertion: valid, return_to: '/connections' }) }),
     mcpEnv,
     { verifyKeys, now },
   );

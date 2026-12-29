@@ -14,7 +14,6 @@ import {
 } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
 import {
   importKeyringFromJwks,
-  VERIFIED_SESSION_HEADER,
 } from '@colorado-startups/post-quantum-encrypted-logins/federation';
 import { findMember, LOCAL_HOSTS } from '../worker/auth.ts';
 import { normalizeEmail } from '../worker/email.ts';
@@ -33,10 +32,11 @@ import { htmlResponse, renderMessage } from './pages/index.ts';
 export const MCP_AUTH_COOKIE = `__Host-${STORED_NAME}-mcp-auth`;
 /** Lifetime (seconds) of the exchanged MCP handoff session cookie. */
 export const MCP_HANDOFF_SESSION_TTL_SECONDS = 600;
+/** KV prefix for exchanged MCP handoff session records (value keyed by SHA-256 hex of cookie). */
+export const HANDOFF_SESSION_PREFIX = `${STORED_NAME}-mcp-auth:`;
 
 const HANDOFF_JTI_PREFIX = `${STORED_NAME}-handoff-jti:`;
 const HANDOFF_JTI_TTL_SECONDS = 120;
-const HANDOFF_SESSION_PREFIX = `${STORED_NAME}-mcp-auth:`;
 const MAX_HANDOFF_BODY_BYTES = 16_384;
 const KID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const JTI_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
@@ -176,8 +176,10 @@ function handoffMessage(status: number, title: string, message: string, links?: 
 
 /**
  * Resolves the caller identity for gated `legallas-mcp` routes (`/authorize`, `/connections`,
- * `/admin/clients`). Accepts localhost dev identity, `X-CS-Verified-Session` ML-DSA-65 v2
- * assertions, or `MCP_AUTH_COOKIE` backed by OAUTH_KV and a live D1 `member_sessions` row.
+ * `/admin/clients`). Accepts localhost dev identity or `MCP_AUTH_COOKIE` exchanged via
+ * `POST /handoff` and re-checked against OAUTH_KV and a live D1 `member_sessions` row.
+ * Direct assertion headers are never accepted on gated routes (prevents `jti` replay and
+ * live-session revocation bypass).
  */
 export async function resolveMcpIdentity(
   request: Request,
@@ -186,40 +188,12 @@ export async function resolveMcpIdentity(
 ): Promise<McpIdentityResolution> {
   const url = new URL(request.url);
   const now = opts.now ?? new Date();
-  const nowSeconds = Math.floor(now.getTime() / 1000);
   const nowIso = now.toISOString();
 
   if (env.ALLOW_DEV_IDENTITY === '1' && LOCAL_HOSTS.has(url.hostname)) {
     const email = normalizeEmail(env.DEV_IDENTITY_EMAIL);
     if (!email) return { kind: 'refused', code: 'DEV_IDENTITY_MISSING' };
     return { kind: 'authenticated', identity: { email, memberId: null, secondFactor: null } };
-  }
-
-  const headerToken = request.headers.get(VERIFIED_SESSION_HEADER);
-  if (headerToken !== null) {
-    const verifyKeys = await resolveVerifyKeys(env, opts.verifyKeys);
-    const verified = await verifyMcpHandoffAssertion(headerToken, verifyKeys, {
-      issuer: ROOM_ORIGIN,
-      audience: MCP_ORIGIN,
-      nowSeconds,
-    });
-    if (!verified.ok) {
-      console.warn('mcp_handoff_refused', verified.code);
-      return { kind: 'refused', code: verified.code };
-    }
-    const email = normalizeEmail(verified.claims.email);
-    if (!email) {
-      console.warn('mcp_handoff_refused', 'INVALID_CLAIMS');
-      return { kind: 'refused', code: 'INVALID_CLAIMS' };
-    }
-    return {
-      kind: 'authenticated',
-      identity: {
-        email,
-        memberId: verified.claims.sub,
-        secondFactor: verified.claims.scopes?.includes(MFA_VERIFIED_SCOPE) === true,
-      },
-    };
   }
 
   let clearCookie = false;
@@ -304,6 +278,16 @@ export async function handleHandoff(
 ): Promise<Response> {
   if (request.method !== 'POST') {
     return new Response(null, { status: 405, headers: { allow: 'POST' } });
+  }
+  const url = new URL(request.url);
+  const origin = request.headers.get('origin');
+  const allowedOrigin =
+    env.ALLOW_DEV_IDENTITY === '1' && LOCAL_HOSTS.has(url.hostname)
+      ? origin === url.origin || origin === ROOM_ORIGIN
+      : origin === ROOM_ORIGIN;
+  if (!allowedOrigin) {
+    console.warn('mcp_handoff_refused', 'BAD_ORIGIN');
+    return handoffMessage(403, 'Sign in first', 'Start again from your AI app.');
   }
   const rawBody = await readBodyCapped(request, MAX_HANDOFF_BODY_BYTES);
   if (rawBody === null) {
