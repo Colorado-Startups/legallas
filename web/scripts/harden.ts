@@ -477,8 +477,25 @@ async function pqAuthRow(ctx: Context): Promise<Row> {
     }
     if (mcpScript) {
       const names = await secretNames(ctx.api, ctx.account, mcpScript);
+      const hasNonEmptyVerifyKeysVar = (name: string): boolean => {
+        const raw = str(ctx.mcpVars?.[name]).trim();
+        if (!raw) return false;
+        if (raw.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(raw) as { keys?: unknown };
+            return Array.isArray(parsed.keys) && parsed.keys.some((k) => k !== null && typeof k === 'object' && typeof (k as { kid?: unknown }).kid === 'string');
+          } catch {
+            return false;
+          }
+        }
+        return raw.split(',').some((entry) => {
+          const trimmed = entry.trim();
+          const idx = trimmed.indexOf(':');
+          return idx > 0 && idx < trimmed.length - 1;
+        });
+      };
       const hasVerifyKeys = (name: string) =>
-        str(ctx.mcpVars?.[name]).trim() !== '' || names.has(name);
+        hasNonEmptyVerifyKeysVar(name) || names.has(name);
       const missing = REQUIRED_MCP_PQ_SECRETS.filter((name) => !hasVerifyKeys(name));
       const forbidden = FORBIDDEN_MCP_PQ_SECRETS.filter((name) => names.has(name));
       if (missing.length > 0) issues.push(`mcp missing verify keys (${missing.join(', ')})`);

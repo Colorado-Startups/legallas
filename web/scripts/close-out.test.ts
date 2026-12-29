@@ -285,6 +285,16 @@ test('--revoke closes the matter and ends every way in, recording each', async (
   assert.equal(room.count('SELECT COUNT(*) AS n FROM matter_close'), 1);
 });
 
+test('--revoke succeeds on a pre-0035 database without PQ Auth tables', async () => {
+  const room = fixtureRoom();
+  room.sqlite.exec('DROP TABLE member_oauth_identities; DROP TABLE member_webauthn_challenges; DROP TABLE member_auth_tokens; DROP TABLE member_sessions;');
+  room.answers.push('revoke legallas');
+  await revoke(room.host, ROOM, room.io);
+  assert.equal(room.count('SELECT COUNT(*) AS n FROM members'), 0);
+  assert.equal(room.count('SELECT COUNT(*) AS n FROM room_members WHERE revoked_at IS NULL'), 0);
+  assert.equal(room.count('SELECT COUNT(*) AS n FROM sync_tokens WHERE revoked_at IS NULL'), 0);
+});
+
 test('--export writes every table but sign-ins and the audit log from its first row, purged copies included, each hashed', async () => {
   const room = fixtureRoom();
   // A sweep purged the first two rows: their copy is in the files bucket, the room's log carries on from its chain.

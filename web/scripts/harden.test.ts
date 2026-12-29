@@ -71,6 +71,8 @@ function fakeFetch(world: World, calls: Call[]): typeof fetch {
   }) as typeof fetch;
 }
 
+const VALID_VERIFY_KEYS = '{"keys":[{"kty":"AKP","alg":"ML-DSA-65","use":"sig","kid":"k1","pub":"pub"}]}';
+
 function context(world: World, calls: Call[] = [], extra: Partial<Context> = {}): Context {
   return {
     api: cloudflareApi(async () => TOKEN, fakeFetch(world, calls)),
@@ -84,7 +86,7 @@ function context(world: World, calls: Call[] = [], extra: Partial<Context> = {})
       mcpScript: 'legallas-mcp',
     },
     backupBucket: BUCKET,
-    mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' },
+    mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: VALID_VERIFY_KEYS, RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' },
     rules,
     now: NOW,
     ...extra,
@@ -125,11 +127,13 @@ test('each row drifts on its own setting: exit 1', async () => {
     for (const other of KEYS.filter((k) => k !== key)) assert.equal(rows[other]!.status, 'pass', `${key} changed ${other}`);
     assert.equal(exitCode(Object.values(rows)), 1);
   }
-  const warn = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '' } })));
+  const warn = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: VALID_VERIFY_KEYS, RETAIN_SIGNINS_DAYS: '' } })));
   assert.equal(warn.retention!.status, 'warn');
   assert.equal(exitCode(Object.values(warn)), 0, 'a warning alone does not fail');
-  const mcpNoMfa = byKey(await checkAll(context(passing(), [], { mcpVars: { PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  const mcpNoMfa = byKey(await checkAll(context(passing(), [], { mcpVars: { PQ_VERIFY_KEYS_V2: VALID_VERIFY_KEYS, RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
   assert.equal(mcpNoMfa.pq_auth!.status, 'drift');
+  const emptyKeyring = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(emptyKeyring.pq_auth!.status, 'drift');
   const verifyKeySecret = passing();
   verifyKeySecret[`GET ${A}/workers/scripts/legallas-mcp/secrets`] = [{ name: 'PQ_VERIFY_KEYS_V2' }];
   const withSecretKey = byKey(await checkAll(context(verifyKeySecret, [], { mcpVars: { REQUIRE_MFA: '1', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));

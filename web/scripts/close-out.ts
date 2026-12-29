@@ -238,11 +238,23 @@ export function oauthKeys(keys: readonly string[]): { grants: { key: string; use
   return { grants, tokens, clients };
 }
 
+const PQ_AUTH_TABLES = ['member_sessions', 'member_auth_tokens', 'member_webauthn_challenges', 'member_oauth_identities'] as const;
+
+async function hasPqAuthTables(host: CloseOutHost): Promise<boolean> {
+  const [row] = await host.query(
+    `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${PQ_AUTH_TABLES.map((t) => `'${t}'`).join(', ')})`,
+  );
+  const count = n(row?.n);
+  if (count === 0) return false;
+  if (count === PQ_AUTH_TABLES.length) return true;
+  throw new Refused('This database has a partial migration 0035 (PQ Auth). Run npm run db:migrate first. Nothing was changed.');
+}
+
 /**
  * What --revoke writes, every statement guarded by NO_HOLD_SQL: the close, one ai_disconnect row per grant, then
- * room invitations, sync tokens, PQ Auth sessions/tokens/challenges/OAuth links, and members end.
+ * room invitations, sync tokens, optional PQ Auth sessions/tokens/challenges/OAuth links, and members end.
  */
-export function revokeStatements(now: Date, grantUsers: readonly string[]): string[] {
+export function revokeStatements(now: Date, grantUsers: readonly string[], includePqAuth = true): string[] {
   const ts = sqlLiteral(now.toISOString());
   const actor = sqlLiteral(ACTOR);
   return [
@@ -251,10 +263,14 @@ export function revokeStatements(now: Date, grantUsers: readonly string[]): stri
     `INSERT INTO access_events (actor, action, room_id, grant_id, subject_email) SELECT ${actor}, 'grant_revoked', room_id, id, email FROM room_members WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
     `UPDATE room_members SET revoked_at = ${ts}, revoked_by = ${actor} WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
     `UPDATE sync_tokens SET revoked_at = ${ts} WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
-    `DELETE FROM member_sessions WHERE ${NO_HOLD_SQL};`,
-    `DELETE FROM member_auth_tokens WHERE ${NO_HOLD_SQL};`,
-    `DELETE FROM member_webauthn_challenges WHERE ${NO_HOLD_SQL};`,
-    `DELETE FROM member_oauth_identities WHERE ${NO_HOLD_SQL};`,
+    ...(includePqAuth
+      ? [
+          `DELETE FROM member_sessions WHERE ${NO_HOLD_SQL};`,
+          `DELETE FROM member_auth_tokens WHERE ${NO_HOLD_SQL};`,
+          `DELETE FROM member_webauthn_challenges WHERE ${NO_HOLD_SQL};`,
+          `DELETE FROM member_oauth_identities WHERE ${NO_HOLD_SQL};`,
+        ]
+      : []),
     `DELETE FROM members WHERE ${NO_HOLD_SQL};`,
   ];
 }
@@ -299,6 +315,7 @@ export async function survey(host: CloseOutHost, room: RoomResources, io: Io): P
 /** --revoke: closes the matter and ends every way in. Re-runnable: each statement does only what is left. */
 export async function revoke(host: CloseOutHost, room: RoomResources, io: Io): Promise<void> {
   await refuseUnderHold(host, 'revoke');
+  const includePqAuth = await hasPqAuthTables(host);
   const before = await accessCounts(host);
   const keys = room.oauthKv ? ((await host.listKeys(room.oauthKv)) ?? []) : [];
   const oauth = oauthKeys(keys);
@@ -309,7 +326,7 @@ export async function revoke(host: CloseOutHost, room: RoomResources, io: Io): P
   );
   await refuseUnderHold(host, 'revoke');
   // The database first: every request and tool call re-reads members, so access ends here. Then the AI connections' tokens.
-  await host.execute(revokeStatements(io.now(), oauth.grants.map((grant) => grant.user)));
+  await host.execute(revokeStatements(io.now(), oauth.grants.map((grant) => grant.user), includePqAuth));
   const after = await accessCounts(host);
   if (after.members > 0) throw new Refused('A legal hold started during the run: members were kept. Nothing else was changed.');
   const oauthGone = [...oauth.grants.map((grant) => grant.key), ...oauth.tokens];
