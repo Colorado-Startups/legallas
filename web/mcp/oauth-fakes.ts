@@ -28,7 +28,7 @@ const keys = await generateMlDsa65KeyPair(true);
 const otherKeys = await generateMlDsa65KeyPair(true);
 export const testSigningSeed = await exportMlDsa65PrivateSeed(keys.privateKey);
 export const verifyKeys: readonly MlDsa65VerifyKey[] = [{ kid: TEST_PQ_KID, publicKey: keys.publicKey }];
-export const verifyKeysJson = JSON.stringify(await buildFederationJwks(verifyKeys));
+export const verifyKeysJson = JSON.stringify(await buildFederationJwks({ mlDsa65Keys: verifyKeys }));
 
 /** An ML-DSA-65 `X-CS-Verified-Session` handoff assertion for `email`, signed by the test room unless `forged`. */
 export async function handoffToken(

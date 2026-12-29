@@ -80,11 +80,19 @@ async function sharedRoom(overrides: { web?: Record<string, unknown>; mcp?: Reco
   return { db, sqlite, oauth, webEnv, mcpEnv, ctx, now, issueWebSession };
 }
 
+const HTML_ENTITIES: Readonly<Record<string, string>> = {
+  '&amp;': '&',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&lt;': '<',
+  '&gt;': '>',
+};
+
 function extractHidden(html: string, name: string): string {
   const re = new RegExp(`name="${name}" value="([^"]+)"`);
   const match = re.exec(html);
   assert.ok(match, `missing hidden input ${name}`);
-  return match[1]!.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>');
+  return match[1]!.replace(/&(?:amp|quot|#39|lt|gt);/g, (entity) => HTML_ENTITIES[entity] ?? entity);
 }
 
 function extractSetCookie(res: Response, name: string): string | null {
@@ -114,9 +122,9 @@ test('full cross-worker handoff: web issues ML-DSA-65 form -> mcp POST /handoff 
   );
   assert.equal(webRes.status, 200);
   assert.equal(webRes.headers.get('referrer-policy'), 'strict-origin');
-  assert.match(webRes.headers.get('content-security-policy') ?? '', new RegExp(`form-action ${MCP_ORIGIN}`));
+  assert.ok((webRes.headers.get('content-security-policy') ?? '').includes(`form-action ${MCP_ORIGIN}`));
   const html = await webRes.text();
-  assert.match(html, new RegExp(`action="${MCP_ORIGIN}/handoff"`));
+  assert.ok(html.includes(`action="${MCP_ORIGIN}/handoff"`));
   const assertion = extractHidden(html, 'assertion');
   const returnTo = extractHidden(html, 'return_to');
   assert.equal(returnTo, AUTHORIZE);

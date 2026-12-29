@@ -207,10 +207,15 @@ export async function resolveMcpIdentity(
       console.warn('mcp_handoff_refused', verified.code);
       return { kind: 'refused', code: verified.code };
     }
+    const email = normalizeEmail(verified.claims.email);
+    if (!email) {
+      console.warn('mcp_handoff_refused', 'INVALID_CLAIMS');
+      return { kind: 'refused', code: 'INVALID_CLAIMS' };
+    }
     return {
       kind: 'authenticated',
       identity: {
-        email: verified.claims.email,
+        email,
         memberId: verified.claims.sub,
         secondFactor: verified.claims.scopes?.includes(MFA_VERIFIED_SCOPE) === true,
       },
@@ -285,7 +290,7 @@ async function readBodyCapped(request: Request, maxBytes: number): Promise<strin
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder('utf-8', { fatal: false }).decode(merged);
+  return new TextDecoder('utf-8').decode(merged);
 }
 
 /**
@@ -338,7 +343,11 @@ export async function handleHandoff(
   }
   await env.OAUTH_KV.put(jtiKey, '1', { expirationTtl: HANDOFF_JTI_TTL_SECONDS });
 
-  const email = verified.claims.email;
+  const email = normalizeEmail(verified.claims.email);
+  if (!email) {
+    console.warn('mcp_handoff_refused', 'INVALID_CLAIMS');
+    return handoffMessage(403, 'Sign in first', 'Your sign-in assertion could not be verified. Start again from your AI app.');
+  }
   const memberId = verified.claims.sub;
   const live = await readLiveSessionMfa(env.DB, memberId, nowIso);
   if (!live.active) {
