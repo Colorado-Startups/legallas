@@ -208,7 +208,7 @@ test('issueMcpHandoffAssertion and public-key-only verifyMcpHandoffAssertion enf
   );
   assert.equal((await verifyMcpHandoffAssertion(wrongScope, publicKeys, { issuer: ROOM_ISSUER, audience: MCP_AUD, nowSeconds })).ok, false);
 
-  const hmacKey = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const hmacKey = (await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKey;
   const legacyV1 = await issueVerifiedMemberAssertionV1Legacy(
     { sub: 'm1', iss: ROOM_ISSUER, aud: MCP_AUD, emailVerified: true, email: 'owner@firm.example', scopes: ['mcp:authorize'] },
     { kid: 'room-v1', secret: hmacKey },
