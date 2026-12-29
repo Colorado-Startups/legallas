@@ -609,18 +609,34 @@ function safeNextPath(raw) {
 const params = new URLSearchParams(window.location.search);
 if (backLink) backLink.href = safeNextPath(params.get('next'));
 for (const logoutForm of document.querySelectorAll('form[action="/api/auth/logout"]')) {
-  logoutForm.addEventListener('submit', () => {
-    try {
-      if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
-        void indexedDB.databases().then((dbs) => {
-          for (const db of dbs) {
-            if (db.name && db.name.endsWith('-chat')) indexedDB.deleteDatabase(db.name);
-          }
-        }).catch(() => undefined);
-      }
-    } catch {
-      // ignore storage errors during logout
-    }
+  logoutForm.addEventListener('submit', (event) => {
+    if (logoutForm.dataset.clearing === 'done') return;
+    if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') return;
+    event.preventDefault();
+    if (logoutForm.dataset.clearing === 'pending') return;
+    logoutForm.dataset.clearing = 'pending';
+    const clear = indexedDB
+      .databases()
+      .then((dbs) => {
+        const removals = dbs
+          .filter((db) => db.name && db.name.endsWith('-chat'))
+          .map(
+            (db) =>
+              new Promise((resolve) => {
+                const req = indexedDB.deleteDatabase(db.name);
+                req.onsuccess = () => resolve();
+                req.onerror = () => resolve();
+                req.onblocked = () => resolve();
+              }),
+          );
+        return Promise.all(removals);
+      })
+      .catch(() => undefined);
+    const timeout = new Promise((resolve) => setTimeout(resolve, 400));
+    void Promise.race([clear, timeout]).finally(() => {
+      logoutForm.dataset.clearing = 'done';
+      logoutForm.submit();
+    });
   });
 }
 if (params.get('linked')) showMessage(`Linked ${PROVIDER_LABELS[params.get('linked')] ?? params.get('linked')}.`, 'success');

@@ -790,7 +790,7 @@ export async function handleAuthRoute(
       return webauthn.handleListPasskeys(request, authEnv);
     }
     const hasFactor = await hasEnrolledStrongFactor(env, auth.session.memberId);
-    if (!auth.mfaSatisfied && hasFactor) {
+    if ((!auth.session.sessionMfaMethod || !auth.session.mfaVerifiedAt) && hasFactor) {
       return jsonResponse({ error: 'mfa_required' }, 403);
     }
     if (path === '/api/auth/passkey/register/options') {
@@ -916,7 +916,10 @@ export async function handleAuthRoute(
         .bind(auth.session.memberId)
         .first<{ ok: number }>();
       const allowEmailFallback =
-        !mfaRequired(env) || (Boolean(verifiedTotp) && Boolean(env.RESEND_API_KEY?.trim()));
+        !mfaRequired(env) ||
+        (Boolean(verifiedTotp) &&
+          Boolean(env.PQ_KEM_PRIVATE_SEED_V1?.trim()) &&
+          Boolean(env.RESEND_API_KEY?.trim()));
       const unlinked = await unlinkOAuthIdentity(oauthEnv.DB, auth.session.memberId, body.data.identity_id, {
         allowPasskeyAsFallback: true,
         allowEmailMagicLinkFallback: allowEmailFallback,
