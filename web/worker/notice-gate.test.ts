@@ -85,7 +85,7 @@ test('the notice page shows A3 in full, the privilege block, a required tick and
   assert.ok(html.includes('<section class="door-help" id="privilege">') && html.includes('<a href="#privilege">Read more</a>'));
   assert.ok(html.includes(`<input type="checkbox" name="tick" value="1" required> ${inlineHtml(NOTICE_TICK)}`));
   assert.ok(html.includes(`name="version" value="${NOTICE_VERSION}"`) && html.includes('name="next" value="/ask/"'));
-  assert.ok(html.includes('href="/cdn-cgi/access/logout">Sign out</a>'));
+  assert.ok(html.includes('action="/api/auth/logout"'));
   assert.ok(!html.includes('<script'), 'no room script before the tick');
 });
 
@@ -120,7 +120,7 @@ test('the tick records the version and date per member, then the room opens; a n
   assert.equal(await (await as(OWNER, '/documents/')).text(), '<html>APP-SHELL</html>');
   const again = await (await as(OWNER, NOTICE_PATH)).text();
   assert.match(again, /You ticked this notice on \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\./);
-  assert.ok(!again.includes('<form'), 'read-only once ticked');
+  assert.ok(!again.includes('name="tick"'), 'read-only once ticked (no tick form)');
   assert.equal((await as(COUNSEL, '/documents/')).status, 303, 'each member ticks for themselves');
 
   // The words change: the room's rows hold an older version only, so the member is held back again.

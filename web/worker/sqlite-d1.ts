@@ -39,12 +39,27 @@ class Statement {
     return { results: rows.map((row) => ({ ...row }) as T), success: true, meta: {} };
   }
 
-  runSync(): { success: true; meta: { changes: number; last_row_id: number } } {
-    const result = this.db.prepare(this.sql).run(...(this.args as SQLInputValue[]));
-    return { success: true, meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+  runSync(): { success: true; results: Record<string, unknown>[]; meta: { changes: number; last_row_id: number } } {
+    const compiled = this.db.prepare(this.sql);
+    if (/\bRETURNING\b/i.test(this.sql) || /^\s*(?:SELECT|WITH|PRAGMA)\b/i.test(this.sql)) {
+      const rows = compiled.all(...(this.args as SQLInputValue[])) as Record<string, unknown>[];
+      const changed = (this.db.prepare('SELECT changes() AS n').get() as { n: number } | undefined)?.n ?? rows.length;
+      const lastId = (this.db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number } | undefined)?.id ?? 0;
+      return {
+        success: true,
+        results: rows.map((row) => ({ ...row })),
+        meta: { changes: Number(changed), last_row_id: Number(lastId) },
+      };
+    }
+    const result = compiled.run(...(this.args as SQLInputValue[]));
+    return {
+      success: true,
+      results: [],
+      meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) },
+    };
   }
 
-  async run(): Promise<{ success: true; meta: { changes: number; last_row_id: number } }> {
+  async run(): Promise<{ success: true; results: Record<string, unknown>[]; meta: { changes: number; last_row_id: number } }> {
     return this.runSync();
   }
 }

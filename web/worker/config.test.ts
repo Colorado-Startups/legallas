@@ -267,8 +267,8 @@ test('the example is the room\'s own config apart from the fields a room fills i
   assert.deepEqual(product(example.config), product(readWranglerConfig('wrangler', false).config));
   assert.ok(PACKAGE_BLOCKS.every((key) => key in example.config), 'the example declares the research Durable Object: the product\'s entry exports it');
   assert.equal(example.config.main, './worker/entry-pro.ts', 'the product\'s entry: the full product, Ask included');
-  // Filled in, the example fails closed: no Access team or AUD means every request is refused.
-  assert.deepEqual([example.config.vars.TEAM_DOMAIN, example.config.vars.ACCESS_AUD], ['', '']);
+  // legallas-web uses self-hosted PQ auth in the example; legacy Access vars are absent from wrangler.example.jsonc.
+  assert.deepEqual([example.config.vars.TEAM_DOMAIN, example.config.vars.ACCESS_AUD], [undefined, undefined]);
   // And Groq stays off: a room confirms its own Groq organization's Zero Data Retention.
   assert.deepEqual(example.config.vars.ASK_GROQ, { enabled: false, zdr_confirmed: false, eval_runs: [] });
   // And so does the room's own model host: Ask runs on Workers AI until a room describes, confirms and evaluates one.

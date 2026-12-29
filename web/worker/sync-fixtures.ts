@@ -7,6 +7,8 @@ import type { Env } from './env.ts';
 import { testDb, type TestDb } from './sqlite-d1.ts';
 
 export const CLIENT = 'client-one.access';
+export const SYNC_TOKEN = `lgsync_${'s'.repeat(32)}`;
+export const SYNC_TOKEN_HASH = createHash('sha256').update(SYNC_TOKEN).digest('hex');
 export const OWNER = 'founder@example.test';
 export const NOW = '2026-11-01T12:00:00.000Z';
 export const ORIGIN = 'https://room.example.test';
@@ -151,7 +153,7 @@ export interface SyncRoom extends TestDb {
 export function syncRoom(overrides: Partial<Env> = {}): SyncRoom {
   const { db, sqlite } = testDb();
   sqlite.exec(`INSERT INTO members (email, role) VALUES ('${OWNER}', 'owner'), ('counsel@example.test', 'counsel')`);
-  sqlite.exec(`INSERT INTO sync_tokens (client_id, owner_email) VALUES ('${CLIENT}', '${OWNER}')`);
+  sqlite.exec(`INSERT INTO sync_tokens (client_id, owner_email, token_hash, scope) VALUES ('${CLIENT}', '${OWNER}', '${SYNC_TOKEN_HASH}', 'sync')`);
   const files = new FakeBucket();
   const index = new FakeBucket();
   const jobs: unknown[] = [];
@@ -168,10 +170,7 @@ export function syncRoom(overrides: Partial<Env> = {}): SyncRoom {
       },
     },
     ASSETS: { fetch: async () => new Response('shell') },
-    TEAM_DOMAIN: 'https://team.example.test',
-    ACCESS_AUD: 'people-aud',
     SYNC_ENDPOINTS: '1',
-    SYNC_ACCESS_AUD: 'sync-aud',
     ...overrides,
   } as unknown as Env;
   return { db, sqlite, env, files, index, jobs };

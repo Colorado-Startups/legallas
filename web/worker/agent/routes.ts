@@ -43,9 +43,11 @@ export interface ResearchRpc {
 const MAX_TURN_BODY_BYTES = 16_384;
 
 function identityFor(c: RequestContext): ForwardedIdentity {
+  const parsedExp = c.sessionExpiresAt ? Date.parse(c.sessionExpiresAt) : NaN;
+  const exp = Number.isFinite(parsedExp) ? Math.floor(parsedExp / 1000) : sessionExp(c.request);
   return {
     email: c.member.email,
-    exp: sessionExp(c.request),
+    exp,
     local: isLocalRequest(c.request),
     ip: c.request.headers.get('CF-Connecting-IP'),
     userAgent: c.request.headers.get('User-Agent'),

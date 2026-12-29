@@ -1,107 +1,129 @@
 // SPDX-License-Identifier: Apache-2.0
-// Run with `npm test` (Node's built-in test runner; Node runs TypeScript directly).
-import { test } from 'node:test';
+// Tests for worker/auth.ts after the PQ-Auth-2 cutover (self-hosted cs_session + scoped sync bearer tokens).
 import assert from 'node:assert/strict';
-import { SignJWT, generateKeyPair, type CryptoKey } from 'jose';
-import { canPerform, findMember, isRole, verifyAccess, verifyAccessIdentity, type Action } from './auth.ts';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { sha256Hex } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
+import {
+  canPerform,
+  findMember,
+  hashSyncBearerToken,
+  isRole,
+  SYNC_TOKEN_PREFIX,
+  verifyRoomIdentity,
+  verifySyncToken,
+  type Action,
+} from './auth.ts';
 import type { Role } from './env.ts';
+import { PQ_SESSION_COOKIE } from './pq-auth.ts';
+import { testDb } from './sqlite-d1.ts';
 
-const TEAM = 'https://legallas-test.cloudflareaccess.com';
-const AUD = 'aud-tag-1';
-const env = { TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
 const ROOM = 'https://legallas.example.test/';
+const NOW = new Date('2026-12-29T00:00:00.000Z');
+const FUTURE = new Date('2026-12-30T00:00:00.000Z').toISOString();
+const PAST = new Date('2026-12-28T00:00:00.000Z').toISOString();
 
-const { publicKey, privateKey } = await generateKeyPair('RS256');
-const other = await generateKeyPair('RS256');
-const getKey = async () => publicKey;
-
-async function token(claims: Record<string, unknown> = {}, opts: { key?: CryptoKey; iss?: string; aud?: string; exp?: string } = {}) {
-  return new SignJWT({ email: 'Counsel@Firm.example', type: 'app', ...claims })
-    .setProtectedHeader({ alg: 'RS256' })
-    .setIssuer(opts.iss ?? TEAM)
-    .setAudience(opts.aud ?? AUD)
-    .setIssuedAt()
-    .setExpirationTime(opts.exp ?? '5m')
-    .sign(opts.key ?? privateKey);
+async function seedSession(
+  sqlite: ReturnType<typeof testDb>['sqlite'],
+  opts: { id: string; email: string; token: string; expiresAt?: string; verifiedAt?: string | null; mfaMethod?: string | null; mfaVerifiedAt?: string | null },
+) {
+  const nowIso = NOW.toISOString();
+  sqlite
+    .prepare('INSERT INTO community_members (id, email, email_verified_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(opts.id, opts.email, opts.verifiedAt === undefined ? nowIso : opts.verifiedAt, nowIso, nowIso);
+  sqlite
+    .prepare(
+      'INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at, session_mfa_method, mfa_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      await sha256Hex(opts.token),
+      opts.id,
+      nowIso,
+      opts.expiresAt ?? FUTURE,
+      nowIso,
+      opts.mfaMethod ?? null,
+      opts.mfaVerifiedAt ?? null,
+    );
 }
 
-const req = (jwt?: string, url = ROOM) =>
-  new Request(url, { headers: jwt ? { 'Cf-Access-Jwt-Assertion': jwt } : {} });
+const withCookie = (token?: string, url = ROOM) =>
+  new Request(url, { headers: token ? { cookie: `${PQ_SESSION_COOKIE}=${token}` } : {} });
 
-test('a valid Access JWT yields the normalized email', async () => {
-  assert.equal(await verifyAccess(req(await token()), env, getKey), 'counsel@firm.example');
+test('verifyRoomIdentity returns authenticated for a valid invited session cookie', async () => {
+  const { db, sqlite } = testDb();
+  sqlite.exec("INSERT INTO members (email, role, name) VALUES ('counsel@firm.example', 'counsel', 'Ada')");
+  const token = `${randomUUID()}${randomUUID()}`;
+  await seedSession(sqlite, { id: 'm1', email: 'counsel@firm.example', token, mfaMethod: 'passkey', mfaVerifiedAt: NOW.toISOString() });
+
+  const result = await verifyRoomIdentity(withCookie(token), { DB: db, ROOMS_ENABLED: '0', REQUIRE_MFA: '1' }, NOW);
+  assert.equal(result.status, 'authenticated');
+  if (result.status === 'authenticated') {
+    assert.equal(result.identity.email, 'counsel@firm.example');
+    assert.equal(result.identity.secondFactor, true);
+    assert.equal(result.identity.sessionMfaMethod, 'passkey');
+    assert.equal(result.identity.sub, 'm1');
+  }
 });
 
-test('a trailing slash on TEAM_DOMAIN still matches the issuer', async () => {
-  assert.equal(await verifyAccess(req(await token()), { ...env, TEAM_DOMAIN: `${TEAM}/` }, getKey), 'counsel@firm.example');
+test('verifyRoomIdentity fails closed for missing, expired, unverified, and uninvited sessions', async () => {
+  const { db, sqlite } = testDb();
+  sqlite.exec("INSERT INTO members (email, role) VALUES ('owner@firm.example', 'owner')");
+
+  const expiredToken = `${randomUUID()}${randomUUID()}`;
+  await seedSession(sqlite, { id: 'm1', email: 'owner@firm.example', token: expiredToken, expiresAt: PAST });
+  const unverifiedToken = `${randomUUID()}${randomUUID()}`;
+  await seedSession(sqlite, { id: 'm2', email: 'other@firm.example', token: unverifiedToken, verifiedAt: null });
+  const strangerToken = `${randomUUID()}${randomUUID()}`;
+  await seedSession(sqlite, { id: 'm3', email: 'stranger@outside.example', token: strangerToken });
+
+  const env = { DB: db, ROOMS_ENABLED: '0', REQUIRE_MFA: '0' };
+  assert.equal((await verifyRoomIdentity(withCookie(), env, NOW)).status, 'unauthenticated');
+  assert.equal((await verifyRoomIdentity(withCookie('short'), env, NOW)).status, 'unauthenticated');
+  assert.equal((await verifyRoomIdentity(withCookie(expiredToken), env, NOW)).status, 'unauthenticated');
+  assert.equal((await verifyRoomIdentity(withCookie(unverifiedToken), env, NOW)).status, 'unauthenticated');
+  assert.equal((await verifyRoomIdentity(withCookie(strangerToken), env, NOW)).status, 'not_invited');
 });
 
-test('one of several comma-separated audiences is enough', async () => {
-  assert.equal(await verifyAccess(req(await token()), { ...env, ACCESS_AUD: `other, ${AUD}` }, getKey), 'counsel@firm.example');
-});
+test('verifyRoomIdentity reports mfa_required when REQUIRE_MFA="1" and session lacks strong-factor proof', async () => {
+  const { db, sqlite } = testDb();
+  sqlite.exec("INSERT INTO members (email, role) VALUES ('owner@firm.example', 'owner')");
+  const token = `${randomUUID()}${randomUUID()}`;
+  await seedSession(sqlite, { id: 'm1', email: 'owner@firm.example', token });
 
-test('a missing token is rejected', async () => {
-  assert.equal(await verifyAccess(req(), env, getKey), null);
-});
-
-test('a token signed by another key (forged) is rejected', async () => {
-  assert.equal(await verifyAccess(req(await token({}, { key: other.privateKey })), env, getKey), null);
-});
-
-test('an unsigned (alg none) token is rejected', async () => {
-  const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const unsigned = `${b64({ alg: 'none' })}.${b64({ email: 'x@y.example', iss: TEAM, aud: AUD })}.`;
-  assert.equal(await verifyAccess(req(unsigned), env, getKey), null);
-});
-
-test('a wrong audience is rejected', async () => {
-  assert.equal(await verifyAccess(req(await token({}, { aud: 'someone-elses-app' })), env, getKey), null);
-});
-
-test('a wrong issuer is rejected', async () => {
-  assert.equal(await verifyAccess(req(await token({}, { iss: 'https://evil.cloudflareaccess.com' })), env, getKey), null);
-});
-
-test('an expired token is rejected', async () => {
-  assert.equal(await verifyAccess(req(await token({}, { exp: '-1m' })), env, getKey), null);
-});
-
-test('a token without an email (service token) is rejected', async () => {
-  assert.equal(await verifyAccess(req(await token({ email: undefined })), env, getKey), null);
-});
-
-test('empty TEAM_DOMAIN or ACCESS_AUD denies everything (fail closed)', async () => {
-  const jwt = await token();
-  assert.equal(await verifyAccess(req(jwt), { TEAM_DOMAIN: '', ACCESS_AUD: AUD }, getKey), null);
-  assert.equal(await verifyAccess(req(jwt), { TEAM_DOMAIN: TEAM, ACCESS_AUD: ' , ' }, getKey), null);
-});
-
-test('an unset TEAM_DOMAIN denies a token signed by the right key', async () => {
-  // Unset, not empty: given no issuer, jose checks none, so only the early return stops this token.
-  assert.equal(await verifyAccess(req(await token()), { ACCESS_AUD: AUD, TEAM_DOMAIN: undefined as unknown as string }, getKey), null);
-});
-
-test('an email claim that is not an email gives no identity', async () => {
-  assert.equal(await verifyAccessIdentity(req(await token({ email: 'not an email' })), env, getKey), null);
-});
-
-test('sub is kept only from 1 to 128 characters', async () => {
-  const subOf = async (sub: string) => (await verifyAccessIdentity(req(await token({ sub })), env, getKey))?.sub;
-  assert.equal(await subOf(''), null);
-  assert.equal(await subOf('s'.repeat(128)), 's'.repeat(128));
-  assert.equal(await subOf('s'.repeat(129)), null);
+  const res = await verifyRoomIdentity(withCookie(token), { DB: db, ROOMS_ENABLED: '0', REQUIRE_MFA: '1' }, NOW);
+  assert.equal(res.status, 'mfa_required');
 });
 
 test('the dev identity works only on localhost with ALLOW_DEV_IDENTITY=1', async () => {
-  const dev = { ...env, ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: 'Dev@Example.test' };
-  assert.equal(await verifyAccess(req(undefined, 'http://localhost:8789/'), dev, getKey), 'dev@example.test');
-  assert.equal(await verifyAccess(req(undefined, 'http://127.0.0.1:8789/'), dev, getKey), 'dev@example.test');
-  assert.equal(await verifyAccess(req(undefined, ROOM), dev, getKey), null, 'ignored on the real host');
-  assert.equal(
-    await verifyAccess(req(undefined, 'http://localhost:8789/'), { ...dev, ALLOW_DEV_IDENTITY: 'true' }, getKey),
-    null,
-    'only the exact value 1 enables it',
-  );
+  const { db } = testDb();
+  const dev = { DB: db, ROOMS_ENABLED: '0', REQUIRE_MFA: '1', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: 'Dev@Example.test' };
+  const local = await verifyRoomIdentity(withCookie(undefined, 'http://localhost:8789/'), dev, NOW);
+  assert.equal(local.status, 'authenticated');
+  if (local.status === 'authenticated') {
+    assert.equal(local.identity.email, 'dev@example.test');
+    assert.equal(local.identity.secondFactor, null);
+  }
+  assert.equal((await verifyRoomIdentity(withCookie(undefined, ROOM), dev, NOW)).status, 'unauthenticated');
+  assert.equal((await verifyRoomIdentity(withCookie(undefined, 'http://localhost:8789/'), { ...dev, ALLOW_DEV_IDENTITY: 'true' }, NOW)).status, 'unauthenticated');
+});
+
+test('verifySyncToken accepts only valid scoped bearer tokens and rejects person cookies', async () => {
+  const { db, sqlite } = testDb();
+  sqlite.exec("INSERT INTO members (email, role) VALUES ('owner@firm.example', 'owner'), ('counsel@firm.example', 'counsel')");
+  const goodToken = `${SYNC_TOKEN_PREFIX}${'a'.repeat(32)}`;
+  const counselToken = `${SYNC_TOKEN_PREFIX}${'b'.repeat(32)}`;
+  const revokedToken = `${SYNC_TOKEN_PREFIX}${'c'.repeat(32)}`;
+  sqlite.prepare('INSERT INTO sync_tokens (client_id, owner_email, token_hash, scope) VALUES (?, ?, ?, ?)').run('laptop-1', 'owner@firm.example', await hashSyncBearerToken(goodToken), 'sync');
+  sqlite.prepare('INSERT INTO sync_tokens (client_id, owner_email, token_hash, scope) VALUES (?, ?, ?, ?)').run('counsel-1', 'counsel@firm.example', await hashSyncBearerToken(counselToken), 'sync');
+  sqlite.prepare('INSERT INTO sync_tokens (client_id, owner_email, token_hash, scope, revoked_at) VALUES (?, ?, ?, ?, ?)').run('old-1', 'owner@firm.example', await hashSyncBearerToken(revokedToken), 'sync', NOW.toISOString());
+
+  const req = (headers: Record<string, string>) => new Request(`${ROOM}api/sync/state`, { headers });
+  assert.equal(await verifySyncToken(req({ Authorization: `Bearer ${goodToken}` }), { DB: db }), 'laptop-1');
+  assert.equal(await verifySyncToken(req({ Authorization: `Bearer ${goodToken}`, cookie: `${PQ_SESSION_COOKIE}=some-person-session-token` }), { DB: db }), null);
+  assert.equal(await verifySyncToken(req({ Authorization: `Bearer ${counselToken}` }), { DB: db }), null);
+  assert.equal(await verifySyncToken(req({ Authorization: `Bearer ${revokedToken}` }), { DB: db }), null);
+  assert.equal(await verifySyncToken(req({ Authorization: 'Bearer not-a-sync-token' }), { DB: db }), null);
+  assert.equal(await verifySyncToken(req({}), { DB: db }), null);
 });
 
 test('findMember returns the row or null, and null for a role the code does not know', async () => {
@@ -121,14 +143,11 @@ test('findMember returns the row or null, and null for a role the code does not 
   assert.deepEqual(await findMember(db, 'founder@example.test'), rows['founder@example.test']);
   assert.deepEqual(await findMember(db, 'ada@firm.example'), rows['ada@firm.example']);
   assert.equal(await findMember(db, 'stranger@example.test'), null);
-  assert.equal(await findMember(db, 'kin@mail.example'), null, 'the retired family role is no member');
-  assert.equal(await findMember(db, 'proto@example.test'), null, 'nor is a prototype name');
-  assert.match(boundSql, /WHERE email = \?1/, 'uses a bound parameter, never string concatenation');
+  assert.equal(await findMember(db, 'kin@mail.example'), null);
+  assert.equal(await findMember(db, 'proto@example.test'), null);
+  assert.match(boundSql, /WHERE email = \?1/);
 });
 
-// The role matrix: owners can do everything; counsel everything except reading the activity log and setting the company's
-// facts. Both may propose through their own AI and decide what it proposed. These are the only roles: the read-only family
-// role was retired (migration 0010).
 const MATRIX: Record<Role, Record<Action, boolean>> = {
   owner: {
     view: true, viewPrivileged: true, download: true, readComments: true, comment: true, resolve: true,
@@ -148,17 +167,13 @@ test('canPerform follows the role matrix', () => {
   }
 });
 
-test('canPerform has no family case: the retired role is allowed nothing, not even view', () => {
+test('canPerform has no family case and fails closed for unknown roles/actions', () => {
   for (const action of Object.keys(MATRIX.owner) as Action[]) {
     assert.equal(canPerform('family' as Role, action), false, action);
   }
   assert.deepEqual(['owner', 'counsel', 'family', 'constructor', '', null].map(isRole), [true, true, false, false, false, false]);
-});
-
-test('canPerform fails closed for an unknown role or action', () => {
   assert.equal(canPerform('intruder' as Role, 'view'), false);
   assert.equal(canPerform('owner', 'delete-everything' as Action), false);
-  // Prototype names must not slip through a plain object lookup.
   assert.equal(canPerform('constructor' as Role, 'view'), false);
   assert.equal(canPerform('owner', 'constructor' as Action), false);
   assert.equal(canPerform('__proto__' as Role, 'toString' as Action), false);

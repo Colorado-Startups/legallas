@@ -1,0 +1,212 @@
+/* Shared styles for self-hosted post-quantum /login/ and /security/ pages.
+   Standalone: loaded alongside /welcome/door.css, zero dependencies on /_astro/. */
+
+[hidden] {
+  display: none !important;
+}
+
+.auth-shell {
+  max-width: 30rem;
+}
+
+.auth-shell-wide {
+  max-width: 44rem;
+  text-align: left;
+  align-items: stretch;
+}
+
+.auth-card {
+  width: 100%;
+  margin-top: 1.5rem;
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  text-align: left;
+}
+
+.auth-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.auth-heading {
+  margin: 0 0 0.25rem;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.auth-subheading {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.auth-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.auth-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+}
+
+.auth-input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+  border-color: var(--forest);
+}
+
+.auth-code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.14em;
+}
+
+.auth-hint {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.auth-divider {
+  width: 100%;
+  height: 1px;
+  margin: 1.25rem 0;
+  border: 0;
+  background: var(--rule);
+}
+
+.auth-full {
+  width: 100%;
+}
+
+.auth-button-secondary {
+  background: var(--surface);
+  color: var(--forest);
+  border: 1px solid var(--forest);
+}
+
+.auth-button-secondary:hover {
+  background: #eff3f0;
+}
+
+.auth-button-danger {
+  background: var(--surface);
+  color: #8b2626;
+  border: 1px solid #c99292;
+}
+
+.auth-button-danger:hover {
+  background: #fdf2f2;
+}
+
+.auth-link {
+  color: var(--forest);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.auth-link-button {
+  appearance: none;
+  border: 0;
+  padding: 0.25rem 0;
+  background: transparent;
+  color: var(--forest);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.auth-link-button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.auth-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.auth-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-top: 1rem;
+}
+
+.auth-provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.auth-status {
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--forest);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.auth-status[data-tone='error'] {
+  border-left-color: #8b2626;
+  background: #fdf2f2;
+  color: #5b1818;
+}
+
+.auth-status[data-tone='success'] {
+  border-left-color: #1f5e3b;
+  background: #f1f7f3;
+}
+
+.door-button {
+  border: 0;
+  cursor: pointer;
+  font-family: var(--font-sans);
+}
+
+.door-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.auth-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  word-break: break-all;
+}

@@ -153,9 +153,10 @@ const assistantAttr = names.assistantName === DEFAULT_ASSISTANT_NAME ? undefined
               <a class="c-button c-button--quiet" href="/proposals/" aria-current={onProposals ? 'page' : undefined} data-proposals-link hidden>
                 Proposals
               </a>
+              <a class="c-button c-button--quiet" href="/security/" aria-current={path.startsWith('/security') ? 'page' : undefined}>Security</a>
               {/* Written into the bundle at release (scripts/notices.ts, docs/licences/NOTICE-draft.md). */}
               <a class="c-button c-button--quiet" href="/THIRD-PARTY-NOTICES.txt">Third-party notices</a>
-              <a class="c-button c-button--quiet" href="/cdn-cgi/access/logout">Sign out</a>
+              <a class="c-button c-button--quiet" href="/logout">Sign out</a>
             </div>
           </details>
         </div>

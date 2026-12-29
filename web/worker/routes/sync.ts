@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The room's sync endpoints, for a laptop's Access service token and nothing else (docs/design/sync-endpoints.md). They
-// have their own gate, in handleSync, because a service token has no email and so never passes the people's gate
-// (auth.ts). room.ts checks the token (auth.ts verifySyncToken) and sends only /api/sync/ here, only while the room's
-// SYNC_ENDPOINTS is "1". A person's token, or any browser request, is refused; a service token reaches nothing else.
+// The room's sync endpoints, for a laptop's scoped sync bearer token and nothing else (docs/design/sync-endpoints.md). They
+// have their own gate, in handleSync, because a sync token has no person session and never passes the people's gate
+// (auth.ts). room.ts checks the bearer token (auth.ts verifySyncToken) and sends only /api/sync/ here, only while the room's
+// SYNC_ENDPOINTS is "1". A person's session cookie, or any browser request, is refused; a sync token reaches nothing else.
 //
 //   GET    /api/sync/state                     the live mirror rows and the counsel uploads waiting (no R2 keys)
 //   POST   /api/sync/lease                     { device, takeover? }: take the lease, or 409 with who holds it
@@ -27,7 +27,9 @@
 //
 // The drafts routes, and `drafts` in the state, exist only while proposals are on and SAVE_BACK_SINCE is set (#65).
 // Every route but state needs the lease, named in X-Sync-Lease. Errors are short codes, never a path or a name.
+import { readCookie } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
 import { clientInfo } from '../audit.ts';
+import { PQ_SESSION_COOKIE } from '../pq-auth.ts';
 import { ingestTokensFor, limitOf, periodOf } from '../budget.ts';
 import type { Env } from '../env.ts';
 import { MAX_UPLOAD_BYTES } from '../files-upload.ts';
@@ -567,12 +569,13 @@ export const SYNC_ROUTES: readonly SyncRoute[] = [
 ];
 
 /**
- * Everything behind a verified service token. `clientId` is what auth.ts verifySyncToken returned; null is refused here
- * so room.ts has one thing to call. A browser always says where a request comes from, and sync is never a page's
- * business, so a request carrying either header is refused however it is signed in.
+ * Everything behind a verified scoped sync bearer token. `clientId` is what auth.ts verifySyncToken returned; null is refused here
+ * so room.ts has one thing to call. Person session cookies (`cs_session`) and browser requests (Origin / Sec-Fetch-Site)
+ * are always refused on sync endpoints.
  */
 export async function handleSync(request: Request, env: Env, url: URL, clientId: string | null): Promise<Response> {
   if (!clientId) return errorJson('forbidden', 403);
+  if (readCookie(request, PQ_SESSION_COOKIE) !== null) return errorJson('forbidden', 403);
   if (request.headers.get('Origin') !== null || request.headers.get('Sec-Fetch-Site') !== null) return errorJson('forbidden', 403);
   const owner = await syncTokenOwner(env.DB, clientId);
   if (!owner) return errorJson('forbidden', 403);

@@ -346,7 +346,7 @@ async function home(c: GuestContext): Promise<Response> {
     `<body><main class="door door-compact">${roomMark()(false)}${notice}${connect}` +
     `${sections.join('<hr class="door-rule">')}<hr class="door-rule">` +
     `<p class="door-help" data-contact>Questions about this room: <a href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a></p>` +
-    '<hr class="door-rule"><a class="door-button" href="/cdn-cgi/access/logout">Sign out</a></main></body></html>';
+    '<hr class="door-rule"><a class="door-button" href="/logout">Sign out</a></main></body></html>';
   return withSecurityHeaders(new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }), 'page');
 }
 
