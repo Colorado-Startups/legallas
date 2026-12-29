@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The law kit (README.md): what the product holds for one body, scored against that page's reviewed list. It reads
 // repository files only: no network, no secret, no package. The metrics are defined in PLAN.md.
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseLawEvalSet, type LawEvalItem } from '../../../web/scripts/law/eval-score.ts';
 import { lawKey, type LawChunk } from '../../../web/worker/law-cite.ts';
@@ -179,7 +179,8 @@ export function readHoldings(root: string, now: Date): Holdings {
     const ref = `item:${field(item, 'id')}`;
     sources.set(ref, { ref, checked: drafted, verified: null, fresh: freshDate(drafted, now), rights: null, text: fold(item) });
   }
-  const templates = path.join(root, 'templates');
+  const pkgTemplates = path.join(root, 'web', 'node_modules', '@colorado-startups', 'startup-legal-templates', 'templates');
+  const templates = existsSync(pkgTemplates) ? pkgTemplates : path.join(root, 'templates');
   for (const file of markdownFiles(templates)) {
     const ref = `template:${path.relative(templates, file).replace(/\.md$/, '').split(path.sep).join('/')}`;
     const text = readFileSync(file, 'utf8');
