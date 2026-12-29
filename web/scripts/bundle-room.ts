@@ -20,8 +20,8 @@ import {
   type RoomWorkerRole,
 } from '../worker/setup-contract.ts';
 
-export const PLACEHOLDER_D1_UUID = '00000000-0000-4000-8000-000000000000';
-export const PLACEHOLDER_KV_ID = '00000000000000000000000000000000';
+export const PLACEHOLDER_D1_ID = 'REPLACE_WITH_D1_DATABASE_ID';
+export const PLACEHOLDER_KV_ID = 'REPLACE_WITH_KV_NAMESPACE_ID';
 export const MIGRATION_NAME_RE = /^[0-9]{4}_[a-z0-9_]+\.sql$/;
 
 export interface BundleModuleInput {
@@ -253,7 +253,7 @@ function metadataFromWrangler(cfg: WranglerShape, mainModule: string): {
   const bindings: Record<string, unknown>[] = [];
   const d1 = cfg.d1_databases ?? [];
   for (const entry of d1) {
-    bindings.push({ type: 'd1', name: entry.binding, id: PLACEHOLDER_D1_UUID });
+    bindings.push({ type: 'd1', name: entry.binding, id: PLACEHOLDER_D1_ID });
   }
   const kvs = cfg.kv_namespaces ?? [];
   for (const entry of kvs) {
@@ -393,10 +393,22 @@ export function buildRoomDeployContract(opts: {
     },
   };
 
+  const manifestIntegrityInput = {
+    schema: unsignedManifest.schema,
+    setupSchema: unsignedManifest.setupSchema,
+    product: unsignedManifest.product,
+    version: unsignedManifest.version,
+    migrations: unsignedManifest.migrations,
+    workers: unsignedManifest.workers,
+    shareApi: unsignedManifest.shareApi,
+    pqSecretCount: PQ_SECRET_SCHEMA.length,
+    oauthProviderIds: OAUTH_ENV_CONTRACT.providers.map((p) => p.provider),
+  };
+
   return {
     manifest: {
       ...unsignedManifest,
-      manifestSha256: canonicalSha256(unsignedManifest),
+      manifestSha256: canonicalSha256(manifestIntegrityInput),
     },
     bundles,
   };
@@ -407,7 +419,7 @@ function main(argv: readonly string[]): void {
   const includeBackup = argv.includes('--include-backup');
   const outIdx = argv.indexOf('--out');
   const outDir = outIdx >= 0 ? argv[outIdx + 1] : undefined;
-  if (!dryRun && !outDir) {
+  if ((!dryRun && !outDir) || (outIdx >= 0 && (!outDir || outDir.startsWith('-')))) {
     console.error('Usage: bundle-room.ts (--dry-run | --out <dir>) [--include-backup]');
     process.exit(1);
   }

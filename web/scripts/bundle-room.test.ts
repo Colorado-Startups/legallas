@@ -8,7 +8,7 @@ import {
   canonicalJson,
   canonicalSha256,
   collectD1Migrations,
-  PLACEHOLDER_D1_UUID,
+  PLACEHOLDER_D1_ID,
   PLACEHOLDER_KV_ID,
 } from './bundle-room.ts';
 import { LEGALLAS_ROOM_BUNDLE_SCHEMA } from '../worker/setup-contract.ts';
@@ -52,7 +52,8 @@ test('buildRoomDeployContract is deterministic and matches CK-8 secret least pri
   assert.equal(byRole.backup?.healthPath, null);
 
   const webBindings = (a.bundles['web.bundle.json']?.metadata.bindings ?? []) as { type: string; id?: string }[];
-  assert.equal(webBindings.find((entry) => entry.type === 'd1')?.id, PLACEHOLDER_D1_UUID);
+  assert.equal(webBindings.find((entry) => entry.type === 'd1')?.id, PLACEHOLDER_D1_ID);
+  assert.doesNotMatch(PLACEHOLDER_D1_ID, /^[0-9a-f-]{36}$/i);
   const mcpBindings = (a.bundles['mcp.bundle.json']?.metadata.bindings ?? []) as { type: string; namespace_id?: string }[];
   assert.equal(mcpBindings.find((entry) => entry.type === 'kv_namespace')?.namespace_id, PLACEHOLDER_KV_ID);
 
