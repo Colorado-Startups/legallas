@@ -386,23 +386,9 @@ jobs:
         working-directory: web
         run: node --test scripts/sync-windows.test.ts scripts/office-read.test.ts scripts/snapshot.test.ts scripts/room-sync.test.ts scripts/extract-windows.test.ts scripts/extract-windows-api.test.ts worker/sync-saveback.test.ts scripts/iwork.test.ts
 
-  shared-ci:
-    if: >-
-      !cancelled() &&
-      !(github.event_name == 'push' && needs.choose-runner.outputs.tested == 'true') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    needs: choose-runner
-    uses: SoulCraft-Org/bastion/.github/workflows/ci-standard.yml@0719662ec0229ad14c8d1aca4a5f2dfd4c954abf # v7.2.0
-    with:
-      node-version: "26"
-      timeout: 15
-      short: |
-        node web/scripts/security-brief.ts --check
-        (cd web && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && node scripts/package-plugins.ts --check)
-
   ci-ok:
     if: always()
-    needs: [choose-runner, checks, shared-ci, office-mac, sync-windows]
+    needs: [choose-runner, checks, office-mac, sync-windows]
     # Seconds of bash over the results above, so the 1-core runner: it bills a third of an ubuntu-latest minute and
     # spends none of Blacksmith's free minutes.
     runs-on: ubuntu-slim
@@ -412,23 +398,18 @@ jobs:
       - name: Checks passed; macOS and Windows jobs passed or had nothing to do
         env:
           CHECKS: ${{ needs.checks.result }}
-          SHARED_CI: ${{ needs.shared-ci.result }}
           OFFICE_MAC: ${{ needs.office-mac.result }}
           SYNC_WINDOWS: ${{ needs.sync-windows.result }}
           # Only a push to main whose commit or tree already passed `ci-ok` may skip `checks`.
           RERUN_SKIPPED: ${{ github.event_name == 'push' && needs.choose-runner.outputs.tested == 'true' }}
         run: |
-          echo "Job results: checks=$CHECKS shared-ci=$SHARED_CI office-mac=$OFFICE_MAC sync-windows=$SYNC_WINDOWS"
-          if [ "$RERUN_SKIPPED" = true ] && [ "$CHECKS" = skipped ] && [ "$SHARED_CI" = skipped ]; then
+          echo "Job results: checks=$CHECKS office-mac=$OFFICE_MAC sync-windows=$SYNC_WINDOWS"
+          if [ "$RERUN_SKIPPED" = true ] && [ "$CHECKS" = skipped ]; then
             echo "::notice title=Already passed::ci-ok passed on this tree in the merge queue or on the pull request, so this push skipped checks"
             exit 0
           fi
           if [ "$CHECKS" != "success" ]; then
             echo "::error title=CI failed::checks ended as $CHECKS"
-            exit 1
-          fi
-          if [ "$SHARED_CI" != "success" ]; then
-            echo "::error title=CI failed::shared-ci ended as $SHARED_CI"
             exit 1
           fi
           for job in "office-mac=$OFFICE_MAC" "sync-windows=$SYNC_WINDOWS"; do

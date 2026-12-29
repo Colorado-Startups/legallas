@@ -61,10 +61,7 @@ interface RankedApp {
   readonly app: DesktopAppConfig;
 }
 
-const baseMatchTerms = (kit: AiClientEntry): string[] => {
-  const nameWords = kit.name.toLowerCase().split(/[\s/()-]+/).filter((w) => w.length >= 3);
-  return [...new Set([kit.id, ...kit.aliases, ...nameWords])];
-};
+const LOCAL_OPEN_WEIGHT_ID = AI_CLIENTS.find((c) => c.aliases.includes('ollmcp'))?.id;
 
 function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
   let rank: number;
@@ -116,7 +113,7 @@ function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
     ov = {
       name: `${kit.name} Desktop`,
       auth: 'Bearer token or OAuth',
-      matchTerms: [...baseMatchTerms(kit), 'open-weight'],
+      matchTerms: [kit.id, 'open-weight', ...(LOCAL_OPEN_WEIGHT_ID ? [LOCAL_OPEN_WEIGHT_ID] : [])],
       notes: 'Remote MCP block with enabled: true. Pair with open-weight or zero-retention models.',
       links: [{ href: '#open-weight', label: `${kit.name} ZDR guide` }],
       renderSnippet: (token) =>
@@ -158,7 +155,7 @@ function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
       name: 'ChatGPT / Codex Desktop',
       auth: 'Streamable HTTP OAuth or Bearer token',
       configPath: `${kit.configPath} or ChatGPT Apps Settings`,
-      matchTerms: baseMatchTerms(kit),
+      matchTerms: [...kit.aliases, kit.id],
       notes: 'TOML [mcp_servers.<name>] with http_headers for Codex, or ChatGPT Apps Streamable HTTP with SKILL.md.',
       cliCommand: cliFromTemplate(kit),
       renderSnippet: (token) => tomlSnippet('http_headers', token),
