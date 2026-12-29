@@ -3,8 +3,8 @@
 // entity slug bridging (Issue #188: delaware-c-corporation <-> delaware-corporation), and a template file's front matter
 // split from its text. No DOM and no Node imports, so both browser bundles and node --test load it directly.
 
-/** Founders (38) and raise (17) templates directly under their tier directory. */
-const FOUNDER_OR_RAISE = /^(?:founders|raise)\/[a-z0-9][a-z0-9-]{0,80}\.md$/;
+/** Founders (38) and raise (22, including 5 under raise/venture-debt/) templates. */
+const FOUNDER_OR_RAISE = /^(?:founders\/|raise\/(?:venture-debt\/)?)[a-z0-9][a-z0-9-]{0,80}\.md$/;
 /** Investor templates (21) directly under one of the four allowed subcategories. */
 const INVESTOR_TIER = /^investors\/(?:angels|fights|funds|groups)\/[a-z0-9][a-z0-9-]{0,80}\.md$/;
 

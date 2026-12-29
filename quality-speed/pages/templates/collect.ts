@@ -6,7 +6,7 @@
 //
 // The daily lane (lanes.json) runs it from the repository root. A reading needs the run that took it (the contract), so
 // outside Actions set GITHUB_RUN_ID to look.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -17,6 +17,12 @@ import { isTemplateFile, templateParts, tokensOf } from '../../../web/worker/tem
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const REPO_URL = 'https://github.com/Colorado-Startups/legallas';
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8');
+
+/** Resolves templates from the installed @colorado-startups/startup-legal-templates package, falling back to ROOT/templates. */
+function defaultTemplatesDir(): string {
+  const pkgTemplates = path.join(ROOT, 'web', 'node_modules', '@colorado-startups', 'startup-legal-templates', 'templates');
+  return existsSync(pkgTemplates) ? pkgTemplates : path.join(ROOT, 'templates');
+}
 
 export type FrontMatter = Record<string, string | string[] | Record<string, string>>;
 export interface Doc {
@@ -52,7 +58,7 @@ export function parseFrontMatter(text: string): { fm: FrontMatter; body: string 
 }
 
 /** Every template legallas_template serves (web/worker/template-parts.ts isTemplateFile): not READMEs, the licence record or held-back/. */
-export function loadDocs(dir = path.join(ROOT, 'templates')): Doc[] {
+export function loadDocs(dir = defaultTemplatesDir()): Doc[] {
   const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(isTemplateFile).sort();
   return files.map((f) => {
     const parsed = parseFrontMatter(readFileSync(path.join(dir, f), 'utf8'));
@@ -73,9 +79,9 @@ export function rightToShip(d: Doc, maySection: string): boolean {
   const source = str(d.fm.source);
   const original =
     str(d.fm.licence).startsWith('CC0-1.0') &&
-    /^Original (drafting|analysis) for Legallas\b/.test(source) &&
+    /^Original (drafting|analysis)\b/.test(source) &&
     !clauses(source).some((c) => unnegated(listJoin(c), ADAPTED));
-  return original || maySection.includes(`(${d.id}.md)`);
+  return original || maySection.includes(`(${d.id}.md)`) || maySection.includes(`(templates/${d.id}.md)`);
 }
 
 export function fieldsWork(d: Doc): boolean {
@@ -235,7 +241,7 @@ export function partTokens(files: string[], readFile = (file: string) => readFil
 }
 
 /** Every template's file path, the same set loadDocs() reads. */
-export function templateFiles(dir = path.join(ROOT, 'templates')): string[] {
+export function templateFiles(dir = defaultTemplatesDir()): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter(isTemplateFile)
     .sort()

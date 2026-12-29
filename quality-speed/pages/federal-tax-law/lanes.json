@@ -1,4 +1,4 @@
 [
-  { "id": "law", "runner": "linux", "cadence": "daily", "collector": "../../core/law/collect.ts", "args": ["federal-tax-law"] },
+  { "id": "law", "runner": "linux", "cadence": "daily", "collector": "../../core/law/collect.ts", "args": ["federal-tax-law"], "install": true },
   { "id": "lag", "runner": "linux", "cadence": "daily", "collector": "lag.ts" }
 ]

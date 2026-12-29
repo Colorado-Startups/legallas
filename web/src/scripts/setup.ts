@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Formation Packet controller (/setup/): syncs Startup Profile facts via /api/profile, browses and filters all 76
+// Formation Packet controller (/setup/): syncs Startup Profile facts via /api/profile, browses and filters all 81
 // templates across founders/, raise/, and investors/, fills placeholders live, downloads combined packets, and saves
 // filled drafts to Data Room starter folders via POST /api/setup/packet.
 import { TEMPLATES, type TemplateEntry } from '../../worker/templates.generated.ts';

@@ -86,7 +86,7 @@ changed() {
 # runs the site's tests too. gold_inputs is kept by hand: when the test's imports change, update it, or a change to a new
 # import won't run the test.
 gate='\.github/workflows/ci\.yml$|\.github/scripts/changed-paths\.sh$'
-web="$(changed "^(web/|docs/checklist/|docs/legal/product-notices\.md$|templates/founders/|$gate)")"
+web="$(changed "^(web/|docs/checklist/|docs/legal/product-notices\.md$|product\.lock$|templates/|$gate)")"
 office="$(changed "^(${office_files})$")"
 sync="$(changed "^(${sync_files})$")"
 workflows="$(changed '^\.github/')"

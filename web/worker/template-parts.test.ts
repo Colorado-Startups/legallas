@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { join } from 'node:path';
+import {
+  isTemplateFile as sltIsTemplateFile,
+  splitText as sltSplitText,
+  TEMPLATE_PART_TOKENS as SLT_TEMPLATE_PART_TOKENS,
+  templateParts as sltTemplateParts,
+  tokensOf as sltTokensOf,
+} from '@colorado-startups/startup-legal-templates/catalog';
+import { resolveSltTemplatesDir } from '../scripts/legal-templates-pkg.ts';
 import { isTemplateFile, splitText, TEMPLATE_PART_TOKENS, templateParts, tokensOf } from './template-parts.ts';
 
-const DIR = join(import.meta.dirname, '..', '..', 'templates');
+const DIR = resolveSltTemplatesDir();
 const TEMPLATES = readdirSync(DIR, { recursive: true, encoding: 'utf8' }).filter(isTemplateFile).sort();
 
 test('templates are the .md files under templates/, less READMEs, the licence record and held-back/', () => {
@@ -49,4 +57,15 @@ test('a cost other than characters packs by that cost', () => {
   const parts = splitText(text, 200, wire);
   assert.equal(parts.join(''), text);
   assert.ok(parts.every((part) => wire(part) <= 200), parts.map(wire).join(','));
+});
+
+test('local zero-import template-parts matches @colorado-startups/startup-legal-templates/catalog', () => {
+  assert.equal(TEMPLATE_PART_TOKENS, SLT_TEMPLATE_PART_TOKENS);
+  for (const rel of ['founders/founders-agreement.md', 'raise/venture-debt/term-sheet-comparison.md', 'held-back/x.md', 'bundled-forms.md', 'README.md']) {
+    assert.equal(isTemplateFile(rel), sltIsTemplateFile(rel), rel);
+  }
+  const sample = '# A\n\nParagraph one.\n\n## B\n\nParagraph two.\n';
+  assert.equal(tokensOf(sample), sltTokensOf(sample));
+  assert.deepEqual(splitText(sample, 16), sltSplitText(sample, 16));
+  assert.deepEqual(templateParts(sample), sltTemplateParts(sample));
 });

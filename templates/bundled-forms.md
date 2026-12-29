@@ -19,13 +19,13 @@ fields: []
 >
 > No lawyer has reviewed these licence readings.
 
-This records which well-known public forms Legallas may include and on what terms. **None is copied into this repository.** Each is pinned [below](#pinned-files) by its address and SHA-256, so a copy can be checked as the exact file and any other refused. Everything else in [this folder](README.md) is original drafting.
+This records which well-known public forms Legallas may include and on what terms. **None is copied into this repository.** Each is pinned [below](#pinned-files) by its address and SHA-256, so a copy can be checked as the exact file and any other refused. Original drafting templates live in `templates/`.
 
 ## May ship
 
 | Form | Source and version | Licence | What that means | Conditions |
 |---|---|---|---|---|
-| **Series Seed:** term sheet, preferred stock investment agreement, restated certificate of incorporation; for a Colorado corporation, with the edits listed in [`raise/series-seed-colorado.md`](raise/series-seed-colorado.md) | [github.com/seriesseed/equity][ss], commit `3789fa0` (2014-05-22) | CC0 | May be copied, changed and sold without asking | Keep its disclaimer. **It's old and built on Delaware's statute.** It predates later changes to Delaware law, so it needs a current review before use, and it doesn't fit a Colorado corporation as written |
+| **Series Seed:** term sheet, preferred stock investment agreement, restated certificate of incorporation; for a Colorado corporation, with the edits listed in [templates/raise/series-seed-colorado.md](templates/raise/series-seed-colorado.md) | [github.com/seriesseed/equity][ss], commit `3789fa0` (2014-05-22) | CC0 | May be copied, changed and sold without asking | Keep its disclaimer. **It's old and built on Delaware's statute.** It predates later changes to Delaware law, so it needs a current review before use, and it doesn't fit a Colorado corporation as written |
 | **Y Combinator SAFE:** post-money forms and the pro rata side letter | [ycombinator.com/documents][yc]. United States forms, pinned below | CC BY-ND 4.0, with Y Combinator's added words below | **May ship only unmodified.** A company may fill in the blanks and bracketed terms | No publicly shared changed version without asking Y Combinator. Keep its notice and name. Changes to terms go in a side letter |
 | **Common Paper Mutual NDA:** cover page and standard terms | [commonpaper.com/standards/mutual-nda/1.0][cp], version 1.0; [GitHub][cpgh], commit `2a3068b` (2022-06-07) | CC BY 4.0 | May be copied, changed and sold | Keep the attribution and a link to the licence, and say if it's changed |
 | **IRS forms:** SS-4, 15620, 8832, 2553 | [SS-4][ss4], [15620][f15620], [8832][f8832], [2553][f2553], as posted on irs.gov | Federal work, no copyright ([17 U.S.C. 105][us105]) | May be copied | Ship the IRS's own PDF, unaltered. Don't use the IRS seal or suggest endorsement. A re-created version may count as a substitute form under [Publication 1167][p1167]. Check for a new revision before each release |
@@ -56,18 +56,18 @@ flowchart LR
   B -->|No| D["Don't ship.<br/>Recheck the source"]
 ```
 
-**What each covers.** The SAFEs and side letter are written for a corporation of any state; the company fills in its state. Their company statements speak of a "certificate of incorporation", Delaware's word, where a Colorado corporation has articles, which a lawyer should note. A Colorado LLC can't use them as written. Series Seed covers a priced round for a Delaware corporation in three documents: its investment agreement also carries information rights, a participation right, transfer limits, a drag-along, board voting terms and a company right of first refusal on common stock that the company assigns to major purchasers (section 4.3). It has no co-sale right, management rights letter or director indemnification agreement. For a Colorado corporation, [`raise/series-seed-colorado.md`](raise/series-seed-colorado.md) lists the edits that fit it, which CC0 allows.
+**What each covers.** The SAFEs and side letter are written for a corporation of any state; the company fills in its state. Their company statements speak of a "certificate of incorporation", Delaware's word, where a Colorado corporation has articles, which a lawyer should note. A Colorado LLC can't use them as written. Series Seed covers a priced round for a Delaware corporation in three documents: its investment agreement also carries information rights, a participation right, transfer limits, a drag-along, board voting terms and a company right of first refusal on common stock that the company assigns to major purchasers (section 4.3). It has no co-sale right, management rights letter or director indemnification agreement. For a Colorado corporation, `templates/raise/series-seed-colorado.md` lists the edits that fit it, which CC0 allows.
 
 ## Source cards
 
-The product shows a source card beside each form, never inside it, in the [product notices](../docs/legal/product-notices.md) A5 format. These are each card's values. "Not by Legallas" uses A5's line for a form whose law Legallas hasn't checked. A card's licence line is the form's row under [May ship](#may-ship), and it says the publisher hasn't endorsed Legallas. A Legallas template's card comes from its own metadata ([`README.md`](README.md#format)).
+The product shows a source card beside each form, never inside it, in the [product notices](docs/legal/product-notices.md) A5 format. These are each card's values. "Not by Legallas" uses A5's line for a form whose law Legallas hasn't checked. A card's licence line is the form's row under [May ship](#may-ship), and it says the publisher hasn't endorsed Legallas. Original template cards come from each template's front matter.
 
 | Form | Published by | Version | Retrieved | Written for | Law checked by Legallas | Shown as |
 |---|---|---|---|---|---|---|
 | SAFE: valuation cap, discount, most favored nation | Y Combinator | 1.2, 1.2, 1.3 | 2026-11-02 | Corporations, any state | Not by Legallas | Unmodified: blanks and brackets filled in only |
 | Pro rata side letter | Y Combinator | 1.0 | 2026-11-02 | Corporations, any state | Not by Legallas | Unmodified: blanks and brackets filled in only |
 | Series Seed, Delaware corporation | Series Seed | 3.2, commit `3789fa0` | 2026-11-02 | Delaware corporation | Not by Legallas. Written in 2014 | Unmodified |
-| Series Seed, Colorado corporation | Series Seed, with Legallas's edits | 3.2, commit `3789fa0`; edits version 1 | 2026-11-02 | Colorado corporation | 2026-11-02, the edits | **Modified**: the 15 edits marked so, beside Series Seed's words, in [`raise/series-seed-colorado.md`](raise/series-seed-colorado.md#the-edits), whose [source card](raise/series-seed-colorado.md#source-card) lists them |
+| Series Seed, Colorado corporation | Series Seed, with Legallas's edits | 3.2, commit `3789fa0`; edits version 1 | 2026-11-02 | Colorado corporation | 2026-11-02, the edits | **Modified**: the 15 edits marked so, beside Series Seed's words, in `templates/raise/series-seed-colorado.md` |
 | Mutual NDA | Common Paper | 1.0, commit `2a3068b` | 2026-11-02 | Any state | Not by Legallas | Unmodified |
 | SS-4, 15620, 8832, 2553 | IRS | The revision posted on irs.gov | At each release | Federal filers | Not by Legallas | The IRS's own PDF, unaltered |
 
@@ -105,7 +105,7 @@ The same page says that federal law prohibits using the Treasury's or IRS's symb
 
 **Licence texts:** [CC0 1.0][cc0], [CC BY 4.0][ccby], [CC BY-ND 4.0][ccbynd].
 
-**What the product shows beside each form** is in the [product notices](../docs/legal/product-notices.md), section A5, with each form's values under [Source cards](#source-cards). Third-party forms stay byte-identical, with their own notices, except Series Seed edits that are listed and shown as modified.
+**What the product shows beside each form** is in the [product notices](docs/legal/product-notices.md), section A5, with each form's values under [Source cards](#source-cards). Third-party forms stay byte-identical, with their own notices, except Series Seed edits that are listed and shown as modified.
 
 ## Can't ship
 
@@ -115,7 +115,7 @@ The same page says that federal law prohibits using the Treasury's or IRS's symb
 | **Cooley GO forms** | Its [terms][cgterms] bar redistribution and AI use | Doesn't read or adapt them. Links only if its terms allow it |
 | **Orrick, Goodwin and other law firm forms** | Site terms bar copying | Same |
 | **Colorado Secretary of State forms** | Online flow only, and its [terms][coterms] bar robots and reproduction without permission | The product prepares the field values, and a person files |
-| **Delaware Division of Corporations forms** | No licence. It calls them templates and says you may draft your own | [Our own certificate](founders/delaware-corporation-certificate.md) |
+| **Delaware Division of Corporations forms** | No licence. It calls them templates and says you may draft your own | Original certificate in `templates/founders/delaware-corporation-certificate.md` |
 | **Y Combinator SAFE, changed** | Not allowed for public sharing without asking | Fill in only; put added terms in a side letter |
 | **oneNDA** | CC BY-ND, so unmodified only. Not needed with Common Paper | Not included |
 
@@ -136,7 +136,7 @@ The Y Combinator documents page carries a block addressed to software agents, te
 - **Form licences change.** Check each again before a release.
 - **CC0 for Series Seed** rests on a sentence in the README, with no licence file. Whether every contributor agreed wasn't checked.
 - **IRS "substitute form" limits** for a filled-in copy of the IRS's own PDF. Not researched in detail.
-- **NVCA, Cooley, Orrick and Goodwin terms** weren't reopened here. Those verdicts come from the [document map][map], opened 2026-11-01.
+- **NVCA, Cooley, Orrick and Goodwin terms** weren't reopened here. Those verdicts come from upstream Legallas `docs/design/document-set-and-law.md`, opened 2026-11-01.
 
 [ss]: https://github.com/seriesseed/equity
 [yc]: https://www.ycombinator.com/documents
@@ -165,4 +165,3 @@ The Y Combinator documents page carries a block addressed to software agents, te
 [ccbynd]: https://creativecommons.org/licenses/by-nd/4.0/legalcode
 [cgterms]: https://www.cooleygo.com/terms-of-use/
 [coterms]: https://www.coloradosos.gov/pubs/info_center/terms.html
-[map]: ../docs/design/document-set-and-law.md

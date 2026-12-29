@@ -95,7 +95,9 @@ test('right to ship: a third-party licence fails unless the May ship table names
   const d = doc(sample().replace('licence: CC0-1.0', 'licence: CC BY-ND 4.0'));
   assert.equal(rightToShip(d, ''), false);
   assert.equal(rightToShip(d, '| [form](founders/sample.md) | CC BY-ND |'), true);
+  assert.equal(rightToShip(d, '| [form](templates/founders/sample.md) | CC BY-ND |'), true);
   assert.equal(rightToShip(d, '| [form](other/founders/sample.md) | CC BY-ND |'), false, 'a longer path is another file');
+  assert.equal(rightToShip(d, '| [form](other/templates/founders/sample.md) | CC BY-ND |'), false, 'a longer prefixed path is another file');
   assert.equal(rightToShip(d, '| founders/sample.md | CC BY-ND |'), false, 'only a link target counts');
   assert.equal(rightToShip(doc(sample().replace('source: Original drafting for Legallas', 'source: Adapted from the NVCA model form, not original drafting. Original drafting for Legallas')), ''), false);
   assert.equal(rightToShip(doc(sample().replace('from the statutes listed,', 'adapted from the NVCA model form,')), ''), false);
@@ -177,6 +179,8 @@ test('records: a reading is ok with a link and a time, or missing with nulls', (
   assert.equal(coverage.status, 'ok');
   assert.equal(coverage.measured_at, '2026-11-02T00:00:00Z');
   assert.equal(coverage.source_url, url);
+  assert.equal(values.right_to_ship.value, 100);
+  assert.equal(values.right_to_ship.sample, templateFiles().length);
   assert.equal(out.find((r) => r.id === 'fill_ms_p95')?.status, 'ok');
   assert.equal(out.find((r) => r.id === 'fill_ms_p95')?.sample_size, templateFiles().length);
   const tokens = out.find((r) => r.id === 'template_part_tokens_max')!;
