@@ -118,7 +118,8 @@ test('the default handler gates /connections, /authorize and /admin/clients on A
     assert.equal(redirected.headers.get('location'), `${ROOM_ORIGIN}/api/auth/mcp-handoff?return_to=${encodeURIComponent(path)}`, path);
     assert.equal((await handler.fetch(new Request(`${MCP_ORIGIN}${path}`, { method: 'POST' }), env)).status, 403, `POST ${path}`);
   }
-  assert.equal((await handler.fetch(new Request(`${MCP_ORIGIN}/connections`), fakeEnv(oauth, { PQ_VERIFY_KEYS_V2: '' }))).status, 403);
+  const envOnlyHandler = oauthOptions({ redirectAllow: () => HARVEY, dcrEnabled: () => '1' }).defaultHandler as { fetch(r: Request, e: McpEnv): Promise<Response> };
+  assert.equal((await envOnlyHandler.fetch(new Request(`${MCP_ORIGIN}/connections`), fakeEnv(oauth, { PQ_VERIFY_KEYS_V2: '' }))).status, 403);
   assert.deepEqual(oauth.names(), []);
   // Past the gate, /connections belongs to its own module (session C2).
   const member = await handler.fetch(await signedRequest('/connections', COUNSEL), env);

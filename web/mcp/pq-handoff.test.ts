@@ -71,9 +71,9 @@ async function sharedRoom(overrides: { web?: Record<string, unknown>; mcp?: Reco
     const raw = `${randomUUID()}${randomUUID()}`;
     sqlite
       .prepare(
-        'INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, session_mfa_method, mfa_verified_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at, session_mfa_method, mfa_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(await sha256Hex(raw), row.id, nowIso, futureIso, mfaMethod, mfaMethod ? nowIso : null);
+      .run(await sha256Hex(raw), row.id, nowIso, futureIso, nowIso, mfaMethod, mfaMethod ? nowIso : null);
     return { memberId: row.id, cookie: `${PQ_SESSION_COOKIE}=${raw}` };
   };
 

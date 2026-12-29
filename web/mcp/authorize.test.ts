@@ -134,7 +134,10 @@ test('the dev identity works on localhost only', async () => {
   const dev = fakeEnv(oauth, { ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: COUNSEL });
   const local = new Request(`http://localhost:8790${authorizeUrl()}`);
   assert.equal((await handleAuthorize(local, dev, deps)).status, 200);
-  assert.equal((await handleAuthorize(rawRequest(null), dev, deps)).status, 403);
+  const prod = await handleAuthorize(rawRequest(null), dev, deps);
+  assert.equal(prod.status, 302);
+  assert.match(prod.headers.get('location') ?? '', /^https:\/\/room\.example\.com\/api\/auth\/mcp-handoff\?return_to=/);
+  assert.equal((await handleAuthorize(rawRequest(null, '/authorize', 'POST'), dev, deps)).status, 403);
 });
 
 test('GET shows the consent page with the library transaction headers', async () => {

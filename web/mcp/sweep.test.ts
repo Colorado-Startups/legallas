@@ -306,11 +306,11 @@ test('sweepExpiredAuth prunes only expired/consumed PQ auth records and keeps ac
     .run(memberId, ADA, pastIso, pastIso, pastIso);
 
   sqlite
-    .prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run('a'.repeat(64), memberId, pastIso, pastIso);
+    .prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)')
+    .run('a'.repeat(64), memberId, pastIso, pastIso, pastIso);
   sqlite
-    .prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run('b'.repeat(64), memberId, pastIso, futureIso);
+    .prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)')
+    .run('b'.repeat(64), memberId, pastIso, futureIso, pastIso);
 
   sqlite
     .prepare('INSERT INTO member_auth_tokens (token_hash, member_id, purpose, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
