@@ -251,7 +251,7 @@ test('only the consent page captures: a throwing hook still gets the page, and t
   const harvey = 'https://app.harvey.example/oauth/callback';
   for (const decision of ['approve', 'deny']) {
     const env = fakeEnv(fakeOAuth(), { MCP_REDIRECT_ALLOW: harvey });
-    const shown = await handleAuthorize(await signedRequest(authorizeUrl({ client_id: 'dcr-1', redirect_uri: harvey }), COUNSEL), env, watching);
+    const shown = await handleAuthorize(await signedRequest(authorizeUrl({ client_id: 'dcr-1', redirect_uri: harvey }), COUNSEL, {}, env), env, watching);
     assert.equal(shown.status, 200, decision);
     // The owner removed the callback after the page was shown: refused, and not offered back to the owner.
     env.MCP_REDIRECT_ALLOW = '';
@@ -391,7 +391,7 @@ test('approve and decline both re-check the allowlist after the page was shown',
   for (const decision of ['approve', 'deny']) {
     const oauth = fakeOAuth();
     const env = fakeEnv(oauth, { MCP_REDIRECT_ALLOW: harvey });
-    const shown = await handleAuthorize(await signedRequest(authorizeUrl({ client_id: 'dcr-1', redirect_uri: harvey }), COUNSEL), env, deps);
+    const shown = await handleAuthorize(await signedRequest(authorizeUrl({ client_id: 'dcr-1', redirect_uri: harvey }), COUNSEL, {}, env), env, deps);
     assert.equal(shown.status, 200);
     env.MCP_REDIRECT_ALLOW = '';
     const body = new URLSearchParams({ handle: 'h1', decision });

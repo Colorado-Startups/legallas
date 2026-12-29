@@ -128,10 +128,11 @@ test('if indexing fails the new client is removed again', async (t) => {
   t.mock.method(console, 'error', () => {});
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
+  const request = await post(env, OWNER, { action: 'create', client_name: 'Microsoft', redirect_uris: TEAMS });
   oauth.kv.namespace.put = async () => {
     throw new Error('kv down');
   };
-  assert.equal((await createStatic(env)).status, 500);
+  assert.equal((await handleAdminClients(request, env, deps)).status, 500);
   assert.deepEqual(oauth.clients, []);
 });
 
