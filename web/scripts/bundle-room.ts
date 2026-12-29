@@ -370,10 +370,10 @@ export function buildRoomDeployContract(opts: {
     });
   }
 
-  const unsignedManifest = {
+  const unsignedManifest: Omit<RoomBundleManifest, 'manifestSha256'> = {
     schema: LEGALLAS_ROOM_BUNDLE_SCHEMA,
     setupSchema: LEGALLAS_SETUP_SCHEMA,
-    product: 'legallas' as const,
+    product: 'legallas',
     version,
     migrations: {
       count: migrations.length,
@@ -386,10 +386,10 @@ export function buildRoomDeployContract(opts: {
     oauthProviders: OAUTH_ENV_CONTRACT,
     shareApi: {
       schema: LEGALLAS_INVITES_SCHEMA,
-      list: 'GET /api/invites' as const,
-      create: 'POST /api/invites' as const,
-      revoke: 'POST /api/invites/revoke' as const,
-      roleRoomMatrix: { deal: 'investor' as const, matter: 'counsel' as const },
+      list: 'GET /api/invites',
+      create: 'POST /api/invites',
+      revoke: 'POST /api/invites/revoke',
+      roleRoomMatrix: { deal: 'investor', matter: 'counsel' },
     },
   };
 
