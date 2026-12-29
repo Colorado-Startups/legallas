@@ -17,7 +17,7 @@ function room(checklist = '1') {
     INSERT INTO documents (id, path, folder, name, kind, content_type, size, r2_key, source, updated_at) VALUES
       ('doc-1', 'Company/DOE-bylaws.pdf', 'Company', 'DOE-bylaws.pdf', 'pdf', 'application/pdf', 1, 'k1', 'mirror', '2026-03-01T00:00:00.000Z');
   `);
-  const env = { ASSETS: { fetch: async () => new Response('shell') }, DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: OWNER, CHECKLIST_ENABLED: checklist } as unknown as Env;
+  const env = { ASSETS: { fetch: async () => new Response('shell') }, DB: db, ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: OWNER, CHECKLIST_ENABLED: checklist } as unknown as Env;
   const call = (method: string, path: string, body?: unknown) =>
     handle(
       new Request(`${HOST}${path}`, {

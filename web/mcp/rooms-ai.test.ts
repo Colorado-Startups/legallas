@@ -14,7 +14,7 @@ import { testDb } from '../worker/sqlite-d1.ts';
 import { handleAuthorize } from './authorize.ts';
 import type { AiAuditEntry } from './audit.ts';
 import { TOOL_NAMES, type McpEnv, type Props, type ToolDefinition } from './contract.ts';
-import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, fakeEnv, fakeOAuth, getKey, signedRequest } from './oauth-fakes.ts';
+import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, fakeEnv, fakeOAuth, signedRequest, verifyKeys } from './oauth-fakes.ts';
 import { GUEST_TOOLS, INSTRUCTIONS, listsPropose, runTool, serveMcp } from './server.ts';
 import { sweepOrphanGrants } from './sweep.ts';
 import { fakeIndex, partsFor } from './tools/doc-fixtures.ts';
@@ -52,10 +52,10 @@ test('R13: an investor with an active invitation connects their own AI: consent,
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth, { ROOMS_ENABLED: '1' } as Partial<McpEnv>);
   await inviteThrough(env.DB, IVY);
-  const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY), env, { getKey });
+  const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY, {}, env), env, { verifyKeys });
   assert.equal(shown.status, 200);
   assert.doesNotMatch(await shown.text(), /type="checkbox"/, 'a guest is never offered proposals');
-  const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }), env, { getKey });
+  const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env), env, { verifyKeys });
   assert.equal(posted.status, 302);
   const complete = oauth.calls.find((call) => call.name === 'completeAuthorization')?.args[0] as { userId: string; props: Props };
   assert.equal(complete.userId, IVY);
@@ -79,10 +79,10 @@ test('R13: /authorize refuses a guest who may not connect, on GET and POST, befo
     const oauth = fakeOAuth();
     const env = fakeEnv(oauth, extra);
     if (fields) await inviteThrough(env.DB, IVY, fields);
-    const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY), env, { getKey });
+    const shown = await handleAuthorize(await signedRequest(authorizeUrl(), IVY, {}, env), env, { verifyKeys });
     assert.equal(shown.status, 403, name);
     assert.match(await shown.text(), /not a member/, name);
-    const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }), env, { getKey });
+    const posted = await handleAuthorize(await signedRequest('/authorize', IVY, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env), env, { verifyKeys });
     assert.equal(posted.status, 403, name);
     assert.deepEqual(oauth.names(), [], name);
   }
@@ -104,8 +104,6 @@ function aiRoom(options: { enabled?: boolean; manifest?: string | null } = {}) {
     INDEX: fakeIndex(parts).bucket,
     SEARCH: search,
     CONTROL_PREFIX: 'DOE',
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     ...(options.enabled === false ? {} : { ROOMS_ENABLED: '1' }),
   } as unknown as McpEnv;
   return { env, sqlite };
@@ -280,7 +278,7 @@ async function rpc(env: McpEnv, method: string) {
 test('R12: the tool listing and the instructions are the same with ROOMS_ENABLED on, off or unset', async () => {
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role) VALUES (?1, 'counsel')").run(COUNSEL);
-  const base = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' };
+  const base = { DB: db };
   const lists = [];
   for (const flag of [undefined, '0', '1']) {
     const env = { ...base, ...(flag === undefined ? {} : { ROOMS_ENABLED: flag }) } as unknown as McpEnv;

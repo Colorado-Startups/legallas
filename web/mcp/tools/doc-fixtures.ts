@@ -79,7 +79,7 @@ export function words(tag: string, count: number): string {
 /** A ToolContext over the given database and bucket, recording audits. */
 export function toolCtx(db: D1Database, index?: R2Bucket, role: Role = 'counsel') {
   const audits: { action: string; documentId: string | null }[] = [];
-  const env = { DB: db, INDEX: index, CONTROL_PREFIX: 'DOE', TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, INDEX: index, CONTROL_PREFIX: 'DOE' } as unknown as McpEnv;
   const ctx: ToolContext = {
     env,
     props: { email: 'counsel@example.test', role: 'owner', clientId: 'c1', clientName: 'Claude' },

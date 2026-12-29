@@ -25,7 +25,7 @@ function room(vars: Record<string, string> = { PROPOSALS_ENABLED: '1' }) {
       ('doe-1', 'Agreements/Doe advisor agreement.pdf', 'Agreements', 'Doe advisor agreement.pdf', 'pdf', 'application/pdf', 1, 'k1', 'mirror', '2026-03-01T00:00:00.000Z', NULL),
       ('doe-gone', 'Agreements/Old.pdf', 'Agreements', 'Old.pdf', 'pdf', 'application/pdf', 1, 'k2', 'mirror', '2026-03-01T00:00:00.000Z', '2026-04-01T00:00:00.000Z');
   `);
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ...vars } as unknown as McpEnv;
+  const env = { DB: db, ...vars } as unknown as McpEnv;
   return { db, sqlite, env };
 }
 

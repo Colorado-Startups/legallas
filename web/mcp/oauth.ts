@@ -7,6 +7,7 @@ import { SKILL_ZIP_PATH, skillFolder } from './claude-plugin.ts';
 import { handleAdminClients } from './admin-clients.ts';
 import { handleAuthorize, messagePage, requireMember, type GateDeps } from './authorize.ts';
 import { handleConnections } from './connections.ts';
+import { handleHandoff } from './pq-handoff.ts';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   CLIENT_REGISTRATION_TTL_SECONDS,
@@ -119,6 +120,8 @@ export async function route(request: Request, env: McpEnv, deps: GateDeps = {}):
   const { pathname } = new URL(request.url);
   try {
     switch (pathname) {
+      case '/handoff':
+        return await handleHandoff(request, env, { verifyKeys: deps.verifyKeys, now: deps.now?.() });
       case '/authorize':
         return await handleAuthorize(request, env, deps);
       case '/connections':

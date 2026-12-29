@@ -17,7 +17,7 @@ import { allowedRedirectsFor, mergeRedirectAllow, recordRefusedRedirect } from '
 import { withRevocationAudit } from './revoke-audit.ts';
 import { recordSignInFailure } from './signin-failure.ts';
 import { sweepSmokeClients } from './smoke-clients.ts';
-import { sweepOrphanGrants } from './sweep.ts';
+import { sweepExpiredAuth, sweepOrphanGrants } from './sweep.ts';
 import { handleBearerMcp } from './tokens.ts';
 import { sweepLapsedChecks } from '../worker/public-records.ts';
 import { sweepRetention } from '../worker/data-retention.ts';
@@ -102,6 +102,8 @@ export default {
     const failed = (event: string) => (error: unknown) => console.error(JSON.stringify({ event, code: error instanceof Error ? error.name : 'unknown' }));
     await sweepOrphanGrants(sweepEnv)
       .then((result) => console.log(JSON.stringify({ event: 'mcp.sweep', ...result })), failed('mcp.sweep_failed'))
+      .then(() => sweepExpiredAuth(workerEnv.DB, new Date()))
+      .catch(failed('mcp.auth_prune_failed'))
       .then(() => sweepSmokeClients(sweepEnv))
       .catch(failed('mcp.smoke_sweep_failed'))
       // Lapsed public-records requests (worker/public-records.ts), whose names must not stay in the room.

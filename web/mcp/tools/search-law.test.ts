@@ -64,7 +64,7 @@ async function listTools(env: McpEnv): Promise<string[]> {
 }
 
 test('the tool is listed only while the law library is on; the record tools never change', async () => {
-  const base = { DB: memberDb(), TEAM_DOMAIN: '', ACCESS_AUD: '' };
+  const base = { DB: memberDb() };
   const record = listedTools().map((tool) => tool.name);
   assert.deepEqual(await listTools({ ...base, ...lawEnv(false) } as McpEnv), record);
   assert.deepEqual(await listTools({ ...base, ...lawEnv(true) } as McpEnv), [...record, LAW_TOOL_NAME]);

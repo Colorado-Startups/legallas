@@ -41,10 +41,6 @@ export interface Env extends LawBindings, ProposalSetting, ChecklistSetting, Pub
    */
   RESEARCH: DurableObjectNamespace;
 
-  /** Optional legacy Access team domain (kept optional until PQ-Auth-3 cuts over legallas-mcp). */
-  TEAM_DOMAIN?: string;
-  /** Optional legacy Access application AUD tag (kept optional until PQ-Auth-3 cuts over legallas-mcp). */
-  ACCESS_AUD?: string;
   /**
    * "1": refuse a person whose session shows no per-session strong factor (worker/mfa.ts, worker/pq-auth.ts).
    * Anything else, unset included, allows email magic-link sign-in alone. Set it the same in wrangler.mcp.jsonc.

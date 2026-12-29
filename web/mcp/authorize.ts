@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// /authorize: the consent step of the OAuth flow. Access proves who the person is (the email code), the members
-// table, or with ROOMS_ENABLED an investor's room invitation (worker/rooms.ts findAiGuest), decides whether they may
-// connect, and the OAuth library binds the consent form to this browser. GET shows what is asking and where the
-// tokens go; POST approves or declines, then records the connection.
-import type { JWTVerifyGetKey } from 'jose';
+// /authorize: the consent step of the OAuth flow. A post-quantum ML-DSA-65 handoff assertion (or the
+// exchanged __Host- cookie, mcp/pq-handoff.ts) proves who the person is, the members table (or with
+// ROOMS_ENABLED an investor's room invitation, worker/rooms.ts findAiGuest) decides whether they may
+// connect, and the OAuth library binds the consent form to this browser. GET shows what is asking and
+// where the tokens go; POST approves or declines, then records the connection.
+import type { MlDsa65VerifyKey } from '@colorado-startups/post-quantum-encrypted-logins/core';
 import type { AuthRequest, ConsentDescription } from '@cloudflare/workers-oauth-provider';
 import { canPerform, findMember, ROOM_READER } from '../worker/auth.ts';
-import { verifyAccessIdentity } from './access-legacy.ts';
 import type { Member } from '../worker/env.ts';
 import { tickedCurrent } from '../worker/full-notice.ts';
-import { enrollUrl, lacksSecondFactor } from '../worker/mfa.ts';
+import { lacksSecondFactor } from '../worker/mfa.ts';
 import { proposalsEnabled } from '../worker/proposals.ts';
 import { publicRecordsEnabled } from '../worker/public-records.ts';
 import { findAiGuest, markJoined } from '../worker/rooms.ts';
 import { notifyConnected } from './alert.ts';
 import { aiAudit } from './audit.ts';
 import { findConsentDone, rememberConsentDone, type Sleep } from './consent-repeat.ts';
-import { DECISIONS, FIELDS, NOTICE_FIRST, SCOPE_READ, userIdFor, type GrantMetadata, type McpEnv, type Props } from './contract.ts';
+import { DECISIONS, FIELDS, NOTICE_FIRST, ROOM_ORIGIN, SCOPE_READ, userIdFor, type GrantMetadata, type McpEnv, type Props } from './contract.ts';
+import { clearMcpAuthCookieHeader, resolveMcpIdentity } from './pq-handoff.ts';
 import { CONTACT } from './pages/html.ts';
 import { htmlResponse, renderConsent, renderMessage } from './pages/index.ts';
 import { isAllowedRedirect, isUnsupportedAiUri, logRefusedRedirect, redirectHost } from './redirects.ts';
@@ -29,9 +30,10 @@ import { ownerFullName, ownerName, ownerTitled } from '../worker/room-settings.t
 /** The longest app name kept for audit_log.via, alerts and props; self-registered names are untrusted. */
 const MAX_APP_NAME = 80;
 
-/** Injected for tests: the Access public key lookup (worker/auth.ts) and the audit writer (audit.ts aiAudit). */
+/** Injected for tests: ML-DSA-65 verification keys, clock override, and the audit writer (audit.ts aiAudit). */
 export interface GateDeps {
-  getKey?: JWTVerifyGetKey;
+  verifyKeys?: readonly MlDsa65VerifyKey[];
+  now?: () => Date;
   audit?: typeof aiAudit;
   /**
    * Called with a redirect URI refused at registration or on the consent page, so the owner can allow it.
@@ -65,25 +67,26 @@ export function messagePage(status: number, title: string, message: string, link
 }
 
 /**
- * REQUIRE_MFA refused this sign-in (worker/mfa.ts): how to add a second factor, then sign out of this Access session,
- * which stays without one until it ends. The links are Cloudflare's enrollment page and this host's Access logout.
+ * REQUIRE_MFA refused this sign-in (worker/mfa.ts): links to self-hosted /security/ on the room
+ * origin and to /logout so the member can add or verify a strong factor and reconnect.
  */
-function secondStepNeeded(env: McpEnv): Response {
-  const enroll = enrollUrl(env.TEAM_DOMAIN);
-  const links = [...(enroll ? [{ href: enroll, label: 'Add a sign-in step' }] : []), { href: '/cdn-cgi/access/logout', label: 'Sign out' }];
+function secondStepNeeded(): Response {
   return messagePage(
     403,
     'Add a second sign-in step',
-    'The counsel room asks for a security key, authenticator app code, Touch ID, Face ID or Windows Hello as well as the emailed code. Add a second sign-in step, sign out, then go back to your AI app and choose Connect again.',
-    links,
+    'The counsel room asks for a passkey, security key, authenticator app code, or recovery code as well as your email sign-in link. Open Security to add or verify a second step, or sign out and reconnect from your AI app.',
+    [
+      { href: `${ROOM_ORIGIN}/security/`, label: 'Open Security' },
+      { href: `${ROOM_ORIGIN}/logout`, label: 'Sign out' },
+    ],
   );
 }
 
 /**
- * The member behind an Access-gated request, or the 403 page to send. Fails closed: no valid Access token for
- * ACCESS_AUD (or, on localhost only, the dev identity), no second factor while REQUIRE_MFA is "1" (code
- * second_factor), an email containing ':' (code bad_identity), or no members row, and the request goes no further:
- * no consent handle is touched.
+ * The member behind a PQ handoff-gated request, or the redirect/403 response to send. Fails closed:
+ * missing/invalid assertion or missing verification keys, no second factor while REQUIRE_MFA is "1"
+ * (code second_factor), an email containing ':' (code bad_identity), or no members row, and the
+ * request goes no further: no consent handle is touched.
  */
 export async function requireMember(request: Request, env: McpEnv, deps: GateDeps = {}): Promise<{ member: Member } | { response: Response }> {
   return gate(request, env, deps, null);
@@ -99,13 +102,27 @@ export async function requireConnector(request: Request, env: McpEnv, deps: Gate
 }
 
 async function gate(request: Request, env: McpEnv, deps: GateDeps, guestsAt: Date | null): Promise<{ member: Member } | { response: Response }> {
-  const identity = await verifyAccessIdentity(request, env, deps.getKey);
-  if (!identity) {
-    return { response: messagePage(403, 'Sign in first', 'Open this page from your AI app so the counsel room can send you an email code.') };
+  const effectiveNow = deps.now?.() ?? guestsAt ?? new Date();
+  const resolved = await resolveMcpIdentity(request, env, { verifyKeys: deps.verifyKeys, now: effectiveNow });
+  if (resolved.kind === 'redirect') {
+    const headers = new Headers({
+      location: resolved.location,
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    });
+    if (resolved.clearCookie) headers.append('set-cookie', clearMcpAuthCookieHeader());
+    return { response: new Response(null, { status: 302, headers }) };
   }
+  if (resolved.kind === 'refused') {
+    const response = messagePage(403, 'Sign in first', 'Sign in to the counsel room first, then open this page from your AI app.');
+    if (resolved.clearCookie) response.headers.append('set-cookie', clearMcpAuthCookieHeader());
+    return { response };
+  }
+  const identity = resolved.identity;
   if (lacksSecondFactor(identity, env)) {
     console.warn('mcp_access_refused', 'second_factor');
-    return { response: secondStepNeeded(env) };
+    return { response: secondStepNeeded() };
   }
   // userIdFor(email) must never contain ':', the library's token separator; normalizeEmail would allow it.
   if (identity.email.includes(':')) {
@@ -370,12 +387,13 @@ export async function submitConsent(request: Request, env: McpEnv, member: Membe
   return approve(request, env, member, handle, now, deps, form.get(FIELDS.propose) === '1');
 }
 
-/** /authorize for any method: the Access gate for members and room guests, then the consent page or its answer. */
+/** /authorize for any method: the PQ handoff gate for members and room guests, then the consent page or its answer. */
 export async function handleAuthorize(request: Request, env: McpEnv, deps: GateDeps = {}): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'POST') {
     return new Response(null, { status: 405, headers: { allow: 'GET, POST' } });
   }
-  const passed = await requireConnector(request, env, deps);
+  const now = deps.now?.() ?? new Date();
+  const passed = await requireConnector(request, env, deps, now);
   if ('response' in passed) return passed.response;
-  return request.method === 'GET' ? showConsent(request, env, passed.member, deps) : submitConsent(request, env, passed.member, deps);
+  return request.method === 'GET' ? showConsent(request, env, passed.member, deps) : submitConsent(request, env, passed.member, deps, now);
 }

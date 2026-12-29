@@ -51,7 +51,7 @@ test('a room\'s names: its instance name in the description, its tool prefix in 
 
 test('nothing from env reaches the ZIP beyond the room\'s names', async () => {
   const secret = 'not-in-the-zip-7c41';
-  const files = await download({ COPILOT_REFERENCE_ID: secret, ACCESS_AUD: secret, TEAM_DOMAIN: secret } as Partial<McpEnv>);
+  const files = await download({ COPILOT_REFERENCE_ID: secret, PQ_VERIFY_KEYS_V2: secret } as Partial<McpEnv>);
   for (const [name, body] of files) assert.ok(!body.includes(secret), name);
 });
 

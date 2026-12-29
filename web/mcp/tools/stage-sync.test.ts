@@ -31,7 +31,7 @@ function room(vars: Record<string, string> = { PROPOSALS_ENABLED: '1', CHECKLIST
     INSERT INTO room_members (id, room_id, email, role, invited_by, invited_at, accept_by, expires_at)
       VALUES ('bbbbbbbb-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', '${GUEST.email}', 'investor', 'owner', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z');
   `);
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ...vars } as unknown as McpEnv;
+  const env = { DB: db, ...vars } as unknown as McpEnv;
   return { db, sqlite, env };
 }
 

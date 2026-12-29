@@ -35,7 +35,7 @@ function room(grants: GrantSummary[]) {
       live = live.filter((g) => !(g.id === grantId && g.userId === userId));
     },
   } as unknown as OAuthHelpersLike;
-  const env = { DB: db, OAUTH_PROVIDER: helpers, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, OAUTH_PROVIDER: helpers } as unknown as McpEnv;
   const ai = (member: Member) => liveAi(helpers, member.email, NOW_S * 1000);
   return { env, ai };
 }

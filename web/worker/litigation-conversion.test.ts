@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { handleAuthorize } from '../mcp/authorize.ts';
 import type { McpEnv, Props } from '../mcp/contract.ts';
-import { CIMD_CLIENT, CLAUDE_REDIRECT, fakeEnv, fakeOAuth, getKey, signedRequest } from '../mcp/oauth-fakes.ts';
+import { CIMD_CLIENT, CLAUDE_REDIRECT, fakeEnv, fakeOAuth, signedRequest, verifyKeys } from '../mcp/oauth-fakes.ts';
 import { runTool } from '../mcp/server.ts';
 import { sweepOrphanGrants } from '../mcp/sweep.ts';
 import { listedTools } from '../mcp/tools/index.ts';
@@ -187,7 +187,7 @@ test('after conversion each investor is refused on view, search, download, API, 
   const mcp = { ...fakeEnv(oauth, { ROOMS_ENABLED: '1' } as Partial<McpEnv>), DB: db };
   const q = new URLSearchParams({ response_type: 'code', client_id: CIMD_CLIENT, redirect_uri: CLAUDE_REDIRECT, state: 's1' });
   for (const email of INVESTORS) {
-    assert.equal((await handleAuthorize(await signedRequest(`/authorize?${q}`, email), mcp, { getKey })).status, 403, email);
+    assert.equal((await handleAuthorize(await signedRequest(`/authorize?${q}`, email, {}, mcp), mcp, { verifyKeys })).status, 403, email);
     const props: Props = { email, role: 'counsel', clientId: 'client-1', clientName: 'Claude' };
     for (const tool of listedTools()) {
       const out = await runTool(tool, {}, mcp, props, undefined, NOW);

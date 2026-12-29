@@ -21,7 +21,7 @@ import { isDocId, isSha256, isSyncKey, MONTHLY_UPLOAD_GB, PURGEABLE_SQL, RETAIN_
 export { isDocId, isSha256, isSyncKey, LEASE_HEADER, leavesPrivilege, validDevice, validSyncPath } from './sync-rules.ts';
 export { RETAIN_DAYS } from './sync-rules.ts';
 
-/** Not in wrangler.example.jsonc, so a room turns the endpoints on deliberately: it also needs SYNC_ACCESS_AUD. */
+/** Not in wrangler.example.jsonc, so a room turns the endpoints on deliberately: requires a scoped sync bearer token (lgsync_...). */
 export interface SyncSetting {
   SYNC_ENDPOINTS?: string;
   /** When save-back starts (#65): an ISO time. Unset, nothing is saved back; drafts approved before it never are. */

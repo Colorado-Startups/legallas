@@ -16,7 +16,7 @@ const TOOL_STUB: ToolDefinition = { name: 'legallas_search', title: 't', descrip
 const PROPS: Props = { email: 'counsel@example.test', role: 'counsel', clientId: 'client-1', clientName: 'Claude' };
 
 function envWith(db: D1Database): McpEnv {
-  return { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  return { DB: db } as unknown as McpEnv;
 }
 
 function memberDb() {
@@ -135,8 +135,6 @@ test('all 14 registered remote MCP tools expose title, description, readOnlyHint
   await import('./pro.ts');
   const env = {
     DB: memberDb(),
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     LAW_LIBRARY: '1',
     LAW: {},
     LAW_SEARCH: {},

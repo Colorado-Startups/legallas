@@ -25,7 +25,7 @@ function room() {
       ('2026-03-04T10:30:00.000Z', '${COUNSEL}', 'key', 'd2', NULL, NULL);
   `);
   const env = (as: string) =>
-    ({ ASSETS: { fetch: async () => new Response('shell') }, DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: as }) as unknown as Env;
+    ({ ASSETS: { fetch: async () => new Response('shell') }, DB: db, ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: as }) as unknown as Env;
   const copy = (as = OWNER, headers: Record<string, string> = { 'Sec-Fetch-Site': 'same-origin' }) =>
     handle(new Request(`${HOST}${AUDIT_COPY_PATH}`, { headers }), env(as), {} as ExecutionContext);
   const count = () => Number(sqlite.prepare('SELECT count(*) AS n FROM audit_log').get()?.n);

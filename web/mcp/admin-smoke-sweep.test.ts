@@ -7,23 +7,23 @@ import assert from 'node:assert/strict';
 import { FIELDS, MCP_ORIGIN, SMOKE_CLIENT_NAME, STATIC_CLIENT_PREFIX } from './contract.ts';
 import { FORM_COOKIE, FORM_FIELD, formToken } from './forms.ts';
 import { ADMIN_ACTIONS, handleAdminClients, sweptNotice } from './admin-clients.ts';
-import { COUNSEL, OWNER, fakeEnv, fakeOAuth, getKey, signedRequest } from './oauth-fakes.ts';
+import { COUNSEL, OWNER, fakeEnv, fakeOAuth, signedRequest, verifyKeys } from './oauth-fakes.ts';
 
-const deps = { getKey };
+const deps = { verifyKeys };
 const TOKEN = formToken(new Request(`${MCP_ORIGIN}/`)).token;
 const TEAMS = 'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect';
 const DAY = 24 * 3600;
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const old = () => ({ clientName: SMOKE_CLIENT_NAME, registrationDate: nowSeconds() - 2 * DAY });
 
-async function post(email: string, fields: Record<string, string>, opts: { origin?: string | null; token?: string | null } = {}) {
+async function post(env: Parameters<typeof handleAdminClients>[1], email: string, fields: Record<string, string>, opts: { origin?: string | null; token?: string | null } = {}) {
   const headers: Record<string, string> = {};
   if (opts.origin !== null) headers.origin = opts.origin ?? MCP_ORIGIN;
   if (opts.token !== null) headers.cookie = `${FORM_COOKIE}=${opts.token ?? TOKEN}`;
-  return signedRequest('/admin/clients', email, { method: 'POST', headers, body: new URLSearchParams({ [FORM_FIELD]: TOKEN, ...fields }) });
+  return signedRequest('/admin/clients', email, { method: 'POST', headers, body: new URLSearchParams({ [FORM_FIELD]: TOKEN, ...fields }) }, env);
 }
 
-const press = async (env: Parameters<typeof handleAdminClients>[1]) => handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.sweepSmoke }), env, deps);
+const press = async (env: Parameters<typeof handleAdminClients>[1]) => handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.sweepSmoke }), env, deps);
 
 function quietLog(t: TestContext): void {
   t.mock.method(console, 'log', () => {});
@@ -33,7 +33,7 @@ test('Delete old smoke clients deletes only old legallas-smoke registrations, th
   quietLog(t);
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
-  await handleAdminClients(await post(OWNER, { action: 'create', client_name: SMOKE_CLIENT_NAME, redirect_uris: TEAMS }), env, deps);
+  await handleAdminClients(await post(env, OWNER, { action: 'create', client_name: SMOKE_CLIENT_NAME, redirect_uris: TEAMS }), env, deps);
   oauth.register(3, old());
   oauth.register(1, { clientName: SMOKE_CLIENT_NAME, registrationDate: nowSeconds() - 60 });
   oauth.register(1, { ...old(), clientName: 'legallas-smoke-harvey' });
@@ -44,7 +44,7 @@ test('Delete old smoke clients deletes only old legallas-smoke registrations, th
   assert.deepEqual(oauth.calls.filter((call) => call.name === 'deleteClient').map((call) => call.args[0]), ['dcr-2', 'dcr-3', 'dcr-4']);
   assert.deepEqual(oauth.clients.map((client) => client.clientId), ['static-1', 'dcr-5', 'dcr-6'], 'the static, fresh and connect-e2e clients stay');
   assert.equal(oauth.kv.store.get(`${STATIC_CLIENT_PREFIX}static-1`), '1');
-  const page = await handleAdminClients(await signedRequest(location.href, OWNER, { headers: { cookie: `${FORM_COOKIE}=${TOKEN}` } }), env, deps);
+  const page = await handleAdminClients(await signedRequest(location.href, OWNER, { headers: { cookie: `${FORM_COOKIE}=${TOKEN}` } }, env), env, deps);
   const html = await page.text();
   assert.ok(html.includes('<p class="notice" role="status">Deleted 3 old smoke clients.</p>'));
   assert.ok(html.includes(`name="${FIELDS.action}" value="${ADMIN_ACTIONS.sweepSmoke}"`));
@@ -76,10 +76,10 @@ test('Delete old smoke clients needs the owner and a same-origin form', async ()
   const env = fakeEnv(oauth);
   oauth.register(2, old());
   const fields = { action: ADMIN_ACTIONS.sweepSmoke };
-  assert.equal((await handleAdminClients(await post(COUNSEL, fields), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await post(OWNER, fields, { origin: 'https://evil.example' }), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await post(OWNER, fields, { origin: null }), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await post(OWNER, fields, { token: null }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, COUNSEL, fields), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, OWNER, fields, { origin: 'https://evil.example' }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, OWNER, fields, { origin: null }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, OWNER, fields, { token: null }), env, deps)).status, 403);
   assert.ok(!oauth.names().includes('deleteClient'));
   assert.equal(oauth.clients.length, 2);
 });

@@ -93,8 +93,6 @@ function fixtureRoom(vars: Record<string, string> = {}): McpEnv {
     CHECKLIST_ENABLED: '1',
     PROPOSALS_ENABLED: '1',
     PUBLIC_RECORDS: '1',
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     ...vars,
   } as unknown as McpEnv;
 }

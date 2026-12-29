@@ -15,7 +15,7 @@ function envFor(matter: boolean, member = true): McpEnv {
   const { db, sqlite } = testDb();
   if (member) sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', 'Founder')").run(PROPS.email);
   const FILES = { head: async () => (matter ? {} : null) };
-  return { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', COMPANY_ROOM_ENABLED: '1', FILES } as unknown as McpEnv;
+  return { DB: db, COMPANY_ROOM_ENABLED: '1', FILES } as unknown as McpEnv;
 }
 
 async function rpc(env: McpEnv, method: string, params: Record<string, unknown>) {

@@ -24,7 +24,7 @@ test('with pro, the server lists the nine contract tools in contract order', asy
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   });
-  const text = await (await serveMcp(request, { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv, PROPS)).text();
+  const text = await (await serveMcp(request, { DB: db } as unknown as McpEnv, PROPS)).text();
   const data = text.split('\n').find((line) => line.startsWith('data: '));
   assert.ok(data, text.slice(0, 200));
   const listed = (JSON.parse(data.slice('data: '.length)).result.tools as { name: string }[]).map((tool) => tool.name);

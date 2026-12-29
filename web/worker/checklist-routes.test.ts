@@ -26,8 +26,6 @@ function room(signedInAs = OWNER, enabled: string | null = '1') {
   const env = {
     ASSETS: { fetch: async () => new Response('shell') },
     DB: db,
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     ALLOW_DEV_IDENTITY: '1',
     DEV_IDENTITY_EMAIL: signedInAs,
     ...(enabled === null ? {} : { CHECKLIST_ENABLED: enabled }),

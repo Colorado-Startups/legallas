@@ -98,12 +98,18 @@ import {
   ensureInvitedCommunityMember,
   inspectRoomPqSession,
   isAuthorizedEmail,
+  issueMcpHandoffAssertion,
+  MCP_HANDOFF_TTL_SECONDS,
   PQ_SESSION_COOKIE,
+  sanitizeMcpReturnTo,
   stampSessionMfa,
   type SessionMfaMethod,
 } from '../pq-auth.ts';
 import { roomNamesOf } from '../room-names.ts';
-import { alertFrom } from '../room-settings.ts';
+import { alertFrom, mcpHost, roomHost } from '../room-settings.ts';
+
+const ROOM_ORIGIN = `https://${roomHost}`;
+const MCP_ORIGIN = `https://${mcpHost}`;
 
 const LOGGED_IN_COOKIE = 'cs_logged_in';
 const DEFAULT_KEM_KID = 'kem-v1-primary';
@@ -676,6 +682,86 @@ async function handleOAuthCallback(
   return errRedirect('email_unverified');
 }
 
+async function handleMcpHandoff(
+  request: Request,
+  env: Env,
+  url: URL,
+  now: Date,
+): Promise<Response> {
+  const safeReturnTo = sanitizeMcpReturnTo(url.searchParams.get('return_to'));
+  if (!safeReturnTo) return errorJson('invalid_return_to', 400);
+  const nextPath = `/api/auth/mcp-handoff?return_to=${encodeURIComponent(safeReturnTo)}`;
+  const inspected = await inspectRoomPqSession(request, env, now);
+  if (inspected.status === 'unauthenticated') {
+    return redirect(`/login/?next=${encodeURIComponent(nextPath)}`, 302);
+  }
+  if (inspected.status === 'not_invited') {
+    const body =
+      '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<meta name="robots" content="noindex"><meta name="color-scheme" content="light">' +
+      '<link rel="icon" href="/welcome/favicon.svg" type="image/svg+xml">' +
+      `<link rel="stylesheet" href="/welcome/door.css"><title>${escapeHtml(roomNamesOf(env).instanceName)}</title></head>` +
+      `<body><main class="door door-compact">${roomMark()(false)}` +
+      '<h1 class="door-title door-title-small">This room is private.</h1>' +
+      '<p class="door-lede">If you were invited, ask the person who invited you ' +
+      'to add the email address you signed in with.</p>' +
+      '<hr class="door-rule"><form method="post" action="/api/auth/logout">' +
+      '<button class="door-button" type="submit">Sign out</button></form></main></body></html>';
+    return new Response(body, {
+      status: 403,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Referrer-Policy': 'same-origin',
+      },
+    });
+  }
+  if (inspected.status === 'mfa_required') {
+    return redirect(`/login/?mfa=required&next=${encodeURIComponent(nextPath)}`, 302);
+  }
+  if (!env.PQ_SIGNING_SEED_V2?.trim()) {
+    return jsonResponse({ error: 'mcp_handoff_unavailable' }, 503);
+  }
+  const { session } = inspected;
+  const assertion = await issueMcpHandoffAssertion(
+    {
+      memberId: session.memberId,
+      email: session.email,
+      issuer: ROOM_ORIGIN,
+      audience: MCP_ORIGIN,
+      mfaVerified: session.sessionMfaMethod !== null && session.mfaVerifiedAt !== null,
+      sessionTokenHash: session.sessionTokenHash,
+      nowSeconds: Math.floor(now.getTime() / 1000),
+      ttlSeconds: MCP_HANDOFF_TTL_SECONDS,
+    },
+    env,
+  );
+  const action = `${MCP_ORIGIN}/handoff`;
+  const body =
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta name="robots" content="noindex"><meta name="color-scheme" content="light">' +
+    '<link rel="icon" href="/welcome/favicon.svg" type="image/svg+xml">' +
+    `<link rel="stylesheet" href="/welcome/door.css"><title>${escapeHtml(roomNamesOf(env).instanceName)}</title></head>` +
+    `<body><main class="door door-compact">${roomMark()(false)}` +
+    '<h1 class="door-title door-title-small">Continuing to AI connection.</h1>' +
+    `<form method="post" action="${escapeHtml(action)}" data-mcp-handoff>` +
+    `<input type="hidden" name="assertion" value="${escapeHtml(assertion)}">` +
+    `<input type="hidden" name="return_to" value="${escapeHtml(safeReturnTo)}">` +
+    '<button class="door-button" type="submit">Continue to AI connection</button>' +
+    '</form>' +
+    '<script src="/login/handoff.js" defer></script>' +
+    '</main></body></html>';
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': `default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; form-action ${MCP_ORIGIN}; frame-ancestors 'none'; base-uri 'none'`,
+      'Referrer-Policy': 'strict-origin',
+    },
+  });
+}
+
 async function handleLogout(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed(['POST']);
   const blocked = await guardAuthMutation(request, env, '/api/auth/logout');
@@ -709,6 +795,11 @@ export async function handleAuthRoute(
   if (path === '/logout') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return methodNotAllowed(['GET', 'HEAD']);
     return logoutConfirmPage(env);
+  }
+
+  if (path === '/api/auth/mcp-handoff') {
+    if (request.method !== 'GET') return methodNotAllowed(['GET']);
+    return handleMcpHandoff(request, env, url, now());
   }
 
   if (path === '/api/auth/status') {

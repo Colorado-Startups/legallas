@@ -1,55 +1,62 @@
 // SPDX-License-Identifier: Apache-2.0
-// REQUIRE_MFA on the AI sign-in (/authorize behind its own Access app): a sign-in whose Access token shows no second
-// factor (worker/mfa.ts) gets a page saying how to add one, and no consent handle is touched.
+// REQUIRE_MFA on the AI sign-in (/authorize via exchanged MCP handoff cookie): a session without
+// MFA proof gets a 403 page linking to /security/ and /logout, and no consent handle is touched.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleAuthorize } from './authorize.ts';
-import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, STRANGER, TEAM, accessToken, fakeEnv, fakeOAuth, getKey } from './oauth-fakes.ts';
+import { MCP_ORIGIN, ROOM_ORIGIN } from './contract.ts';
+import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, STRANGER, fakeEnv, fakeOAuth, signedRequest, verifyKeys } from './oauth-fakes.ts';
 
-const deps = { getKey };
+const deps = { verifyKeys };
 const AUTHORIZE = `/authorize?${new URLSearchParams({ response_type: 'code', client_id: CIMD_CLIENT, redirect_uri: CLAUDE_REDIRECT, state: 's1' })}`;
 
-async function signIn(email: string, amr?: unknown, method = 'GET'): Promise<Request> {
-  const token = await accessToken(email, amr === undefined ? {} : { claims: { amr } });
-  return new Request(new URL(AUTHORIZE, 'https://mcp.room.example.com'), {
-    method,
-    headers: { 'Cf-Access-Jwt-Assertion': token },
-    ...(method === 'POST' ? { body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) } : {}),
-  });
+async function signIn(env: Parameters<typeof handleAuthorize>[1], email: string, mfaVerified = false, method = 'GET'): Promise<Request> {
+  return signedRequest(
+    AUTHORIZE,
+    email,
+    {
+      method,
+      ...(method === 'POST' ? { body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) } : {}),
+    },
+    env,
+    { mfaVerified },
+  );
 }
 
-test('REQUIRE_MFA "1": an email-only sign-in is refused on GET and POST with how to add a step, before any handle', async (t) => {
+test('REQUIRE_MFA "1": a session without MFA proof is refused on GET and POST, before any handle', async (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth, { REQUIRE_MFA: '1' });
-  // No claim, password-only, and email-only amr values (worker/mfa.ts): bare mfa and Entra's emailotp.
-  const cases = [[undefined, 'GET'], [['pwd'], 'GET'], [['pwd'], 'POST'], [['emailotp', 'mfa'], 'GET'], [['email'], 'GET']] as const;
-  for (const [amr, method] of cases) {
-    const response = await handleAuthorize(await signIn(COUNSEL, amr, method), env, deps);
-    assert.equal(response.status, 403, `${JSON.stringify(amr)} ${method}`);
+  for (const method of ['GET', 'POST'] as const) {
+    const response = await handleAuthorize(await signIn(env, COUNSEL, false, method), env, deps);
+    assert.equal(response.status, 403, method);
     const html = await response.text();
     assert.match(html, /Add a second sign-in step/);
-    assert.match(html, /Add a second sign-in step, sign out/);
-    assert.ok(html.includes(`href="${TEAM}/AddMfaDevice"`), 'links to Cloudflare\'s enrollment page');
-    assert.ok(html.includes('href="/cdn-cgi/access/logout"'), 'and to sign out of the session that lacks it');
+    assert.ok(html.includes(`href="${ROOM_ORIGIN}/security/"`), 'links to self-hosted /security/');
+    assert.ok(html.includes(`href="${ROOM_ORIGIN}/logout"`), 'links to self-hosted /logout');
+    assert.equal(html.includes('/AddMfaDevice'), false);
+    assert.equal(html.includes('/cdn-cgi/access/logout'), false);
   }
   assert.deepEqual(oauth.names(), []);
-  assert.deepEqual(warn.mock.calls.map((call) => call.arguments), Array(cases.length).fill(['mcp_access_refused', 'second_factor']));
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [
+    ['mcp_access_refused', 'second_factor'],
+    ['mcp_access_refused', 'second_factor'],
+  ]);
 });
 
-test('REQUIRE_MFA "1": a sign-in with a key, TOTP otp, or biometric reaches the consent page', async () => {
-  for (const amr of [['otp'], ['otp', 'hwk'], ['fpt']]) {
-    const oauth = fakeOAuth();
-    const response = await handleAuthorize(await signIn(COUNSEL, amr), fakeEnv(oauth, { REQUIRE_MFA: '1' }), deps);
-    assert.equal(response.status, 200, JSON.stringify(amr));
-    assert.ok(oauth.names().includes('beginConsent'));
-  }
+test('REQUIRE_MFA "1": a session with MFA proof reaches the consent page', async () => {
+  const oauth = fakeOAuth();
+  const env = fakeEnv(oauth, { REQUIRE_MFA: '1' });
+  const response = await handleAuthorize(await signIn(env, COUNSEL, true), env, deps);
+  assert.equal(response.status, 200);
+  assert.ok(oauth.names().includes('beginConsent'));
 });
 
-test('REQUIRE_MFA off: an email-only sign-in reaches the consent page as before', async () => {
+test('REQUIRE_MFA off: a session without MFA proof reaches the consent page', async () => {
   for (const extra of [{}, { REQUIRE_MFA: '0' }]) {
     const oauth = fakeOAuth();
-    assert.equal((await handleAuthorize(await signIn(COUNSEL), fakeEnv(oauth, extra), deps)).status, 200);
+    const env = fakeEnv(oauth, extra);
+    assert.equal((await handleAuthorize(await signIn(env, COUNSEL, false), env, deps)).status, 200);
   }
 });
 
@@ -59,9 +66,11 @@ test('REQUIRE_MFA "1" never refuses the localhost dev identity', async () => {
   assert.equal((await handleAuthorize(new Request(`http://localhost:8790${AUTHORIZE}`), env, deps)).status, 200);
 });
 
-test('REQUIRE_MFA "1": a stranger with a second factor is still no member', async () => {
+test('REQUIRE_MFA "1": a stranger with MFA proof is still no member', async () => {
   const oauth = fakeOAuth();
-  const response = await handleAuthorize(await signIn(STRANGER, ['hwk']), fakeEnv(oauth, { REQUIRE_MFA: '1' }), deps);
+  const env = fakeEnv(oauth, { REQUIRE_MFA: '1' });
+  const response = await handleAuthorize(await signIn(env, STRANGER, true), env, deps);
   assert.equal(response.status, 403);
   assert.match(await response.text(), /is not a member of the counsel room/);
+  assert.equal((await handleAuthorize(new Request(`${MCP_ORIGIN}${AUTHORIZE}`, { method: 'POST' }), env, deps)).status, 403);
 });

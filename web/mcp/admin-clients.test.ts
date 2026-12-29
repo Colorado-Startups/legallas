@@ -7,37 +7,39 @@ import { ALLOWED_REDIRECT_PREFIX, FIELDS, MCP_ORIGIN, REFUSED_REDIRECT_PREFIX, t
 import { FORM_COOKIE, FORM_FIELD, formToken } from './forms.ts';
 import { ADMIN_ACTIONS, PAGE_SIZE, adminView, STATIC_CLIENT_PREFIX, allClientsPage, handleAdminClients, openCreated, parseRedirectUris, staticClients } from './admin-clients.ts';
 import { loadAllowedRedirects } from './redirects.ts';
-import { COUNSEL, OWNER, STRANGER, fakeEnv, fakeOAuth, getKey, signedRequest, type FakeOAuth } from './oauth-fakes.ts';
+import { COUNSEL, OWNER, STRANGER, fakeEnv, fakeOAuth, signedRequest, verifyKeys, type FakeOAuth } from './oauth-fakes.ts';
 
-const deps = { getKey };
+const deps = { verifyKeys };
 const TEAMS = 'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect';
 const TOKEN = formToken(new Request(`${MCP_ORIGIN}/`)).token;
 
-async function post(email: string, fields: Record<string, string>, opts: { origin?: string | null; token?: string | null } = {}) {
+async function post(env: McpEnv, email: string, fields: Record<string, string>, opts: { origin?: string | null; token?: string | null } = {}) {
   const headers: Record<string, string> = {};
   if (opts.origin !== null) headers.origin = opts.origin ?? MCP_ORIGIN;
   if (opts.token !== null) headers.cookie = `${FORM_COOKIE}=${opts.token ?? TOKEN}`;
   const body = new URLSearchParams({ [FORM_FIELD]: TOKEN, ...fields });
-  return signedRequest('/admin/clients', email, { method: 'POST', headers, body });
+  return signedRequest('/admin/clients', email, { method: 'POST', headers, body }, env);
 }
 
 /** GET as the owner with the form cookie. */
-async function view(path: string) {
-  return signedRequest(path, OWNER, { headers: { cookie: `${FORM_COOKIE}=${TOKEN}` } });
+async function view(env: McpEnv, path: string) {
+  return signedRequest(path, OWNER, { headers: { cookie: `${FORM_COOKIE}=${TOKEN}` } }, env);
 }
 
 async function createStatic(env: McpEnv, name = 'Microsoft'): Promise<Response> {
-  return handleAdminClients(await post(OWNER, { action: 'create', client_name: name, redirect_uris: TEAMS }), env, deps);
+  return handleAdminClients(await post(env, OWNER, { action: 'create', client_name: name, redirect_uris: TEAMS }), env, deps);
 }
 
 test('counsel and non-members are refused; the owner sees the list and gets a form cookie', async () => {
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
-  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', COUNSEL), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', STRANGER), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', COUNSEL, {}, env), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', STRANGER, {}, env), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null, {}, env), env, deps)).status, 302);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null, { method: 'POST' }, env), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null, {}, env), fakeEnv(oauth, { PQ_VERIFY_KEYS_V2: '' }), {})).status, 403);
   assert.deepEqual(oauth.names(), []);
-  const owner = await handleAdminClients(await signedRequest('/admin/clients', OWNER), env, deps);
+  const owner = await handleAdminClients(await signedRequest('/admin/clients', OWNER, {}, env), env, deps);
   assert.equal(owner.status, 200);
   assert.match(owner.headers.get('set-cookie') ?? '', new RegExp(`^${FORM_COOKIE}=`));
   // Its forms post back here: same-origin keeps the real Origin that checkForm needs (null under no-referrer).
@@ -47,8 +49,9 @@ test('counsel and non-members are refused; the owner sees the list and gets a fo
 
 test('counsel cannot post even with a valid form', async () => {
   const oauth = fakeOAuth();
-  const request = await post(COUNSEL, { action: 'create', client_name: 'Microsoft', redirect_uris: TEAMS });
-  assert.equal((await handleAdminClients(request, fakeEnv(oauth), deps)).status, 403);
+  const env = fakeEnv(oauth);
+  const request = await post(env, COUNSEL, { action: 'create', client_name: 'Microsoft', redirect_uris: TEAMS });
+  assert.equal((await handleAdminClients(request, env, deps)).status, 403);
   assert.deepEqual(oauth.names(), []);
 });
 
@@ -57,7 +60,7 @@ test('cross-origin, origin-less and token-less posts are refused', async () => {
   const env = fakeEnv(oauth);
   const fields = { action: 'create', client_name: 'Microsoft', redirect_uris: TEAMS };
   for (const opts of [{ origin: 'https://evil.example' }, { origin: null }, { token: null }, { token: 'x'.repeat(43) }]) {
-    assert.equal((await handleAdminClients(await post(OWNER, fields, opts), env, deps)).status, 403, JSON.stringify(opts));
+    assert.equal((await handleAdminClients(await post(env, OWNER, fields, opts), env, deps)).status, 403, JSON.stringify(opts));
   }
   assert.deepEqual(oauth.names(), []);
 });
@@ -65,7 +68,7 @@ test('cross-origin, origin-less and token-less posts are refused', async () => {
 test('creating a client indexes it and redirects (303) to a one-time view of its secret', async () => {
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
-  const request = await post(OWNER, { action: 'create', client_name: '  Microsoft   Copilot ', redirect_uris: `${TEAMS}\nhttps://global.consent.azure-apim.net/redirect/abc` });
+  const request = await post(env, OWNER, { action: 'create', client_name: '  Microsoft   Copilot ', redirect_uris: `${TEAMS}\nhttps://global.consent.azure-apim.net/redirect/abc` });
   const response = await handleAdminClients(request, env, deps);
   assert.equal(response.status, 303);
   // No tokenEndpointAuthMethod: the library then issues a secret and accepts Basic or POST authentication.
@@ -97,7 +100,7 @@ test('the redirect target page serves 200 and reading it consumes the secret', a
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const location = (await createStatic(env)).headers.get('location') ?? '';
-  const first = await handleAdminClients(await view(location), env, deps);
+  const first = await handleAdminClients(await view(env, location), env, deps);
   assert.equal(first.status, 200);
   assert.ok(![...oauth.kv.store.keys()].some((key) => key.startsWith('legallas-admin:created:')));
 });
@@ -105,8 +108,9 @@ test('the redirect target page serves 200 and reading it consumes the secret', a
 test('a redirect off the allowlist creates nothing and logs only its host', async (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
   const oauth = fakeOAuth();
-  const request = await post(OWNER, { action: 'create', client_name: 'Other', redirect_uris: `${TEAMS}, https://evil.example/cb` });
-  assert.equal((await handleAdminClients(request, fakeEnv(oauth), deps)).status, 400);
+  const env = fakeEnv(oauth);
+  const request = await post(env, OWNER, { action: 'create', client_name: 'Other', redirect_uris: `${TEAMS}, https://evil.example/cb` });
+  assert.equal((await handleAdminClients(request, env, deps)).status, 400);
   assert.deepEqual(oauth.names(), []);
   assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [['mcp_redirect_refused', 'evil.example']]);
 });
@@ -115,7 +119,7 @@ test('a missing name or redirect is refused', async () => {
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   for (const fields of [{ client_name: ' ', redirect_uris: TEAMS }, { client_name: 'x'.repeat(81), redirect_uris: TEAMS }, { client_name: 'Microsoft', redirect_uris: ' ' }]) {
-    assert.equal((await handleAdminClients(await post(OWNER, { action: 'create', ...fields }), env, deps)).status, 400);
+    assert.equal((await handleAdminClients(await post(env, OWNER, { action: 'create', ...fields }), env, deps)).status, 400);
   }
   assert.deepEqual(oauth.names(), []);
 });
@@ -124,10 +128,11 @@ test('if indexing fails the new client is removed again', async (t) => {
   t.mock.method(console, 'error', () => {});
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
+  const request = await post(env, OWNER, { action: 'create', client_name: 'Microsoft', redirect_uris: TEAMS });
   oauth.kv.namespace.put = async () => {
     throw new Error('kv down');
   };
-  assert.equal((await createStatic(env)).status, 500);
+  assert.equal((await handleAdminClients(request, env, deps)).status, 500);
   assert.deepEqual(oauth.clients, []);
 });
 
@@ -135,7 +140,7 @@ test('deleting a client revokes it, drops it from the index and goes back to the
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   await createStatic(env);
-  const response = await handleAdminClients(await post(OWNER, { action: 'delete', client_id: 'static-1' }), env, deps);
+  const response = await handleAdminClients(await post(env, OWNER, { action: 'delete', client_id: 'static-1' }), env, deps);
   assert.equal(response.status, 303);
   assert.equal(response.headers.get('location'), `${MCP_ORIGIN}/admin/clients`);
   assert.ok(oauth.names().includes('deleteClient'));
@@ -146,7 +151,7 @@ test('deleting a client revokes it, drops it from the index and goes back to the
 const AZURE = 'https://global.consent.azure-apim.net/redirect/legallas-connector';
 
 async function addRedirect(env: McpEnv, clientId: string, uris: string, opts: { origin?: string | null } = {}) {
-  return handleAdminClients(await post(OWNER, { action: 'add_redirect', client_id: clientId, redirect_uris: uris }, opts), env, deps);
+  return handleAdminClients(await post(env, OWNER, { action: 'add_redirect', client_id: clientId, redirect_uris: uris }, opts), env, deps);
 }
 
 test('add_redirect appends allowlisted URIs to a static client and goes back to the list', async () => {
@@ -196,7 +201,7 @@ test('add_redirect needs the owner and a same-origin form, and survives a librar
   const env = fakeEnv(oauth);
   await createStatic(env);
   assert.equal((await addRedirect(env, 'static-1', AZURE, { origin: 'https://evil.example' })).status, 403);
-  const counsel = await post(COUNSEL, { action: 'add_redirect', client_id: 'static-1', redirect_uris: AZURE });
+  const counsel = await post(env, COUNSEL, { action: 'add_redirect', client_id: 'static-1', redirect_uris: AZURE });
   assert.equal((await handleAdminClients(counsel, env, deps)).status, 403);
   assert.ok(!oauth.names().includes('updateClient'));
   oauth.helpers.updateClient = async () => {
@@ -207,7 +212,8 @@ test('add_redirect needs the owner and a same-origin form, and survives a librar
 
 test('an unknown action changes nothing', async () => {
   const oauth = fakeOAuth();
-  assert.equal((await handleAdminClients(await post(OWNER, { action: 'purge' }), fakeEnv(oauth), deps)).status, 400);
+  const purgeEnv = fakeEnv(oauth);
+  assert.equal((await handleAdminClients(await post(purgeEnv, OWNER, { action: 'purge' }), purgeEnv, deps)).status, 400);
   assert.deepEqual(oauth.names(), []);
 });
 
@@ -242,11 +248,11 @@ test('the full list pages PAGE_SIZE clients per request with a cursor', async ()
 
 test('the page shows static clients by default and all clients with ?list=all', async () => {
   const { env } = await flooded();
-  assert.equal((await handleAdminClients(await view('/admin/clients'), env, deps)).status, 200);
-  const statics = await adminView(await view('/admin/clients'), env, TOKEN);
+  assert.equal((await handleAdminClients(await view(env, '/admin/clients'), env, deps)).status, 200);
+  const statics = await adminView(await view(env, '/admin/clients'), env, TOKEN);
   assert.deepEqual(statics.clients.map((row) => row.clientId), ['static-1']);
   assert.equal(statics.list, 'static');
-  const all = await adminView(await view('/admin/clients?list=all&cursor=50'), env, TOKEN);
+  const all = await adminView(await view(env, '/admin/clients?list=all&cursor=50'), env, TOKEN);
   assert.equal(all.list, 'all');
   assert.equal(all.clients.length, PAGE_SIZE);
   assert.equal(all.clients[0].clientId, 'dcr-51');
@@ -257,8 +263,8 @@ test('the view carries a new secret once, then never again', async () => {
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const location = (await createStatic(env)).headers.get('location') ?? '';
-  assert.equal((await adminView(await view(location), env, TOKEN)).created?.clientSecret, 'shown-once');
-  assert.equal((await adminView(await view(location), env, TOKEN)).created, undefined);
+  assert.equal((await adminView(await view(env, location), env, TOKEN)).created?.clientSecret, 'shown-once');
+  assert.equal((await adminView(await view(env, location), env, TOKEN)).created, undefined);
 });
 
 test('parseRedirectUris dedupes, splits on lines and commas, and caps the count', () => {
@@ -276,7 +282,7 @@ const waitingKey = (uri: string) => `${REFUSED_REDIRECT_PREFIX}${encodeURICompon
 const allowedKey = (uri: string) => `${ALLOWED_REDIRECT_PREFIX}${encodeURIComponent(uri)}`;
 
 async function pageHtml(env: McpEnv): Promise<string> {
-  const response = await handleAdminClients(await view('/admin/clients'), env, deps);
+  const response = await handleAdminClients(await view(env, '/admin/clients'), env, deps);
   assert.equal(response.status, 200);
   return response.text();
 }
@@ -308,19 +314,19 @@ test('Allow moves a waiting callback to the allowed list; Dismiss and Remove del
   const env = fakeEnv(oauth);
   oauth.kv.store.set(waitingKey(WAITING), '1');
   oauth.kv.store.set(waitingKey('https://other.example/cb'), '1');
-  const allow = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.allowCallback, redirect_uris: WAITING }), env, deps);
+  const allow = await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.allowCallback, redirect_uris: WAITING }), env, deps);
   assert.equal(allow.status, 303);
   assert.equal(new URL(allow.headers.get('location') ?? '').pathname, '/admin/clients');
   assert.equal(oauth.kv.store.has(waitingKey(WAITING)), false);
   assert.equal(oauth.kv.store.has(allowedKey(WAITING)), true);
   assert.equal(await loadAllowedRedirects(env), `=${WAITING}`);
 
-  const dismiss = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.dismissCallback, redirect_uris: 'https://other.example/cb' }), env, deps);
+  const dismiss = await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.dismissCallback, redirect_uris: 'https://other.example/cb' }), env, deps);
   assert.equal(dismiss.status, 303);
   assert.equal(oauth.kv.store.has(waitingKey('https://other.example/cb')), false);
   assert.equal(oauth.kv.store.has(allowedKey('https://other.example/cb')), false);
 
-  const remove = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.removeCallback, redirect_uris: WAITING }), env, deps);
+  const remove = await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.removeCallback, redirect_uris: WAITING }), env, deps);
   assert.equal(remove.status, 303);
   assert.equal(await loadAllowedRedirects(env), '');
 });
@@ -329,13 +335,13 @@ test('Allow needs a waiting callback, the owner and a same-origin form', async (
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const fields = { action: ADMIN_ACTIONS.allowCallback, redirect_uris: WAITING };
-  assert.equal((await handleAdminClients(await post(OWNER, fields), env, deps)).status, 404, 'not waiting');
-  assert.equal((await handleAdminClients(await post(OWNER, { ...fields, redirect_uris: 'http://plain.example/cb' }), env, deps)).status, 404);
+  assert.equal((await handleAdminClients(await post(env, OWNER, fields), env, deps)).status, 404, 'not waiting');
+  assert.equal((await handleAdminClients(await post(env, OWNER, { ...fields, redirect_uris: 'http://plain.example/cb' }), env, deps)).status, 404);
   oauth.kv.store.set(waitingKey(WAITING), '1');
-  assert.equal((await handleAdminClients(await post(COUNSEL, fields), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await post(OWNER, fields, { origin: 'https://evil.example' }), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await post(OWNER, fields, { token: null }), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.dismissCallback, redirect_uris: 'javascript:x' }), env, deps)).status, 400);
+  assert.equal((await handleAdminClients(await post(env, COUNSEL, fields), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, OWNER, fields, { origin: 'https://evil.example' }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, OWNER, fields, { token: null }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.dismissCallback, redirect_uris: 'javascript:x' }), env, deps)).status, 400);
   assert.equal(oauth.kv.store.has(waitingKey(WAITING)), true);
   assert.equal([...oauth.kv.store.keys()].some((key) => key.startsWith(ALLOWED_REDIRECT_PREFIX)), false);
 });
@@ -351,7 +357,7 @@ test('with "zero retention only", a waiting Claude or Microsoft callback has no 
   const html = await pageHtml(env);
   assert.equal(allows(html), 1, 'Allow stays for the vendor callback only');
   assert.match(html, /be allowed: this room is zero retention only/);
-  const refused = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.allowCallback, redirect_uris: claude }), env, deps);
+  const refused = await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.allowCallback, redirect_uris: claude }), env, deps);
   assert.equal(refused.status, 400);
   assert.equal(oauth.kv.store.has(waitingKey(claude)), true);
   assert.equal([...oauth.kv.store.keys()].some((key) => key.startsWith(ALLOWED_REDIRECT_PREFIX)), false);
@@ -362,17 +368,17 @@ test('the owner can toggle loopback OAuth on and off, and non-owners or invalid 
   t.mock.method(console, 'warn', () => {});
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
-  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, false);
+  assert.equal((await adminView(await view(env, '/admin/clients'), env, TOKEN)).loopback, false);
 
-  const enable = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '1' }), env, deps);
+  const enable = await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '1' }), env, deps);
   assert.equal(enable.status, 303);
-  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, true);
+  assert.equal((await adminView(await view(env, '/admin/clients'), env, TOKEN)).loopback, true);
 
-  assert.equal((await handleAdminClients(await post(COUNSEL, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '0' }), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '2' }), env, deps)).status, 400);
-  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, true);
+  assert.equal((await handleAdminClients(await post(env, COUNSEL, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '0' }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '2' }), env, deps)).status, 400);
+  assert.equal((await adminView(await view(env, '/admin/clients'), env, TOKEN)).loopback, true);
 
-  const disable = await handleAdminClients(await post(OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '0' }), env, deps);
+  const disable = await handleAdminClients(await post(env, OWNER, { action: ADMIN_ACTIONS.toggleLoopback, enabled: '0' }), env, deps);
   assert.equal(disable.status, 303);
-  assert.equal((await adminView(await view('/admin/clients'), env, TOKEN)).loopback, false);
+  assert.equal((await adminView(await view(env, '/admin/clients'), env, TOKEN)).loopback, false);
 });

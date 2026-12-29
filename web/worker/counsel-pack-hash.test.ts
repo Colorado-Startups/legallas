@@ -73,8 +73,6 @@ function roomEnv(db: ReturnType<typeof testDb>['db'], objects: Map<string, Uint8
         objects.delete(key);
       },
     },
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     ALLOW_DEV_IDENTITY: '1',
     DEV_IDENTITY_EMAIL: COUNSEL,
   } as unknown as Env;

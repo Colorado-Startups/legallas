@@ -79,7 +79,7 @@ async function laptop(room: SyncRoom) {
 
 /** A request through the gate as `email` (the localhost dev identity). */
 function as(room: SyncRoom, email: string, path: string): Promise<Response> {
-  const env = { ...room.env, TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: email, ALERTS_ENABLED: '0', ROOMS_ENABLED: '1' } as unknown as Env;
+  const env = { ...room.env, ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: email, ALERTS_ENABLED: '0', ROOMS_ENABLED: '1' } as unknown as Env;
   return handle(new Request(`${HOST}${path}`, { headers: { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'empty' } }), env, ctx);
 }
 

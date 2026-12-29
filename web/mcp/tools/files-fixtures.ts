@@ -39,7 +39,7 @@ export function clientCtx(db: D1Database, options: CtxOptions = {}) {
   const kind = options.clientKind ?? 'claude';
   const role = options.role ?? 'counsel';
   const audits: AuditCall[] = [];
-  const env = { DB: db, FILES: options.files, CONTROL_PREFIX: 'DOE', TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, FILES: options.files, CONTROL_PREFIX: 'DOE' } as unknown as McpEnv;
   const ctx: ToolContext = {
     env,
     props: { email: 'counsel@example.test', role: 'owner', clientId: 'c1', clientName: CLIENT_NAMES[kind] },

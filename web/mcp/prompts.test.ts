@@ -20,7 +20,7 @@ const ALL_TOOLS: readonly string[] = [...TOOL_NAMES, LAW_TOOL_NAME];
 const NOW = new Date('2026-10-20T12:00:00Z');
 
 function envWith(extra: Partial<McpEnv> = {}): McpEnv {
-  return { DB: testDb().db, TEAM_DOMAIN: '', ACCESS_AUD: '', ...extra } as unknown as McpEnv;
+  return { DB: testDb().db, ...extra } as unknown as McpEnv;
 }
 
 /** The law library on, as wrangler.mcp.jsonc has it in production (worker/law.ts lawEnabled). */

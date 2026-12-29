@@ -42,8 +42,6 @@ function fakeEnv(devEmail: string, forwarded: { name?: string; request?: Request
         },
       }),
     },
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     LEGALLAS_MODEL: 'x',
     DAILY_QUESTION_CAP: '100',
     ALLOW_DEV_IDENTITY: '1',

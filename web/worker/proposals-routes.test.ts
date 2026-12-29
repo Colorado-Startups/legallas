@@ -33,8 +33,6 @@ function room(signedInAs = OWNER, enabled: string | null = '1') {
     ASSETS: { fetch: async () => new Response('shell') },
     DB: db,
     FILES,
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     ALLOW_DEV_IDENTITY: '1',
     DEV_IDENTITY_EMAIL: signedInAs,
     ...(enabled === null ? {} : { PROPOSALS_ENABLED: enabled }),

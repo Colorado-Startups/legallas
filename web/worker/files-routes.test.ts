@@ -110,8 +110,7 @@ function fakeRoom(role = 'counsel') {
   const objects = new Map<string, Uint8Array>([['key-p1', new TextEncoder().encode('0123456789')], ['key-v1', new TextEncoder().encode('<p>v</p>')]]);
   const deleted: string[] = [];
   const env = {
-    ASSETS: { fetch: async () => new Response('shell') }, DB: fakeDb(docs, audits, role), FILES: fakeFiles(objects, deleted),
-    TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: ME,
+    ASSETS: { fetch: async () => new Response('shell') }, DB: fakeDb(docs, audits, role), FILES: fakeFiles(objects, deleted), ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: ME,
   } as unknown as Env;
   return { env, docs, audits, objects, deleted };
 }

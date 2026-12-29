@@ -56,8 +56,6 @@ function room(matter: string | null, signedInAs = OWNER) {
     ASSETS: { fetch: async () => new Response('shell') },
     DB: counted,
     FILES: files,
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     ALLOW_DEV_IDENTITY: '1',
     DEV_IDENTITY_EMAIL: signedInAs,
   } as unknown as Env;

@@ -36,8 +36,6 @@ function room(signedInAs = COUNSEL) {
   const env = {
     ASSETS: { fetch: async () => new Response('shell') },
     DB: db,
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     ALLOW_DEV_IDENTITY: '1',
     DEV_IDENTITY_EMAIL: signedInAs,
   } as unknown as Env;

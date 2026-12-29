@@ -11,8 +11,10 @@ import {
   isAuthorizedEmail,
   issueMcpHandoffAssertion,
   MCP_HANDOFF_TTL_SECONDS,
+  MFA_VERIFIED_SCOPE,
   PQ_SESSION_COOKIE,
   revokeMemberPqSessions,
+  sanitizeMcpReturnTo,
   verifyMcpHandoffAssertion,
   verifyRoomPqSession,
   type SessionMfaMethod,
@@ -182,6 +184,17 @@ test('issueMcpHandoffAssertion and public-key-only verifyMcpHandoffAssertion enf
   if (verified.ok) {
     assert.equal(verified.algorithm, 'ML-DSA-65');
     assert.equal(verified.claims.email, 'owner@firm.example');
+    assert.deepEqual(verified.claims.scopes, ['mcp:authorize']);
+  }
+
+  const mfaAsserted = await issueMcpHandoffAssertion(
+    { memberId: 'm1', email: 'owner@firm.example', issuer: ROOM_ISSUER, audience: MCP_AUD, mfaVerified: true, nowSeconds },
+    env,
+  );
+  const mfaVerified = await verifyMcpHandoffAssertion(mfaAsserted, publicKeys, { issuer: ROOM_ISSUER, audience: MCP_AUD, nowSeconds });
+  assert.equal(mfaVerified.ok, true);
+  if (mfaVerified.ok) {
+    assert.deepEqual(mfaVerified.claims.scopes, ['mcp:authorize', MFA_VERIFIED_SCOPE]);
   }
 
   assert.equal((await verifyMcpHandoffAssertion(asserted, [], { issuer: ROOM_ISSUER, audience: MCP_AUD, nowSeconds })).ok, false);
@@ -215,6 +228,27 @@ test('issueMcpHandoffAssertion and public-key-only verifyMcpHandoffAssertion enf
     { ttlSeconds: 30, nowSeconds },
   );
   assert.equal((await verifyMcpHandoffAssertion(legacyV1, publicKeys, { issuer: ROOM_ISSUER, audience: MCP_AUD, nowSeconds })).ok, false);
+});
+
+test('sanitizeMcpReturnTo accepts only gated relative MCP paths and strips fragments', () => {
+  assert.equal(sanitizeMcpReturnTo('/authorize?client_id=c1&state=s1'), '/authorize?client_id=c1&state=s1');
+  assert.equal(sanitizeMcpReturnTo('/connections#tokens'), '/connections');
+  assert.equal(sanitizeMcpReturnTo('/admin/clients?list=all'), '/admin/clients?list=all');
+  for (const bad of [
+    null,
+    undefined,
+    '',
+    'https://evil.example/authorize',
+    '//evil.example/authorize',
+    '/authorize\\evil',
+    '/mcp',
+    '/connect',
+    '/handoff',
+    '/authorize\nX-Injected: 1',
+    `/authorize?x=${'a'.repeat(2050)}`,
+  ]) {
+    assert.equal(sanitizeMcpReturnTo(bad), null, String(bad));
+  }
 });
 
 test('checkPqEdgeTls reports PQ key exchange and enforces mode="enforce"', () => {
