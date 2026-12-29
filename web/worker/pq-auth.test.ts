@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { sha256Hex } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
-import { bytesToBase64Url, generateMlDsa65KeyPair, PQ_ALGORITHMS } from '@colorado-startups/post-quantum-encrypted-logins/core';
+import { exportMlDsa65PrivateSeed, generateMlDsa65KeyPair, PQ_ALGORITHMS } from '@colorado-startups/post-quantum-encrypted-logins/core';
 import { issueVerifiedMemberAssertionV1Legacy, issueVerifiedMemberAssertionV2 } from '@colorado-startups/post-quantum-encrypted-logins/federation';
 import {
   checkPqEdgeTls,
@@ -156,7 +156,7 @@ test('revokeMemberPqSessions deletes active sessions, unconsumed auth items, and
 
 test('issueMcpHandoffAssertion and public-key-only verifyMcpHandoffAssertion enforce ML-DSA-65 v2, issuer, audience, scope, TTL, and no v1', async () => {
   const keyPair = await generateMlDsa65KeyPair(true);
-  const seed = bytesToBase64Url(new Uint8Array(await crypto.subtle.exportKey('raw-seed', keyPair.privateKey)));
+  const seed = await exportMlDsa65PrivateSeed(keyPair.privateKey);
   const env = { PQ_SIGNING_SEED_V2: seed, PQ_SIGNING_KID: 'room-test-v2' };
   const publicKeys = [{ kid: 'room-test-v2', publicKey: keyPair.publicKey }];
   const nowSeconds = Math.floor(NOW.getTime() / 1000);
@@ -211,7 +211,7 @@ test('issueMcpHandoffAssertion and public-key-only verifyMcpHandoffAssertion enf
   const hmacKey = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, true, ['sign', 'verify']);
   const legacyV1 = await issueVerifiedMemberAssertionV1Legacy(
     { sub: 'm1', iss: ROOM_ISSUER, aud: MCP_AUD, emailVerified: true, email: 'owner@firm.example', scopes: ['mcp:authorize'] },
-    { kid: 'room-v1', key: hmacKey },
+    { kid: 'room-v1', secret: hmacKey },
     { ttlSeconds: 30, nowSeconds },
   );
   assert.equal((await verifyMcpHandoffAssertion(legacyV1, publicKeys, { issuer: ROOM_ISSUER, audience: MCP_AUD, nowSeconds })).ok, false);
