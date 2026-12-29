@@ -51,6 +51,7 @@ const PINNED: Readonly<Record<string, string>> = {
   '0032_game_quests.sql': '3289010e93accc9c85b14e2fe51f0b90bf96a9165312e24969b8031345d6f04a',
   '0033_startup_profile.sql': 'b9c9e6b0cab97c939463342e3c723e37ef5c19cf8ab2154c979657d63a546529',
   '0034_mcp_changesets.sql': '8bde2d3963615228324b38c7287dae5a0b3bf964b11b2b942ab4db7d9fdb90c8',
+  '0035_pq_sign_in.sql': 'cf46df1eadd6ab9e514af5f4c18a7f3895a0e40220f0335736c2e9e0cdd8a1e2',
 };
 
 /** Rebuilt a table before this rule existed. Pinned above, so they can't change; no other migration may do it. */

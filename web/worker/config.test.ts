@@ -73,8 +73,8 @@ test('Workers Issues stays off in the room: occurrences keep request details, li
   assert.equal(config.observability.issues.enabled, false);
 });
 
-test('outbound fetch stays on the public internet, like legallas-mcp', () => {
-  assert.deepEqual(config.compatibility_flags, ['nodejs_compat', 'nodejs_compat_do_not_populate_process_env', 'global_fetch_strictly_public']);
+test('outbound fetch stays on the public internet, like legallas-mcp, with PQ WebCrypto enabled', () => {
+  assert.deepEqual(config.compatibility_flags, ['nodejs_compat', 'nodejs_compat_do_not_populate_process_env', 'global_fetch_strictly_public', 'webcrypto_modern_algorithms']);
 });
 
 /**
