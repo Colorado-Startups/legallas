@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { conversionStatements } from '../scripts/litigation.ts';
 import { handleAuthorize } from './authorize.ts';
 import { DECISIONS, FIELDS, type Props } from './contract.ts';
-import { CLAUDE_REDIRECT, COUNSEL, OWNER, fakeEnv, fakeOAuth, getKey, signedRequest } from './oauth-fakes.ts';
+import { CLAUDE_REDIRECT, COUNSEL, OWNER, fakeEnv, fakeOAuth, signedRequest, verifyKeys } from './oauth-fakes.ts';
 import { runTool } from './server.ts';
 import { listedTools } from './tools/index.ts';
 
@@ -41,11 +41,11 @@ test('at conversion every AI grant stops until a person approves it again', asyn
 
   // A person approves it again: the consent page, then Connect. The new grant runs; the old one stays stopped.
   const q = new URLSearchParams({ response_type: 'code', client_id: 'dcr-1', redirect_uri: CLAUDE_REDIRECT, state: 's1' });
-  const shown = await handleAuthorize(await signedRequest(`/authorize?${q}`, COUNSEL), env, { getKey });
+  const shown = await handleAuthorize(await signedRequest(`/authorize?${q}`, COUNSEL), env, { verifyKeys });
   assert.equal(shown.status, 200);
   const handle = /__Host-oauth-consent=(\w+)/.exec(shown.headers.get('set-cookie') ?? '')![1]!;
   const body = new URLSearchParams({ [FIELDS.handle]: handle, [FIELDS.decision]: DECISIONS.approve });
-  assert.equal((await handleAuthorize(await signedRequest('/authorize', COUNSEL, { method: 'POST', body }), env, { getKey })).status, 302);
+  assert.equal((await handleAuthorize(await signedRequest('/authorize', COUNSEL, { method: 'POST', body }), env, { verifyKeys })).status, 302);
   const complete = oauth.calls.find((call) => call.name === 'completeAuthorization')!.args[0] as { props: Props };
   assert.ok(complete.props.reapprovedAt! >= STARTED.toISOString());
   for (const tool of tools) assert.doesNotMatch(text(await runTool(tool, {}, env, complete.props, undefined, LATER)), /^reapprove:/, tool.name);

@@ -21,8 +21,7 @@ function room() {
   for (const [role, email] of Object.entries(PEOPLE)) sqlite.prepare('INSERT INTO members (email, role, name) VALUES (?1, ?2, NULL)').run(email, role);
   const post = (as: Role, headers: Record<string, string> = SAME_ORIGIN, method = 'POST') => {
     const env = {
-      ASSETS: { fetch: async () => new Response('shell') }, DB: db,
-      TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: PEOPLE[as],
+      ASSETS: { fetch: async () => new Response('shell') }, DB: db, ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: PEOPLE[as],
     } as unknown as Env;
     return handle(new Request(`${HOST}${SEEN_PATH}`, { method, headers }), env, {} as ExecutionContext);
   };

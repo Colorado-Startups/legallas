@@ -231,7 +231,7 @@ test('a privileged file is served to counsel and refused to the retired family r
 test('runTool refuses a family row left from before migration 0010 before the tool runs', async () => {
   const { db, sqlite } = room();
   addLeftoverFamily(sqlite, 'kin@mail.example', 'Kin');
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' } as never;
+  const env = { DB: db } as never;
   const props: Props = { email: 'kin@mail.example', role: 'family' as Role, clientId: 'c1', clientName: 'Claude' };
   const handler = async () => assert.fail('legallas_get_file ran for family');
   const out = await runTool({ ...getFileTool, handler } as never, { id: 'img' }, env, props, undefined, new Date());
@@ -259,7 +259,7 @@ test('image headers: PNG, JPEG and WebP sizes are read; anything else, a GIF or 
 
 test('through runTool and the real audit log: two pulls by Claude are two download rows; Microsoft gets details only', async () => {
   const { db, sqlite, files } = room();
-  const env = { DB: db, FILES: files.bucket, CONTROL_PREFIX: 'DOE', TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, FILES: files.bucket, CONTROL_PREFIX: 'DOE' } as unknown as McpEnv;
   const as = (clientName: string): Props => ({ email: 'ada@firm.example', role: 'counsel', clientId: 'c1', clientName });
   const now = new Date();
   for (let i = 0; i < 2; i += 1) {
@@ -310,7 +310,7 @@ test('through runTool: the pull that reaches the cap is sent and audited, and th
   const now = new Date();
   const { start } = dayOf(now);
   seedAudits(sqlite, DAILY_DOWNLOAD_CAP - 1, { email: 'ada@firm.example', ts: start, via: 'Claude' });
-  const env = { DB: db, FILES: files.bucket, CONTROL_PREFIX: 'DOE', TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, FILES: files.bucket, CONTROL_PREFIX: 'DOE' } as unknown as McpEnv;
   const props: Props = { email: 'ada@firm.example', role: 'counsel', clientId: 'c1', clientName: 'Claude' };
   const last = await runTool(getFileTool, { id: 'img' }, env, props, undefined, now, 'claude');
   assert.equal((last.content[1] as { type: string }).type, 'image');
@@ -350,7 +350,7 @@ test('parallel pulls that all pass the first look are still held to the cap at t
 test('when the download row cannot be written, the call fails with internal_error and no file attached', async () => {
   const { db, sqlite, files } = room();
   sqlite.exec("CREATE TRIGGER no_downloads BEFORE INSERT ON audit_log WHEN NEW.action = 'download' BEGIN SELECT RAISE(ABORT, 'refused'); END");
-  const env = { DB: db, FILES: files.bucket, CONTROL_PREFIX: 'DOE', TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, FILES: files.bucket, CONTROL_PREFIX: 'DOE' } as unknown as McpEnv;
   const props: Props = { email: 'ada@firm.example', role: 'counsel', clientId: 'c1', clientName: 'Claude' };
   for (const id of ['img', 'mp']) {
     const out = await runTool(getFileTool, { id }, env, props, undefined, new Date(), 'claude');

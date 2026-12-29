@@ -110,7 +110,7 @@ test('runTool refuses a family row left from before migration 0010 before the to
   const { db, sqlite } = room(THREAD);
   addLeftoverFamily(sqlite, 'kin@mail.example', 'Kin');
   const props: Props = { email: 'kin@mail.example', role: 'family' as Role, clientId: 'c1', clientName: 'Claude' };
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' } as never;
+  const env = { DB: db } as never;
   const handler = async () => assert.fail('legallas_get_comments ran for family');
   const out = await runTool({ ...getCommentsTool, handler } as never, { id: 'doc-priv' }, env, props, undefined, new Date());
   assert.match((out.content[0] as { text: string }).text, /^not_a_member:/);
@@ -213,7 +213,7 @@ test('a reply whose first comment is outside the newest 1,000 is left out with a
 test('through runTool: a Microsoft client gets a compact page, and the read is audited with the app name', async () => {
   const { db, sqlite } = room(many(60, 400));
   const props: Props = { email: COUNSEL, role: 'counsel', clientId: 'c1', clientName: 'Microsoft Copilot' };
-  const env = { DB: db, CONTROL_PREFIX: 'DOE', TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, CONTROL_PREFIX: 'DOE' } as unknown as McpEnv;
   const out = await runTool(getCommentsTool, { id: 'doc-many' }, env, props, undefined, new Date(), 'microsoft');
   const text = (out.content[0] as { text: string }).text;
   assert.ok(text.length <= COMPACT_LIMITS.maxChars);

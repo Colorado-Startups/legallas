@@ -50,7 +50,7 @@ function setup() {
     grant('boCopilot0001', BO.email, 150, 'Microsoft Copilot'),
     grant('goneMember001', 'removed@firm.example', 400, 'Claude'),
   ]);
-  const env = { DB: db, OAUTH_PROVIDER: helpers, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db, OAUTH_PROVIDER: helpers } as unknown as McpEnv;
   const audits: AiAuditEntry[] = [];
   const audit = async (_env: Pick<McpEnv, 'DB'>, entry: AiAuditEntry) => void audits.push(entry);
   return { env, sqlite, revoked, audits, audit };

@@ -9,7 +9,7 @@ import type { GateDeps } from './authorize.ts';
 import { handleAuthorize } from './authorize.ts';
 import { CONSENT_DONE_PREFIX, CONSENT_DONE_TTL_SECONDS, findConsentDone, rememberConsentDone, REPEAT_WAITS_MS } from './consent-repeat.ts';
 import type { McpEnv } from './contract.ts';
-import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, OWNER, fakeEnv, fakeKv, fakeOAuth, getKey, signedRequest } from './oauth-fakes.ts';
+import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, OWNER, fakeEnv, fakeKv, fakeOAuth, signedRequest, verifyKeys } from './oauth-fakes.ts';
 
 const CODE_REDIRECT = `${CLAUDE_REDIRECT}?code=c1&state=s1`;
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -37,7 +37,7 @@ test('a second Connect click in the same browser gets the same redirect, with no
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const { waits, sleep } = instant();
-  const deps: GateDeps = { getKey, sleep };
+  const deps: GateDeps = { verifyKeys, sleep };
   await shown(env, deps);
   const first = await connect(env, deps);
   assert.equal(first.status, 302);
@@ -58,7 +58,7 @@ test('another browser, a forged binding or another member gets the expired page'
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const { waits, sleep } = instant();
-  const deps: GateDeps = { getKey, sleep };
+  const deps: GateDeps = { verifyKeys, sleep };
   await shown(env, deps);
   assert.equal((await connect(env, deps)).status, 302);
   for (const [email, cookie] of [
@@ -88,7 +88,7 @@ test('the redirect is kept sealed for 120 seconds; after that a repeat click get
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const { waits, sleep } = instant();
-  const deps: GateDeps = { getKey, sleep };
+  const deps: GateDeps = { verifyKeys, sleep };
   await shown(env, deps);
   const before = Math.floor(Date.now() / 1000);
   assert.equal((await connect(env, deps)).status, 302);
@@ -135,7 +135,7 @@ test('the connected-app email never holds up the redirect: it runs under waitUnt
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth, { ALERTS_ENABLED: '1', EMAIL } as unknown as Partial<McpEnv>);
   const later: Promise<unknown>[] = [];
-  const deps: GateDeps = { getKey, waitUntil: (promise) => void later.push(promise) };
+  const deps: GateDeps = { verifyKeys, waitUntil: (promise) => void later.push(promise) };
   await shown(env, deps);
   const stalled = new Promise<'stalled'>((resolve) => setTimeout(() => resolve('stalled'), 2000));
   const response = await Promise.race([connect(env, deps), stalled]);
@@ -152,7 +152,7 @@ test('once the consent is used, the grant finishes under waitUntil even when nob
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const later: Promise<unknown>[] = [];
-  const deps: GateDeps = { getKey, waitUntil: (promise) => void later.push(promise) };
+  const deps: GateDeps = { verifyKeys, waitUntil: (promise) => void later.push(promise) };
   await shown(env, deps);
   const complete = oauth.helpers.completeAuthorization.bind(oauth.helpers);
   let reached = () => {};

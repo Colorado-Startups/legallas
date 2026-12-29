@@ -97,8 +97,7 @@ function room(as: Role, docs: Seed[] = ROOM, files: Record<string, string> = {})
     },
   };
   const env = {
-    ASSETS: { fetch: async () => new Response('shell') }, DB: db, FILES: bucket,
-    TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: PEOPLE[as],
+    ASSETS: { fetch: async () => new Response('shell') }, DB: db, FILES: bucket, ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: PEOPLE[as],
   } as unknown as Env;
   const get = (path: string, headers: Record<string, string> = {}) => handle(new Request(`${HOST}${path}`, { headers }), env, {} as ExecutionContext);
   /** Through the gate as any email; and past it, as room.ts would dispatch for `member` if findMember let it in. */

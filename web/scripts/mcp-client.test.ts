@@ -57,7 +57,7 @@ async function realServer(): Promise<(input: string | URL | Request, init?: Requ
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', 'Counsel')").run('counsel@example.test');
   const props = { email: 'counsel@example.test', role: 'counsel', clientId: 'c', clientName: 'Smoke' };
-  return async (input, init) => serveMcp(new Request(input, init), { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' }, props);
+  return async (input, init) => serveMcp(new Request(input, init), { DB: db }, props);
 }
 
 /** What that server lists: the core's tools (pro's, mcp/pro.ts, are not loaded here), contract tools in contract order. */

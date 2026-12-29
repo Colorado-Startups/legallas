@@ -2,13 +2,13 @@
 // The OAuthProvider options as mcp/index.ts passes them, inspected and driven without loading the library.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COPILOT_PACKAGE_PATH, MCP_ORIGIN, MCP_RESOURCE, REFRESH_TOKEN_TTL_SECONDS, SCOPE_READ, SERVER_TITLE, type McpEnv, type Props } from './contract.ts';
+import { COPILOT_PACKAGE_PATH, MCP_ORIGIN, MCP_RESOURCE, REFRESH_TOKEN_TTL_SECONDS, ROOM_ORIGIN, SCOPE_READ, SERVER_TITLE, type McpEnv, type Props } from './contract.ts';
 import { RESOURCE_METADATA_PATH, RESOURCE_METADATA_ROOT, checkRegistration, oauthOptions, rootResourceMetadataRequest, route } from './oauth.ts';
 import { AGENT_ZIP_PATH } from './pages/connect-copilot.ts';
-import { COUNSEL, fakeEnv, fakeOAuth, getKey, signedRequest } from './oauth-fakes.ts';
+import { COUNSEL, fakeEnv, fakeOAuth, signedRequest, verifyKeys } from './oauth-fakes.ts';
 
 const HARVEY = 'https://app.harvey.example/oauth/callback';
-const options = oauthOptions({ redirectAllow: () => HARVEY, dcrEnabled: () => '1', getKey });
+const options = oauthOptions({ redirectAllow: () => HARVEY, dcrEnabled: () => '1', verifyKeys });
 
 test('fixed 30-day refresh, one-hour access tokens, no idle TTL and never the implicit flow', () => {
   assert.equal(options.refreshTokenTTL, REFRESH_TOKEN_TTL_SECONDS);
@@ -42,7 +42,7 @@ test('registration accepts allowlisted redirects, including MCP_REDIRECT_ALLOW r
 
 test('registration is closed unless DCR_ENABLED is "1"', async (t) => {
   t.mock.method(console, 'warn', () => {});
-  const closed = oauthOptions({ redirectAllow: () => undefined, getKey });
+  const closed = oauthOptions({ redirectAllow: () => undefined, verifyKeys });
   const request = new Request(`${MCP_ORIGIN}/register`, { method: 'POST' });
   const result = await closed.clientRegistrationCallback!({ clientMetadata: { redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }, request }); // safe: always set
   assert.deepEqual(result && { code: result.code, status: result.status }, { code: 'access_denied', status: 403 });
@@ -113,12 +113,17 @@ test('the default handler gates /connections, /authorize and /admin/clients on A
   const env = fakeEnv(oauth);
   const handler = options.defaultHandler as { fetch(r: Request, e: McpEnv): Promise<Response> };
   for (const path of ['/connections', '/authorize?client_id=x', '/admin/clients']) {
-    assert.equal((await handler.fetch(new Request(`${MCP_ORIGIN}${path}`), env)).status, 403, path);
+    const redirected = await handler.fetch(new Request(`${MCP_ORIGIN}${path}`), env);
+    assert.equal(redirected.status, 302, path);
+    assert.equal(redirected.headers.get('location'), `${ROOM_ORIGIN}/api/auth/mcp-handoff?return_to=${encodeURIComponent(path)}`, path);
+    assert.equal((await handler.fetch(new Request(`${MCP_ORIGIN}${path}`, { method: 'POST' }), env)).status, 403, `POST ${path}`);
   }
+  assert.equal((await handler.fetch(new Request(`${MCP_ORIGIN}/connections`), fakeEnv(oauth, { PQ_VERIFY_KEYS_V2: '' }))).status, 403);
   assert.deepEqual(oauth.names(), []);
   // Past the gate, /connections belongs to its own module (session C2).
   const member = await handler.fetch(await signedRequest('/connections', COUNSEL), env);
   assert.notEqual(member.status, 403);
+  assert.notEqual(member.status, 302);
 });
 
 test('/connect is a public page: GET and HEAD only, never framed', async () => {
@@ -140,7 +145,7 @@ test('an unexpected failure becomes a 500 page with a code-only log', async (t) 
   oauth.helpers.beginConsent = async () => {
     throw new TypeError('kv down: secret detail');
   };
-  const response = await route(await signedRequest('/authorize', COUNSEL), fakeEnv(oauth), { getKey });
+  const response = await route(await signedRequest('/authorize', COUNSEL), fakeEnv(oauth), { verifyKeys });
   assert.equal(response.status, 500);
   assert.deepEqual(error.mock.calls.map((call) => call.arguments), [['mcp_page_failed', 'TypeError']]);
 });

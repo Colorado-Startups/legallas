@@ -37,7 +37,7 @@ const ACME = { INSTANCE_NAME: 'Acme', MCP_TOOL_PREFIX: 'acme_' };
 function envWith(extra: Partial<McpEnv> = {}): McpEnv {
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', 'Counsel')").run(PROPS.email);
-  return { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ...LAW_ON, ...extra } as unknown as McpEnv;
+  return { DB: db, ...LAW_ON, ...extra } as unknown as McpEnv;
 }
 
 async function rpc(env: McpEnv, method: string, params: Record<string, unknown>) {

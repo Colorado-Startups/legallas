@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 // Test support only (never imported by the Worker): a recording fake of the OAuth helpers, a locally signed
-// Access token, and an McpEnv over the SQLite-backed D1. Lets the OAuth routes run in plain `node --test`.
-import { SignJWT, generateKeyPair, type CryptoKey } from 'jose';
+// ML-DSA-65 handoff assertion, and an McpEnv over the SQLite-backed D1. Lets the OAuth routes run in plain `node --test`.
+import {
+  exportMlDsa65PrivateSeed,
+  generateMlDsa65KeyPair,
+  type MlDsa65VerifyKey,
+} from '@colorado-startups/post-quantum-encrypted-logins/core';
+import {
+  buildFederationJwks,
+  issueVerifiedMemberAssertionV2,
+  VERIFIED_SESSION_HEADER,
+} from '@colorado-startups/post-quantum-encrypted-logins/federation';
 import type { AuthRequest, ClientInfo, ConsentDescription } from '@cloudflare/workers-oauth-provider';
+import { MFA_VERIFIED_SCOPE } from '../worker/pq-auth.ts';
 import { testDb } from '../worker/sqlite-d1.ts';
-import { MCP_ORIGIN, MCP_RESOURCE, type McpEnv, type OAuthHelpersLike } from './contract.ts';
+import { MCP_ORIGIN, MCP_RESOURCE, ROOM_ORIGIN, type McpEnv, type OAuthHelpersLike } from './contract.ts';
 
-export const TEAM = 'https://legallas-test.cloudflareaccess.com';
-export const AUD = 'mcp-aud-1';
+export const TEST_PQ_KID = 'test-dsa-v2';
 export const OWNER = 'owner@example.test';
 export const COUNSEL = 'counsel@example.test';
 export const STRANGER = 'stranger@example.test';
@@ -15,20 +24,45 @@ export const CLAUDE_REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
 /** Claude's Client ID Metadata Document URL shape: the client ID is an HTTPS URL on its own domain. */
 export const CIMD_CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 
-const keys = await generateKeyPair('RS256');
-const otherKeys = await generateKeyPair('RS256');
-export const getKey = async () => keys.publicKey;
+const keys = await generateMlDsa65KeyPair(true);
+const otherKeys = await generateMlDsa65KeyPair(true);
+export const testSigningSeed = await exportMlDsa65PrivateSeed(keys.privateKey);
+export const verifyKeys: readonly MlDsa65VerifyKey[] = [{ kid: TEST_PQ_KID, publicKey: keys.publicKey }];
+export const verifyKeysJson = JSON.stringify(await buildFederationJwks(verifyKeys));
 
-/** A Cf-Access-Jwt-Assertion for `email`, signed by the test team unless told otherwise; `claims` adds to it (amr). */
-export async function accessToken(email: string, opts: { aud?: string; forged?: boolean; claims?: Record<string, unknown> } = {}): Promise<string> {
-  const key: CryptoKey = opts.forged ? otherKeys.privateKey : keys.privateKey;
-  return new SignJWT({ ...opts.claims, email, type: 'app' })
-    .setProtectedHeader({ alg: 'RS256' })
-    .setIssuer(TEAM)
-    .setAudience(opts.aud ?? AUD)
-    .setIssuedAt()
-    .setExpirationTime('5m')
-    .sign(key);
+/** An ML-DSA-65 `X-CS-Verified-Session` handoff assertion for `email`, signed by the test room unless `forged`. */
+export async function handoffToken(
+  email: string,
+  opts: {
+    sub?: string;
+    issuer?: string;
+    audience?: string;
+    forged?: boolean;
+    mfaVerified?: boolean;
+    scopes?: readonly string[];
+    ttlSeconds?: number;
+    nowSeconds?: number;
+    jti?: string;
+  } = {},
+): Promise<string> {
+  const privateKey = opts.forged ? otherKeys.privateKey : keys.privateKey;
+  const scopes = opts.scopes ?? (opts.mfaVerified ? ['mcp:authorize', MFA_VERIFIED_SCOPE] : ['mcp:authorize']);
+  return issueVerifiedMemberAssertionV2(
+    {
+      sub: opts.sub ?? `member:${email}`,
+      iss: opts.issuer ?? ROOM_ORIGIN,
+      aud: opts.audience ?? MCP_ORIGIN,
+      emailVerified: true,
+      email,
+      scopes,
+      ...(opts.jti !== undefined ? { jti: opts.jti } : {}),
+    },
+    { kid: TEST_PQ_KID, privateKey },
+    {
+      ttlSeconds: opts.ttlSeconds ?? 60,
+      ...(opts.nowSeconds !== undefined ? { nowSeconds: opts.nowSeconds } : {}),
+    },
+  );
 }
 
 /** One recorded helper call. */
@@ -247,18 +281,18 @@ export function fakeOAuth(): FakeOAuth {
   return { helpers: helpers as unknown as OAuthHelpersLike, calls, clients, kv, register, names: () => calls.map((call) => call.name) };
 }
 
-/** An McpEnv with owner and counsel members, the test Access team and the fake helpers. */
+/** An McpEnv with owner and counsel members, the test ML-DSA-65 verification keys, and the fake helpers. */
 export function fakeEnv(oauth: FakeOAuth = fakeOAuth(), extra: Partial<McpEnv> = {}): McpEnv {
   const { db, sqlite } = testDb();
   const add = sqlite.prepare('INSERT INTO members (email, role, name) VALUES (?, ?, ?)');
   add.run(OWNER, 'owner', 'Owner');
   add.run(COUNSEL, 'counsel', 'Counsel');
-  return { DB: db, TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ALERTS_ENABLED: '0', OAUTH_PROVIDER: oauth.helpers, OAUTH_KV: oauth.kv.namespace, ...extra } as unknown as McpEnv;
+  return { DB: db, PQ_VERIFY_KEYS_V2: verifyKeysJson, ALERTS_ENABLED: '0', OAUTH_PROVIDER: oauth.helpers, OAUTH_KV: oauth.kv.namespace, ...extra } as unknown as McpEnv;
 }
 
-/** A request on the production origin, signed in as `email` (or anonymous). */
+/** A request on the production origin, signed in as `email` with an MFA-verified handoff assertion (or anonymous). */
 export async function signedRequest(path: string, email: string | null, init: RequestInit = {}): Promise<Request> {
   const headers = new Headers(init.headers);
-  if (email) headers.set('Cf-Access-Jwt-Assertion', await accessToken(email));
+  if (email) headers.set(VERIFIED_SESSION_HEADER, await handoffToken(email, { mfaVerified: true }));
   return new Request(new URL(path, MCP_ORIGIN), { ...init, headers });
 }

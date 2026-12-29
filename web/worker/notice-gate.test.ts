@@ -39,8 +39,6 @@ function room() {
     const env = {
       ASSETS: { fetch: async () => new Response('<html>APP-SHELL</html>', { headers: { 'Content-Type': 'text/html' } }) },
       DB: db,
-      TEAM_DOMAIN: '',
-      ACCESS_AUD: '',
       ALLOW_DEV_IDENTITY: '1',
       DEV_IDENTITY_EMAIL: email,
       LEGALLAS_MODEL: 'x',

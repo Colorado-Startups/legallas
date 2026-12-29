@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { McpEnv } from './contract.ts';
 import { handleAuthorize } from './authorize.ts';
-import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, fakeEnv, fakeOAuth, getKey, OWNER, signedRequest, type FakeOAuth } from './oauth-fakes.ts';
+import { CIMD_CLIENT, CLAUDE_REDIRECT, COUNSEL, fakeEnv, fakeOAuth, OWNER, signedRequest, verifyKeys, type FakeOAuth } from './oauth-fakes.ts';
 
-const deps = { getKey };
+const deps = { verifyKeys };
 const URL_ = `/authorize?${new URLSearchParams({ response_type: 'code', client_id: CIMD_CLIENT, redirect_uri: CLAUDE_REDIRECT, state: 's1' })}`;
 
 async function page(env: McpEnv, email: string): Promise<string> {

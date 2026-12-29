@@ -187,7 +187,7 @@ test('forProfile passes through errors, plain text, and image or PDF results; is
 test('runTool sends each profile its own shape: compact once as minified text, standard as text and structured content', async () => {
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', 'Counsel')").run(PROPS.email);
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db } as unknown as McpEnv;
   const value = { results: [{ id: 'd1' }], next_cursor: 'abc' };
   const probe: ToolDefinition = { name: 'legallas_search', title: 't', description: 'd', inputSchema: z.object({}), handler: async () => jsonResult(value) };
   const at = new Date('2026-10-20T12:00:00Z');
@@ -235,7 +235,7 @@ test('runTool hands the client kind and its profile to the handler', async () =>
       return { content: [] };
     },
   };
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db } as unknown as McpEnv;
   await runTool(probe, {}, env, PROPS, undefined, new Date('2026-10-20T12:00:00Z'), 'microsoft');
   await runTool(probe, {}, env, PROPS, undefined, new Date('2026-10-20T12:00:00Z'), 'claude');
   await runTool(probe, {}, env, PROPS, undefined, new Date('2026-10-20T12:00:00Z'));
@@ -316,7 +316,7 @@ test("a client registered with an unsupported AI's callback is refused on /mcp, 
   t.mock.method(console, 'warn', () => {});
   clearClientKindCache();
   const calls: string[] = [];
-  const env = { ...providerReturning(['https://meta.ai/oauth/callback'], calls), TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { ...providerReturning(['https://meta.ai/oauth/callback'], calls) } as unknown as McpEnv;
   const props = { email: 'counsel@example.test', role: 'counsel', clientId: 'client-meta', clientName: 'Meta AI' } as const;
   const call = () => new Request('https://mcp.example.test/mcp', {
     method: 'POST',
@@ -335,7 +335,7 @@ test("a metadata-document client on an unsupported AI's host is refused on /mcp 
   t.mock.method(console, 'warn', () => {});
   clearClientKindCache();
   let fetched = 0;
-  const env = { OAUTH_PROVIDER: { lookupClient: async () => { fetched++; throw new Error('fetch failed'); } }, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { OAUTH_PROVIDER: { lookupClient: async () => { fetched++; throw new Error('fetch failed'); } } } as unknown as McpEnv;
   const props = { email: 'counsel@example.test', role: 'counsel', clientId: 'https://meta.ai/oauth/client.json', clientName: 'Meta AI' } as const;
   const response = await serveMcp(new Request('https://mcp.example.test/mcp', {
     method: 'POST',

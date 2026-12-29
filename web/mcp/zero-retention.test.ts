@@ -6,13 +6,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleAuthorize } from './authorize.ts';
 import { DECISIONS, FIELDS, type ClientKind, type McpEnv, type Props } from './contract.ts';
-import { CLAUDE_REDIRECT, COUNSEL, fakeEnv, fakeOAuth, getKey, OWNER, signedRequest } from './oauth-fakes.ts';
+import { CLAUDE_REDIRECT, COUNSEL, fakeEnv, fakeOAuth, OWNER, signedRequest, verifyKeys } from './oauth-fakes.ts';
 import { clearClientKindCache, runTool } from './server.ts';
 import { listedTools } from './tools/index.ts';
 
 const HARVEY_REDIRECT = 'https://app.harvey.ai/oauth/callback';
 const ZDR = { AI_POLICY: 'zdr' } as Partial<McpEnv>;
-const deps = { getKey };
+const deps = { verifyKeys };
 const url = (clientId: string, redirectUri: string) =>
   `/authorize?${new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state: 's1' })}`;
 

@@ -27,21 +27,22 @@
   // The server's own hostname, under the room's, on a zone in the same Cloudflare account.
   "routes": [{ "pattern": "mcp.room.example.com", "custom_domain": true }],
 
-  // Daily at 09:17 UTC: revoke the AI connections of people no longer in `members`, and purge expired OAuth
-  // records (mcp/sweep.ts). Removal already stops every tool call; this stops token refreshes too. Then delete
-  // the production smoke's registrations once a day old (mcp/smoke-clients.ts), and apply the room's retention
-  // settings below (worker/data-retention.ts).
+  // Daily at 09:17 UTC: revoke the AI connections of people no longer in `members`, purge expired OAuth
+  // records (mcp/sweep.ts), and prune expired or consumed PQ auth records (sweepExpiredAuth). Removal already stops
+  // every tool call; this stops token refreshes too. Then delete the production smoke's registrations once a day old
+  // (mcp/smoke-clients.ts), and apply the room's retention settings below (worker/data-retention.ts).
   "triggers": { "crons": ["17 9 * * *"] },
 
-  // TEAM_DOMAIN and ACCESS_AUD gate /authorize, /connections and /admin/* (the path-scoped Access app "Legallas AI
-  // connect (sign-in)"). ACCESS_AUD is a Worker secret, not a var: `wrangler secret put ACCESS_AUD -c
-  // wrangler.mcp.jsonc` (gitleaks reads a 64-hex AUD as a key). Unset, those paths deny everyone (fail closed).
+  // PQ_VERIFY_KEYS_V2 gates /authorize, /connections and /admin/* via ML-DSA-65 room-to-MCP handoff assertions
+  // (mcp/pq-handoff.ts): a JWKS JSON object or comma-separated `kid:base64url` public verification keys derived from
+  // legallas-web's PQ_SIGNING_SEED_V2. Public keys only: never put PQ_SIGNING_SEED_V2 on legallas-mcp. Empty fails
+  // closed.
   // ALLOW_DEV_IDENTITY must never appear here: it belongs in .dev.vars only (worker/config.test.ts enforces this).
   // CONTROL_PREFIX is a secret (wrangler secret put CONTROL_PREFIX -c wrangler.mcp.jsonc): it names the matter.
   "vars": {
-    "TEAM_DOMAIN": "",
-    // "1": /authorize, /connections and /admin/* refuse a sign-in whose Access token shows no second factor
-    // (worker/mfa.ts). Set it the same in wrangler.jsonc. Rollback: "0" and deploy.
+    "PQ_VERIFY_KEYS_V2": "",
+    // "1": /authorize, /connections, /handoff and /admin/* refuse a session without per-session strong factor proof
+    // (passkey, TOTP, or recovery code; worker/mfa.ts). Set it the same in wrangler.jsonc. Rollback: "0" and deploy.
     "REQUIRE_MFA": "0",
     // 3,000 calls per member per UTC day (D20): a full pull of a room is about 1,500 reads.
     "DAILY_TOOL_CAP": "3000",

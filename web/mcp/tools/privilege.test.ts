@@ -30,7 +30,7 @@ test('a family row left from before migration 0010 is refused every tool before 
   const { db, sqlite } = testDb();
   addLeftoverFamily(sqlite, 'kin@mail.example', 'Kin');
   const props: Props = { email: 'kin@mail.example', role: RETIRED, clientId: 'c1', clientName: 'Claude' };
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '' } as unknown as McpEnv;
+  const env = { DB: db } as unknown as McpEnv;
   for (const tool of [...listedTools(), searchLawTool]) {
     const handler = async () => assert.fail(`${tool.name} ran for family`);
     const out = await runTool({ ...tool, handler }, {}, env, props, undefined, new Date());

@@ -243,7 +243,7 @@ test('the Worker and its database carry the stored name, so they vary with it an
  * What a room fills in when it copies the example, and `main`, the entry it deploys (the room alone, or with
  * pro's routes); everything else is the product's setting.
  */
-const ROOM_FIELDS = ['name', 'main', 'routes', 'vars.TEAM_DOMAIN', 'vars.ACCESS_AUD', 'vars.ASK_GROQ', 'vars.ASK_HOST', 'd1_databases[].database_id', 'd1_databases[].database_name', 'r2_buckets[].bucket_name', 'ai_search[].instance_name', 'services[].service', 'send_email[].destination_address', 'send_email[].allowed_sender_addresses'];
+const ROOM_FIELDS = ['name', 'main', 'routes', 'vars.ASK_GROQ', 'vars.ASK_HOST', 'd1_databases[].database_id', 'd1_databases[].database_name', 'r2_buckets[].bucket_name', 'ai_search[].instance_name', 'services[].service', 'send_email[].destination_address', 'send_email[].allowed_sender_addresses'];
 
 /**
  * Vars a room may set or leave out: the names a room may change (room-names.ts), its alerts' time zone, whether it
@@ -260,6 +260,11 @@ test('neither Worker names its assistant anything that could pass for a lawyer (
 
 /** Blocks a room running the room alone (worker/room.ts) leaves out: the research chat's Durable Object and its migrations. */
 const PACKAGE_BLOCKS = ['durable_objects', 'migrations'];
+
+test('legacy Access vars are absent from wrangler.example.jsonc', () => {
+  const example = readWranglerConfig('wrangler', true);
+  assert.deepEqual([example.config.vars.TEAM_DOMAIN, example.config.vars.ACCESS_AUD], [undefined, undefined]);
+});
 
 test('the example is the room\'s own config apart from the fields a room fills in', { skip: !hasRoomConfig('wrangler') && 'no room config in this checkout' }, () => {
   const example = readWranglerConfig('wrangler', true);

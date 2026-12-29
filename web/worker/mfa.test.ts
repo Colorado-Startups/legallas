@@ -1,43 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // REQUIRE_MFA (mfa.ts) on its own and through the room's real PQ gate (room.ts), with real SQLite.
-// The AI sign-in's legacy Access side stays in mcp/authorize-mfa.test.ts until PQ-Auth-3.
+// The AI sign-in's PQ handoff MFA checks live in mcp/authorize-mfa.test.ts.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { sha256Hex } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
 import { verifyRoomIdentity } from './auth.ts';
 import type { Env } from './env.ts';
-import { enrollUrl, hasSecondFactor, lacksSecondFactor, mfaRequired, SECOND_FACTOR_METHODS } from './mfa.ts';
+import { lacksSecondFactor, mfaRequired } from './mfa.ts';
 import { PQ_SESSION_COOKIE, type SessionMfaMethod } from './pq-auth.ts';
 import { handle } from './room.ts';
 import { testDb } from './sqlite-d1.ts';
 
-const TEAM = 'https://legallas-test.cloudflareaccess.com';
 const ROOM = 'https://legallas.example.test';
 const OWNER = 'founder@example.test';
 const NOW = new Date('2026-12-29T00:00:00.000Z');
 const FUTURE = new Date('2026-12-30T00:00:00.000Z').toISOString();
-
-const EMAILED_CODE_AMRS: readonly string[][] = [['mfa'], ['emailotp', 'mfa'], ['email'], ['onetimepin']];
-
-test('security keys, TOTP/otp, and biometrics count: nothing else', () => {
-  assert.deepEqual([...SECOND_FACTOR_METHODS].sort(), ['face', 'fpt', 'hwk', 'iris', 'otp', 'retina', 'swk', 'vbm']);
-  for (const method of SECOND_FACTOR_METHODS) assert.equal(hasSecondFactor([method]), true, method);
-});
-
-test('email-only and bare mfa never count', () => {
-  for (const amr of EMAILED_CODE_AMRS) assert.equal(hasSecondFactor(amr), false, JSON.stringify(amr));
-  assert.equal(SECOND_FACTOR_METHODS.has('otp'), true);
-  assert.equal(SECOND_FACTOR_METHODS.has('mfa'), false);
-});
-
-test('unknown amr values and malformed shapes fail closed', () => {
-  const values = ['pwd', 'sms', 'tel', 'geo', 'kba', 'sc', 'pin', 'user', 'mca', 'rba', 'wia', 'pop', 'totp', 'hotp', 'tap', 'fido', 'rsa', 'x509', 'ngcmfa', 'HWK', ' hwk', 'fpt ', ''];
-  for (const method of values) assert.equal(hasSecondFactor([method]), false, method);
-  for (const amr of [undefined, null, 'hwk', { hwk: true }, 1, [], [1], [['hwk']], new Array(17).fill('hwk')]) {
-    assert.equal(hasSecondFactor(amr), false, JSON.stringify(amr));
-  }
-});
 
 test('REQUIRE_MFA is on only for exactly "1"; any other value is off and logs once', (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
@@ -53,13 +31,6 @@ test('off, nobody is refused; on, only a session without a second factor', () =>
   assert.equal(lacksSecondFactor({ secondFactor: false }, { REQUIRE_MFA: '1' }), true);
   assert.equal(lacksSecondFactor({ secondFactor: true }, { REQUIRE_MFA: '1' }), false);
   assert.equal(lacksSecondFactor({ secondFactor: null }, { REQUIRE_MFA: '1' }), false);
-});
-
-test('enrollUrl accepts https team domains only (legacy helper for MCP until PQ-Auth-3)', () => {
-  assert.equal(enrollUrl(TEAM), `${TEAM}/AddMfaDevice`);
-  for (const bad of [undefined, '', 'not a url', 'http://legallas-test.cloudflareaccess.com', 'javascript:alert(1)']) {
-    assert.equal(enrollUrl(bad), null, String(bad));
-  }
 });
 
 function room(extra: Partial<Env> = {}) {

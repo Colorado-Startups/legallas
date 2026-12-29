@@ -7,9 +7,9 @@ import { ALLOWED_REDIRECT_PREFIX, FIELDS, MCP_ORIGIN, REFUSED_REDIRECT_PREFIX, t
 import { FORM_COOKIE, FORM_FIELD, formToken } from './forms.ts';
 import { ADMIN_ACTIONS, PAGE_SIZE, adminView, STATIC_CLIENT_PREFIX, allClientsPage, handleAdminClients, openCreated, parseRedirectUris, staticClients } from './admin-clients.ts';
 import { loadAllowedRedirects } from './redirects.ts';
-import { COUNSEL, OWNER, STRANGER, fakeEnv, fakeOAuth, getKey, signedRequest, type FakeOAuth } from './oauth-fakes.ts';
+import { COUNSEL, OWNER, STRANGER, fakeEnv, fakeOAuth, signedRequest, verifyKeys, type FakeOAuth } from './oauth-fakes.ts';
 
-const deps = { getKey };
+const deps = { verifyKeys };
 const TEAMS = 'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect';
 const TOKEN = formToken(new Request(`${MCP_ORIGIN}/`)).token;
 
@@ -35,7 +35,9 @@ test('counsel and non-members are refused; the owner sees the list and gets a fo
   const env = fakeEnv(oauth);
   assert.equal((await handleAdminClients(await signedRequest('/admin/clients', COUNSEL), env, deps)).status, 403);
   assert.equal((await handleAdminClients(await signedRequest('/admin/clients', STRANGER), env, deps)).status, 403);
-  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null), env, deps)).status, 302);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null, { method: 'POST' }), env, deps)).status, 403);
+  assert.equal((await handleAdminClients(await signedRequest('/admin/clients', null), fakeEnv(oauth, { PQ_VERIFY_KEYS_V2: '' }), {})).status, 403);
   assert.deepEqual(oauth.names(), []);
   const owner = await handleAdminClients(await signedRequest('/admin/clients', OWNER), env, deps);
   assert.equal(owner.status, 200);

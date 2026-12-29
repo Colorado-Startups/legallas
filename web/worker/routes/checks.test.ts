@@ -31,8 +31,6 @@ async function room(settings: Partial<Env> = { PUBLIC_RECORDS: '1' }) {
     const env = {
       ASSETS: { fetch: async () => new Response('shell') },
       DB: db,
-      TEAM_DOMAIN: '',
-      ACCESS_AUD: '',
       ALLOW_DEV_IDENTITY: '1',
       DEV_IDENTITY_EMAIL: as,
       ...settings,

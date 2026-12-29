@@ -1,49 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// REQUIRE_MFA: the room's own check that a person's Cloudflare Access sign-in had a second factor beyond email alone:
-// a security key, an authenticator app TOTP code (otp), or a biometric such as Touch ID, Face ID or Windows Hello.
-// ("independent MFA"); with this setting on, the room (room.ts) and the AI sign-in (mcp/authorize.ts) also refuse any
-// session whose Access token shows none, so an Access setting turned off by mistake lets no email-only sign-in in. Off
-// unless "1".
-//
-// What the sources say (read 2026-11-06):
-// - Cloudflare, "Enforce MFA", "Authentication methods in the JWT" (updated 2026-11-02): an IdP may share the MFA method
-//   a user presented, and "Access can add these values into the JWT", as RFC 8176 values. Nothing about Access's own prompt.
-//   https://developers.cloudflare.com/cloudflare-one/access-controls/policies/mfa-requirements/
-// - Cloudflare, "Independent MFA", "Supported AMR values" (updated 2026-08-13): hwk, swk mean Security key; otp means
-//   Authenticator application; face, fpt, iris, retina, vbm mean Biometrics. Access ignores pwd, sms, tel, geo, kba, sc,
-//   pin, user, mca, rba and wia.
-//   https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/independent-mfa/
-// - Cloudflare, "One-time PIN login" (updated 2026-08-31): nothing on amr or the JWT.
-//   https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/
-// - Cloudflare, "Application token" (updated 2026-06-25): no claim names the login method or an independent MFA result.
-//   https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/
-// - RFC 8176, section 2: otp covers HOTP and TOTP (RFC 4226, RFC 6238); mfa names no method; email isn't mentioned.
-//   https://www.rfc-editor.org/rfc/rfc8176.html
-// - Microsoft Entra, "Access token claims reference": otp is "One-time passcode using an email or a text message". Its
-//   "Optional claims reference" lists the Email method as emailotp plus mfa.
-//   https://learn.microsoft.com/entra/identity-platform/access-token-claims-reference
-//   https://learn.microsoft.com/entra/identity-platform/optional-claims-reference
-//
-// So only SECOND_FACTOR_METHODS count, whatever else the claim holds:
-// - `otp` counts as Cloudflare Access's RFC 8176 authenticator-app TOTP value (use Access policies for strong keys/biometrics).
-// - `mfa`, `emailotp`, `email`, and `onetimepin` never count: email-only and unspecific claims fail closed.
-// - Cloudflare documents no claim of its own for independent MFA. If it adds one, read that before amr.
-// - A missing claim, any other shape, or only other values reads as no second factor (fail closed).
-// The live check: web/README.md, "Turning on REQUIRE_MFA".
+// REQUIRE_MFA: controls whether the room (worker/room.ts, worker/pq-auth.ts) and the AI sign-in
+// (mcp/authorize.ts, mcp/pq-handoff.ts) require per-session strong-factor proof (passkey, TOTP, or
+// recovery code) beyond email magic-link sign-in alone. Off unless exactly "1".
 import type { Env } from './env.ts';
-
-/**
- * The RFC 8176 values that prove a second factor beyond email alone: Cloudflare's "Security key" (hwk, swk),
- * TOTP/authenticator code (`otp`), and "Biometrics" (face, fpt, iris, retina, vbm: Touch ID, Face ID, Windows Hello).
- * Bare `mfa` and email-only claims remain excluded.
- */
-export const SECOND_FACTOR_METHODS: ReadonlySet<string> = new Set(['hwk', 'swk', 'otp', 'face', 'fpt', 'iris', 'retina', 'vbm']);
-
-/** Cloudflare's enrollment page on the team domain ("Independent MFA", section "Enroll authenticators"). */
-export const ENROLL_PATH = '/AddMfaDevice';
-
-/** The most `amr` values read; a longer claim is no Access token this room expects. */
-const MAX_METHODS = 16;
 
 export type MfaSetting = Pick<Env, 'REQUIRE_MFA'>;
 
@@ -68,28 +27,9 @@ export function mfaRequired(env: MfaSetting): boolean {
 }
 
 /**
- * Whether a verified token's `amr` claim names a security key, TOTP authenticator (`otp`), or a biometric. Fails
- * closed on any shape but a short string array, and on email-only or unspecific values such as `mfa` or `emailotp`.
- */
-export function hasSecondFactor(amr: unknown): boolean {
-  if (!Array.isArray(amr) || amr.length > MAX_METHODS) return false;
-  return amr.some((method) => typeof method === 'string' && SECOND_FACTOR_METHODS.has(method));
-}
-
-/**
- * Whether REQUIRE_MFA refuses this identity. `secondFactor` is null only for the localhost dev identity (auth.ts), which
- * has no Access token and is never refused.
+ * Whether REQUIRE_MFA refuses this identity. `secondFactor` is null only for the localhost dev identity (auth.ts),
+ * which has no PQ session and is never refused.
  */
 export function lacksSecondFactor(identity: { secondFactor: boolean | null }, env: MfaSetting): boolean {
   return mfaRequired(env) && identity.secondFactor === false;
-}
-
-/** Where a person adds an authenticator: https://<team>.cloudflareaccess.com/AddMfaDevice, or null for a bad TEAM_DOMAIN. */
-export function enrollUrl(teamDomain: string | undefined): string | null {
-  try {
-    const url = new URL(ENROLL_PATH, teamDomain?.trim());
-    return url.protocol === 'https:' ? url.href : null;
-  } catch {
-    return null;
-  }
 }

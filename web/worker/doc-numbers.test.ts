@@ -49,8 +49,6 @@ function room(who = COUNSEL) {
       ASSETS: { fetch: async () => new Response('shell') },
       DB: db,
       FILES: files,
-      TEAM_DOMAIN: '',
-      ACCESS_AUD: '',
       ALLOW_DEV_IDENTITY: '1',
       DEV_IDENTITY_EMAIL: as,
     }) as unknown as Env;

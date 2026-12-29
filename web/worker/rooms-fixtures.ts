@@ -169,8 +169,6 @@ export function roomsEnv(db: D1Database, email: string, options: RoomsEnvOptions
         return new Response('<html>APP-SHELL</html>', { headers: { 'Content-Type': 'text/html' } });
       },
     },
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     LEGALLAS_MODEL: 'x',
     DAILY_QUESTION_CAP: '100',
     ALERTS_ENABLED: '0',

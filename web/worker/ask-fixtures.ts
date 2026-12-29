@@ -72,8 +72,6 @@ export function harness(opts: HarnessOptions = {}): Harness {
     },
     SEARCH: search,
     AI: ai,
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     LEGALLAS_MODEL: ASK_MODEL,
     DAILY_QUESTION_CAP: opts.cap ?? '100',
     ALLOW_DEV_IDENTITY: '1',

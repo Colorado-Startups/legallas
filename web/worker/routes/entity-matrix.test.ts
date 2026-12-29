@@ -20,7 +20,7 @@ async function matrix(settings: Partial<Env>): Promise<ResolvedMatrix> {
   resetLawCatalog();
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', NULL)").run(ME);
-  const env = { ASSETS: { fetch: async () => new Response('shell') }, DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: ME, ...settings } as unknown as Env;
+  const env = { ASSETS: { fetch: async () => new Response('shell') }, DB: db, ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: ME, ...settings } as unknown as Env;
   const response = await handle(new Request(`${HOST}/api/entity-matrix`), env, {} as ExecutionContext);
   assert.equal(response.status, 200);
   return (await response.json()) as ResolvedMatrix;

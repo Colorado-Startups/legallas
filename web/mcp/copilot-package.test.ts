@@ -231,7 +231,7 @@ function keys(value: unknown): string[] {
 
 test('no secret can reach the ZIP: the route reads only the ID, the limit and the room\'s kind from env, and the package holds no credential', async (t) => {
   captureLogs(t);
-  // Every other env value a secret could live in (ACCESS_AUD, CONTROL_PREFIX, the OAuth KV, ...) reads as a marker.
+  // Every other env value a secret could live in (PQ_VERIFY_KEYS_V2, CONTROL_PREFIX, the OAuth KV, ...) reads as a marker.
   const read = new Set<string>();
   const env = new Proxy({}, {
     get(_target, key) {

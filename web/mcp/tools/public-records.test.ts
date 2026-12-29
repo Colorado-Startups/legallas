@@ -31,7 +31,7 @@ const VERDICTS = /\b(fraud\w*|scam\w*|bad actor|risky|high[- ]risk|low[- ]risk|r
 function room(settings: Partial<McpEnv> = ALL_SET) {
   const { db, sqlite } = testDb();
   for (const email of [PROPS.email, OTHER]) sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', NULL)").run(email);
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ...settings } as McpEnv;
+  const env = { DB: db, ...settings } as McpEnv;
   return { db, sqlite, env };
 }
 

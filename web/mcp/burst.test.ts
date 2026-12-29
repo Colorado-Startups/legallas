@@ -12,7 +12,7 @@ const PROPS: Props = { email: 'counsel@example.test', role: 'counsel', clientId:
 function setup(limit: RateLimit | undefined) {
   const { db, sqlite } = testDb();
   sqlite.prepare("INSERT INTO members (email, role, name) VALUES (?, 'counsel', 'Counsel')").run(PROPS.email);
-  const env = { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', TOOL_LIMIT: limit } as unknown as McpEnv;
+  const env = { DB: db, TOOL_LIMIT: limit } as unknown as McpEnv;
   let calls = 0;
   const tool: ToolDefinition = {
     name: 'legallas_search',

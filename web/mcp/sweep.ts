@@ -7,6 +7,11 @@
 // guest who may connect (worker/rooms.ts aiGuestEmails), writes an ai_disconnect row for each, then lets the library
 // purge expired data. The scheduled handler in index.ts calls it. Logs carry counts and codes only.
 import type { PurgeResult } from '@cloudflare/workers-oauth-provider';
+import {
+  pruneExpiredAuthRecords,
+  type D1LikeDatabase,
+  type PruneExpiredAuthRecordsResult,
+} from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
 import { isRole } from '../worker/auth.ts';
 import { normalizeEmail } from '../worker/email.ts';
 import { aiGuestEmails, roomsEnabled } from '../worker/rooms.ts';
@@ -174,5 +179,18 @@ export async function sweepOrphanGrants(env: SweepEnv, audit: typeof aiAudit = a
   const complete = listed && skipped === 0 && members.size > 0;
   const result: SweepResult = { checked: grants.length, revoked, skipped, auditFailed, complete, purge };
   console.log(JSON.stringify({ event: 'mcp.sweep', checked: result.checked, revoked, skipped, auditFailed, complete }));
+  return result;
+}
+
+/**
+ * Daily cleanup of expired or consumed PQ authentication records (`member_sessions`,
+ * `member_auth_tokens`, `member_webauthn_challenges`, etc.). Logs counts only.
+ */
+export async function sweepExpiredAuth(
+  db: D1Database,
+  now: Date = new Date(),
+): Promise<PruneExpiredAuthRecordsResult> {
+  const result = await pruneExpiredAuthRecords(db as unknown as D1LikeDatabase, now);
+  console.log(JSON.stringify({ event: 'mcp.auth_prune', totalDeleted: result.totalDeleted, counts: result.counts }));
   return result;
 }

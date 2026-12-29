@@ -139,9 +139,15 @@ export async function handle(
 
   // Self-hosted post-quantum authentication endpoints (/api/auth/* and /logout).
   if (isAuthRoute(url.pathname)) {
-    const kind = url.pathname === '/logout' ? 'page' : 'api';
-    const response = withSecurityHeaders(await handleAuthRoute(request, env, ctx, url, authOpts), kind);
-    if (url.pathname === '/logout') response.headers.set('Referrer-Policy', 'same-origin');
+    const isHandoff = url.pathname === '/api/auth/mcp-handoff';
+    const kind = url.pathname === '/logout' || isHandoff ? 'page' : 'api';
+    const raw = await handleAuthRoute(request, env, ctx, url, authOpts);
+    const response = withSecurityHeaders(raw, kind);
+    if (url.pathname === '/logout' || (isHandoff && response.status === 403)) {
+      response.headers.set('Referrer-Policy', 'same-origin');
+    } else if (isHandoff && response.status === 200) {
+      response.headers.set('Referrer-Policy', 'strict-origin');
+    }
     return response;
   }
 

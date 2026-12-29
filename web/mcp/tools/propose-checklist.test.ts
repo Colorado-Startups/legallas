@@ -15,7 +15,7 @@ const ON = { PROPOSALS_ENABLED: '1', CHECKLIST_ENABLED: '1' };
 function room(vars: Record<string, string> = ON) {
   const { db, sqlite } = testDb();
   sqlite.exec(`INSERT INTO members (email, role, name) VALUES ('founder@example.test', 'owner', 'Founder'), ('${COUNSEL.email}', 'counsel', NULL);`);
-  return { sqlite, env: { DB: db, TEAM_DOMAIN: '', ACCESS_AUD: '', ...vars } as unknown as McpEnv };
+  return { sqlite, env: { DB: db, ...vars } as unknown as McpEnv };
 }
 
 async function rpc(env: McpEnv, method: string, params: Record<string, unknown>, props: Props = COUNSEL) {

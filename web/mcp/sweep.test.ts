@@ -3,12 +3,13 @@
 // three keys at a time and the fake helper deletes the grant key on revoke, like the library.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { PurgeOptions, PurgeResult } from '@cloudflare/workers-oauth-provider';
 import { addLeftoverFamily } from '../worker/gate-fixtures.ts';
 import { testDb } from '../worker/sqlite-d1.ts';
 import type { AiAuditEntry } from './audit.ts';
 import type { McpEnv } from './contract.ts';
-import { MAX_REVOKES_PER_RUN, PURGE_CURSOR_KEY, SWEEP_VIA, parseGrantKey, sweepOrphanGrants } from './sweep.ts';
+import { MAX_REVOKES_PER_RUN, PURGE_CURSOR_KEY, SWEEP_VIA, parseGrantKey, sweepExpiredAuth, sweepOrphanGrants } from './sweep.ts';
 
 const OWNER = 'owner@example.test';
 const ADA = 'ada@firm.example';
@@ -290,4 +291,53 @@ test('a purge TypeError (an unreadable saved cursor) clears the cursor; other er
   };
   assert.equal(await run(new TypeError('bad cursor')), false);
   assert.equal(await run(new Error('limit')), true);
+});
+
+test('sweepExpiredAuth prunes only expired/consumed PQ auth records and keeps active rows', async (t) => {
+  QUIET(t);
+  const { db, sqlite } = testDb();
+  const now = new Date('2026-12-29T12:00:00.000Z');
+  const nowIso = now.toISOString();
+  const pastIso = new Date('2026-12-28T12:00:00.000Z').toISOString();
+  const futureIso = new Date('2026-12-30T12:00:00.000Z').toISOString();
+  const memberId = randomUUID();
+  sqlite
+    .prepare('INSERT INTO community_members (id, email, email_verified_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(memberId, ADA, pastIso, pastIso, pastIso);
+
+  sqlite
+    .prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .run('a'.repeat(64), memberId, pastIso, pastIso);
+  sqlite
+    .prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .run('b'.repeat(64), memberId, pastIso, futureIso);
+
+  sqlite
+    .prepare('INSERT INTO member_auth_tokens (token_hash, member_id, purpose, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run('c'.repeat(64), memberId, 'magic_login', pastIso, null, pastIso);
+  sqlite
+    .prepare('INSERT INTO member_auth_tokens (token_hash, member_id, purpose, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run('d'.repeat(64), memberId, 'magic_login', futureIso, nowIso, pastIso);
+  sqlite
+    .prepare('INSERT INTO member_auth_tokens (token_hash, member_id, purpose, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run('e'.repeat(64), memberId, 'magic_login', futureIso, null, pastIso);
+
+  sqlite
+    .prepare('INSERT INTO member_webauthn_challenges (challenge_hash, member_id, ceremony, rp_id, expected_origin, require_post_quantum, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run('f'.repeat(64), memberId, 'authentication', 'room.example.test', 'https://room.example.test', 0, pastIso, null, pastIso);
+  sqlite
+    .prepare('INSERT INTO member_webauthn_challenges (challenge_hash, member_id, ceremony, rp_id, expected_origin, require_post_quantum, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run('1'.repeat(64), memberId, 'authentication', 'room.example.test', 'https://room.example.test', 0, futureIso, nowIso, pastIso);
+  sqlite
+    .prepare('INSERT INTO member_webauthn_challenges (challenge_hash, member_id, ceremony, rp_id, expected_origin, require_post_quantum, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run('2'.repeat(64), memberId, 'authentication', 'room.example.test', 'https://room.example.test', 0, futureIso, null, pastIso);
+
+  const result = await sweepExpiredAuth(db, now);
+  assert.equal(result.counts.member_sessions, 1);
+  assert.equal(result.counts.member_auth_tokens, 2);
+  assert.equal(result.counts.member_webauthn_challenges, 2);
+  assert.equal(result.totalDeleted, 5);
+  assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM member_sessions').get() as { n: number }).n, 1);
+  assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM member_auth_tokens').get() as { n: number }).n, 1);
+  assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM member_webauthn_challenges').get() as { n: number }).n, 1);
 });

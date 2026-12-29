@@ -38,8 +38,6 @@ function fakeEnv(enabled = '1', role: 'owner' | 'counsel' = 'owner') {
     ASSETS: { fetch: async () => new Response('APP') },
     DB: { prepare: () => ({ bind: (email: string) => ({ first: async () => (members[email] ? { email, role: members[email], name: null } : null) }) }) },
     RESEARCH: { getByName: (name: string) => stub(name) },
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     LEGALLAS_MODEL: 'x',
     DAILY_QUESTION_CAP: '100',
     RESEARCH_ENABLED: enabled,

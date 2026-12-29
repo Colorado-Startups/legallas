@@ -107,8 +107,11 @@ test('rate limits guard the public /register, /token and package routes, and too
   assert.equal(new Set(config.ratelimits.map((r: { namespace_id: string }) => r.namespace_id)).size, 4);
 });
 
-test('ACCESS_AUD is a secret, not a var (gitleaks flags a 64-hex AUD in the file)', () => {
+test('legacy Access vars and PQ signing seeds never appear in wrangler.mcp config', () => {
+  assert.equal(config.vars.TEAM_DOMAIN, undefined);
   assert.equal(config.vars.ACCESS_AUD, undefined);
+  assert.equal(config.vars.PQ_SIGNING_SEED_V2, undefined);
+  assert.equal(raw.includes('PQ_SIGNING_SEED_V2"'), false);
 });
 
 test('the law library is on, in its own bucket and AI Search instance, apart from the record (T21)', () => {
@@ -135,7 +138,7 @@ test('the Worker and its database carry the stored name, so they vary with it an
  * pro's routes); everything else is the product's setting.
  */
 const ROOM_FIELDS = [
-  'name', 'main', 'routes', 'vars.TEAM_DOMAIN', 'vars.POLICIES_PUBLISHED', 'vars.COPILOT_REFERENCE_ID', 'd1_databases[].database_id', 'd1_databases[].database_name', 'kv_namespaces[].id',
+  'name', 'main', 'routes', 'vars.PQ_VERIFY_KEYS_V2', 'vars.POLICIES_PUBLISHED', 'vars.COPILOT_REFERENCE_ID', 'd1_databases[].database_id', 'd1_databases[].database_name', 'kv_namespaces[].id',
   'r2_buckets[].bucket_name', 'ai_search[].instance_name',
   'send_email[].destination_address', 'send_email[].allowed_sender_addresses',
 ];
@@ -145,15 +148,17 @@ test('the example is the room\'s own config apart from the fields a room fills i
   const product = (parsed: { vars?: Record<string, unknown> }) => withoutRoomFields(withoutRoomExtras(parsed, ['INSTANCE_NAME', 'ASSISTANT_NAME', 'MCP_TOOL_PREFIX', 'TIME_ZONE', 'REQUIRE_MFA', 'RETAIN_SIGNINS_DAYS', 'RETAIN_AUDIT_DAYS_AFTER_CLOSE', 'ROOMS_ENABLED']), ROOM_FIELDS);
   assert.deepEqual(product(sample.config), product(readWranglerConfig('wrangler.mcp', false).config));
   assert.equal(sample.config.main, 'mcp/entry-pro.ts', 'the product\'s entry: the full product');
-  // Filled in, the example fails closed: no Access team, no published policies and no shared Copilot download.
-  assert.deepEqual([sample.config.vars.TEAM_DOMAIN, sample.config.vars.POLICIES_PUBLISHED, sample.config.vars.COPILOT_REFERENCE_ID], ['', '0', '']);
+  // Filled in, the example fails closed: no PQ verification keys, no published policies and no shared Copilot download.
+  assert.deepEqual([sample.config.vars.PQ_VERIFY_KEYS_V2, sample.config.vars.POLICIES_PUBLISHED, sample.config.vars.COPILOT_REFERENCE_ID], ['', '0', '']);
+  assert.deepEqual([sample.config.vars.TEAM_DOMAIN, sample.config.vars.ACCESS_AUD], [undefined, undefined]);
 });
 
 test('the example deploys the full product and, filled in, fails closed: checked in every checkout, room config or not (#285)', () => {
   // The test above compares the example with a room's own file, so it runs only beside one, and CI has none.
   const sample = readWranglerConfig('wrangler.mcp', true);
   assert.equal(sample.config.main, 'mcp/entry-pro.ts', 'the product\'s entry: the full product');
-  assert.deepEqual([sample.config.vars.TEAM_DOMAIN, sample.config.vars.POLICIES_PUBLISHED, sample.config.vars.COPILOT_REFERENCE_ID], ['', '0', '']);
+  assert.deepEqual([sample.config.vars.PQ_VERIFY_KEYS_V2, sample.config.vars.POLICIES_PUBLISHED, sample.config.vars.COPILOT_REFERENCE_ID], ['', '0', '']);
+  assert.deepEqual([sample.config.vars.TEAM_DOMAIN, sample.config.vars.ACCESS_AUD], [undefined, undefined]);
   // And keeps everything until the room sets a retention schedule (worker/data-retention.ts).
   assert.deepEqual([sample.config.vars.RETAIN_SIGNINS_DAYS, sample.config.vars.RETAIN_AUDIT_DAYS_AFTER_CLOSE], ['', '']);
   // And ships deal rooms and collaboration features enabled in parity with wrangler.example.jsonc (#106).

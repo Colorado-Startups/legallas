@@ -21,8 +21,6 @@ function fakeEnv(members: Record<string, string>, devEmail?: string): Env {
   return {
     ASSETS: { fetch: async () => new Response('<html>APP-SHELL</html>', { headers: { 'Content-Type': 'text/html' } }) },
     DB: db,
-    TEAM_DOMAIN: '',
-    ACCESS_AUD: '',
     LEGALLAS_MODEL: 'x',
     DAILY_QUESTION_CAP: '100',
     ...(devEmail ? { ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: devEmail } : {}),
@@ -181,22 +179,16 @@ test('a wrong method on a known route is 405 with Allow', async () => {
   assert.equal(res.headers.get('Allow'), 'GET');
 });
 
-test('the front door loads without signing in, before any token check', async () => {
+test('the front door loads without signing in, before any session check', async () => {
   const env = fakeEnv({ 'founder@example.test': 'owner' });
-  let keyLookups = 0;
-  const getKey = (async () => {
-    keyLookups += 1;
-    throw new Error('the front door must not verify tokens');
-  }) as unknown as Parameters<typeof handle>[3];
   for (const path of ['/welcome/', '/welcome/door.css', '/welcome/seal-access.svg']) {
-    const req = new Request(`${HOST}${path}`, { headers: { 'Cf-Access-Jwt-Assertion': 'not-a-token' } });
-    const res = await handle(req, env, ctx, getKey);
+    const req = new Request(`${HOST}${path}`);
+    const res = await handle(req, env, ctx);
     assert.equal(res.status, 200, path);
     assert.equal(res.headers.get('Cache-Control'), 'private, no-store', path);
     assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, nofollow, noarchive', path);
     assert.match(res.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/, path);
   }
-  assert.equal(keyLookups, 0);
 });
 
 test('paths near the front door still need a verified member', async () => {

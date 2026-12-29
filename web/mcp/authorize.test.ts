@@ -1,31 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
-// /authorize behind Access and membership, driven with a fake OAuth library and a locally signed Access token.
+// /authorize behind ML-DSA-65 handoff assertions and membership, driven with a fake OAuth library.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { issueVerifiedMemberAssertionV1Legacy, VERIFIED_SESSION_HEADER } from '@colorado-startups/post-quantum-encrypted-logins/federation';
 import { leftoverFamilySql } from '../worker/gate-fixtures.ts';
-import { SCOPE_READ, type McpEnv } from './contract.ts';
+import { MCP_HANDOFF_TTL_SECONDS } from '../worker/pq-auth.ts';
+import { MCP_ORIGIN, ROOM_ORIGIN, SCOPE_READ, type McpEnv } from './contract.ts';
 import type { AiAuditEntry } from './audit.ts';
 import { appName, handleAuthorize, type GateDeps } from './authorize.ts';
 import type { SignInFailure } from './signin-failure.ts';
 import { allowRefusedRedirect, loadAllowedRedirects, mergeRedirectAllow, recordRefusedRedirect, refusedRedirects } from './redirects.ts';
 import { clearClientKindCache } from './server.ts';
 import {
-  AUD,
   CIMD_CLIENT,
   CLAUDE_REDIRECT,
   COUNSEL,
   FakeAuthorizationError,
   OWNER,
   STRANGER,
-  accessToken,
   fakeEnv,
   fakeOAuth,
-  getKey,
+  handoffToken,
   signedRequest,
+  verifyKeys,
   type FakeOAuth,
 } from './oauth-fakes.ts';
 
-const deps = { getKey };
+const deps = { verifyKeys };
 
 function authorizeUrl(params: Record<string, string> = {}): string {
   const q = new URLSearchParams({ response_type: 'code', client_id: CIMD_CLIENT, redirect_uri: CLAUDE_REDIRECT, state: 's1', ...params });
@@ -42,14 +43,45 @@ async function consent(env: McpEnv, oauth: FakeOAuth, email: string, decision: s
   return handleAuthorize(await signedRequest('/authorize', email, { method: 'POST', body }), env, with_);
 }
 
-function rawRequest(token: string | null, url = authorizeUrl()): Request {
-  return new Request(new URL(url, 'https://mcp.room.example.com'), { headers: token ? { 'Cf-Access-Jwt-Assertion': token } : {} });
+function rawRequest(token: string | null, url = authorizeUrl(), method = 'GET'): Request {
+  return new Request(new URL(url, MCP_ORIGIN), { method, headers: token !== null ? { [VERIFIED_SESSION_HEADER]: token } : {} });
 }
 
-test('no, forged or wrong-audience Access tokens get 403 before the OAuth request is read', async () => {
+test('unauthenticated GET redirects to room handoff when keys exist, fails closed without keys or on POST', async () => {
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
-  for (const token of [null, 'not-a-jwt', await accessToken(COUNSEL, { forged: true }), await accessToken(COUNSEL, { aud: `${AUD}-other` })]) {
+  const url = authorizeUrl();
+  const redirected = await handleAuthorize(rawRequest(null, url), env, deps);
+  assert.equal(redirected.status, 302);
+  assert.equal(redirected.headers.get('location'), `${ROOM_ORIGIN}/api/auth/mcp-handoff?return_to=${encodeURIComponent(url)}`);
+
+  const noKeysEnv = fakeEnv(oauth, { PQ_VERIFY_KEYS_V2: '' });
+  assert.equal((await handleAuthorize(rawRequest(null, url), noKeysEnv, {})).status, 403);
+  assert.equal((await handleAuthorize(rawRequest(null, '/authorize', 'POST'), env, deps)).status, 403);
+  assert.deepEqual(oauth.names(), []);
+});
+
+test('forged, malformed, expired, wrong-issuer, wrong-audience, wrong-scope, or v1 tokens get 403 before the OAuth request is read', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const oauth = fakeOAuth();
+  const env = fakeEnv(oauth);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const hmacKey = (await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, true, ['sign', 'verify'])) as CryptoKey;
+  const legacyV1 = await issueVerifiedMemberAssertionV1Legacy(
+    { sub: 'm1', iss: ROOM_ORIGIN, aud: MCP_ORIGIN, emailVerified: true, email: COUNSEL, scopes: ['mcp:authorize'] },
+    { kid: 'legacy-v1', secret: hmacKey },
+    { ttlSeconds: 30, nowSeconds },
+  );
+  const badTokens = [
+    'not-a-token',
+    await handoffToken(COUNSEL, { forged: true }),
+    await handoffToken(COUNSEL, { issuer: 'https://wrong.example.test' }),
+    await handoffToken(COUNSEL, { audience: 'https://other.example.test' }),
+    await handoffToken(COUNSEL, { scopes: ['other:read'] }),
+    await handoffToken(COUNSEL, { nowSeconds: nowSeconds - MCP_HANDOFF_TTL_SECONDS - 60, ttlSeconds: 30 }),
+    legacyV1,
+  ];
+  for (const token of badTokens) {
     const response = await handleAuthorize(rawRequest(token), env, deps);
     assert.equal(response.status, 403);
   }
@@ -77,16 +109,16 @@ test('a family row left from before migration 0010 cannot connect an AI app, on 
   assert.deepEqual(oauth.names(), []);
 });
 
-test("an Access email containing ':' is refused before any handle is touched", async (t) => {
+test("a handoff email containing ':' is refused before any handle is touched", async (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   const odd = 'a@b.example:x.y';
-  const get = await handleAuthorize(rawRequest(await accessToken(odd)), env, deps);
+  const get = await handleAuthorize(rawRequest(await handoffToken(odd)), env, deps);
   assert.equal(get.status, 403);
-  const post = new Request('https://mcp.room.example.com/authorize', {
+  const post = new Request(`${MCP_ORIGIN}/authorize`, {
     method: 'POST',
-    headers: { 'Cf-Access-Jwt-Assertion': await accessToken(odd) },
+    headers: { [VERIFIED_SESSION_HEADER]: await handoffToken(odd) },
     body: new URLSearchParams({ handle: 'h1', decision: 'approve' }),
   });
   assert.equal((await handleAuthorize(post, env, deps)).status, 403);
@@ -314,7 +346,7 @@ test('ai_connect is written before the grant, with the app name as via', async (
   const audit = async (_env: unknown, entry: AiAuditEntry) => {
     audited.push({ entry, grantsBefore: oauth.names().filter((name) => name === 'completeAuthorization').length });
   };
-  const response = await consent(fakeEnv(oauth), oauth, COUNSEL, 'approve', {}, { getKey, audit });
+  const response = await consent(fakeEnv(oauth), oauth, COUNSEL, 'approve', {}, { verifyKeys, audit });
   assert.equal(response.status, 302);
   assert.equal(audited.length, 1);
   const { entry, grantsBefore } = audited[0];
@@ -329,7 +361,7 @@ test('when ai_connect cannot be written, no grant is made and the error is logge
   const audit = async () => {
     throw new TypeError('D1_ERROR: secret detail');
   };
-  const response = await consent(fakeEnv(oauth), oauth, COUNSEL, 'approve', {}, { getKey, audit });
+  const response = await consent(fakeEnv(oauth), oauth, COUNSEL, 'approve', {}, { verifyKeys, audit });
   assert.equal(response.status, 503);
   assert.equal(response.headers.get('location'), null);
   assert.ok(!oauth.names().includes('completeAuthorization'));

@@ -23,6 +23,7 @@ export const PUBLIC_PATHS: ReadonlySet<string> = new Set([
   '/welcome/fonts/inter-latin-wght-normal.woff2',
   '/login',
   '/login/',
+  '/login/handoff.js',
   '/login/login.css',
   '/login/login.js',
   '/security/security.css',

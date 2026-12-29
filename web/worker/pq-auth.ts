@@ -34,6 +34,11 @@ export const PQ_SESSION_COOKIE = 'cs_session';
 export const DEFAULT_PQ_SIGNING_KID = 'dsa-v2-primary';
 /** Strict maximum TTL (seconds) for single-RP-ID room-to-MCP handoff assertions. */
 export const MCP_HANDOFF_TTL_SECONDS = 60;
+/** Assertion scope present only when the issuing session proved a strong second factor. */
+export const MFA_VERIFIED_SCOPE = 'mfa:verified';
+/** The only paths on `legallas-mcp` that require a room-to-MCP handoff assertion. */
+export const MCP_GATED_PATHS: ReadonlySet<string> = new Set(['/authorize', '/connections', '/admin/clients']);
+const MAX_MCP_RETURN_TO_LENGTH = 2048;
 /** Strong authentication factor methods recorded per session in member_sessions. */
 export type SessionMfaMethod = 'passkey' | 'totp' | 'recovery_code';
 const SESSION_MFA_METHODS: ReadonlySet<string> = new Set<SessionMfaMethod>(['passkey', 'totp', 'recovery_code']);
@@ -240,8 +245,31 @@ export interface McpHandoffParams {
   issuer: string;
   audience: string;
   displayName?: string;
+  /** True when the issuing session proved a strong second factor (passkey, TOTP, or recovery code). */
+  mfaVerified?: boolean;
   nowSeconds?: number;
   ttlSeconds?: number;
+}
+
+/**
+ * Validates a relative `return_to` path targeting a gated `legallas-mcp` endpoint.
+ * Rejects absolute URLs, protocol-relative URLs, backslashes, control chars, oversized strings,
+ * and paths outside `MCP_GATED_PATHS`. Drops any fragment.
+ */
+export function sanitizeMcpReturnTo(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_MCP_RETURN_TO_LENGTH) return null;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return null;
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed, 'https://mcp.invalid');
+    if (parsed.origin !== 'https://mcp.invalid') return null;
+    if (!MCP_GATED_PATHS.has(parsed.pathname)) return null;
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -270,7 +298,7 @@ export async function issueMcpHandoffAssertion(
       emailVerified: true,
       email,
       ...(params.displayName ? { displayName: params.displayName } : {}),
-      scopes: ['mcp:authorize'],
+      scopes: params.mfaVerified ? ['mcp:authorize', MFA_VERIFIED_SCOPE] : ['mcp:authorize'],
     },
     { kid: active.kid, privateKey: active.privateKey },
     {

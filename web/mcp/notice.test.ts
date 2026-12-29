@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { NOTICE_VERSION } from '../worker/full-notice.ts';
 import { requireMember } from './authorize.ts';
 import { NOTICE_FIRST, type Props } from './contract.ts';
-import { COUNSEL, fakeEnv, getKey, signedRequest } from './oauth-fakes.ts';
+import { COUNSEL, fakeEnv, signedRequest, verifyKeys } from './oauth-fakes.ts';
 import { runTool } from './server.ts';
 import { listedTools } from './tools/index.ts';
 
@@ -17,7 +17,7 @@ test('until the member ticks the current notice, AI sign-in and every tool call 
   t.mock.method(console, 'error', () => {}); // the fixture has no search or file bindings: those tools fail, coded
   const env = fakeEnv();
   const tick = (version: string) => env.DB.prepare('INSERT INTO notice_acks (email, version) VALUES (?1, ?2)').bind(COUNSEL, version).run();
-  const signIn = async () => requireMember(await signedRequest('/authorize', COUNSEL), env, { getKey });
+  const signIn = async () => requireMember(await signedRequest('/authorize', COUNSEL), env, { verifyKeys });
   const calls = async () => Promise.all(listedTools().map(async (tool) => text(await runTool(tool, {}, env, PROPS, undefined, NOW))));
   await env.DB.prepare('DELETE FROM notice_acks').run();
 

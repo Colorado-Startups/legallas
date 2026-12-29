@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { FIELDS, MCP_ORIGIN, SMOKE_CLIENT_NAME, STATIC_CLIENT_PREFIX } from './contract.ts';
 import { FORM_COOKIE, FORM_FIELD, formToken } from './forms.ts';
 import { ADMIN_ACTIONS, handleAdminClients, sweptNotice } from './admin-clients.ts';
-import { COUNSEL, OWNER, fakeEnv, fakeOAuth, getKey, signedRequest } from './oauth-fakes.ts';
+import { COUNSEL, OWNER, fakeEnv, fakeOAuth, signedRequest, verifyKeys } from './oauth-fakes.ts';
 
-const deps = { getKey };
+const deps = { verifyKeys };
 const TOKEN = formToken(new Request(`${MCP_ORIGIN}/`)).token;
 const TEAMS = 'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect';
 const DAY = 24 * 3600;

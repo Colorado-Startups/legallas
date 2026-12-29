@@ -324,10 +324,11 @@ export interface McpEnv extends LawBindings, RoomNameVars, ProposalSetting, Chec
   /** Injected by OAuthProvider at runtime. */
   OAUTH_PROVIDER: OAuthHelpersLike;
 
-  /** https://<team>.cloudflareaccess.com. Empty means /authorize denies everyone. */
-  TEAM_DOMAIN: string;
-  /** AUD tag of the Access app on /authorize, /connections and /admin/*; several may be comma-separated. */
-  ACCESS_AUD: string;
+  /**
+   * Public ML-DSA-65 verification keys for room-to-MCP handoff assertions (JWKS JSON or comma-separated
+   * `kid:base64url` entries). Public keys only, never `PQ_SIGNING_SEED_V2`. Empty fails closed.
+   */
+  PQ_VERIFY_KEYS_V2?: string;
   /** "1": those paths refuse a sign-in with no second factor (worker/mfa.ts), as the room's Worker does. */
   REQUIRE_MFA?: string;
   DAILY_TOOL_CAP?: string;
