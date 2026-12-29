@@ -105,6 +105,7 @@ function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
       auth: 'Bearer token or CLI',
       matchTerms: [kit.id, 'agy'],
       notes: 'Uses mcpServers.<name>.{url, headers}. Legacy ~/.gemini/antigravity/mcp_config.json builds also accept "serverUrl".',
+      configPath: '~/.gemini/config/mcp_config.json',
       cliCommand: cliFromTemplate(kit),
       renderSnippet: (token) => stdJson(token),
     };
