@@ -22,7 +22,7 @@
 // | The scratch database, then the room's D1 database, every table, append-only ones included | Cloudflare API. Cloudflare can undelete either for 7 days |
 //
 // Kept: the law library's bucket and index (public law, no case data). Left for the owner, and printed at the end: the
-// Workers (their secrets go with them) and the Access applications.
+// Workers (their secrets go with them).
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -238,7 +238,10 @@ export function oauthKeys(keys: readonly string[]): { grants: { key: string; use
   return { grants, tokens, clients };
 }
 
-/** What --revoke writes, every statement guarded by NO_HOLD_SQL: the close, one ai_disconnect row per grant, then access ends. */
+/**
+ * What --revoke writes, every statement guarded by NO_HOLD_SQL: the close, one ai_disconnect row per grant, then
+ * room invitations, sync tokens, PQ Auth sessions/tokens/challenges/OAuth links, and members end.
+ */
 export function revokeStatements(now: Date, grantUsers: readonly string[]): string[] {
   const ts = sqlLiteral(now.toISOString());
   const actor = sqlLiteral(ACTOR);
@@ -248,6 +251,10 @@ export function revokeStatements(now: Date, grantUsers: readonly string[]): stri
     `INSERT INTO access_events (actor, action, room_id, grant_id, subject_email) SELECT ${actor}, 'grant_revoked', room_id, id, email FROM room_members WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
     `UPDATE room_members SET revoked_at = ${ts}, revoked_by = ${actor} WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
     `UPDATE sync_tokens SET revoked_at = ${ts} WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
+    `DELETE FROM member_sessions WHERE ${NO_HOLD_SQL};`,
+    `DELETE FROM member_auth_tokens WHERE ${NO_HOLD_SQL};`,
+    `DELETE FROM member_webauthn_challenges WHERE ${NO_HOLD_SQL};`,
+    `DELETE FROM member_oauth_identities WHERE ${NO_HOLD_SQL};`,
     `DELETE FROM members WHERE ${NO_HOLD_SQL};`,
   ];
 }
@@ -308,7 +315,7 @@ export async function revoke(host: CloseOutHost, room: RoomResources, io: Io): P
   const oauthGone = [...oauth.grants.map((grant) => grant.key), ...oauth.tokens];
   if (room.oauthKv) for (let i = 0; i < oauthGone.length; i += KV_BULK) await host.deleteKeys(room.oauthKv, oauthGone.slice(i, i + KV_BULK)); // oauthGone is empty without a namespace
   io.out(`\nMatter closed. Removed ${before.members} members, ended ${before.invitations} invitations, revoked ${before.syncTokens} sync tokens, ended ${oauth.grants.length} AI connections (${oauth.tokens.length} tokens).`);
-  io.out('Still yours to do: in Cloudflare Zero Trust, empty the Access policies of both applications and revoke every session (Users, Revoke sessions).');
+  io.out('Still yours to do: confirm any remaining OAuth client registrations are removed from OAUTH_KV.');
 }
 
 export interface ExportManifest {
@@ -439,7 +446,7 @@ export async function deleteRoom(host: CloseOutHost, room: RoomResources, io: Io
   }
   await host.deleteDatabase(room.databaseId);
   io.out(`Deleted the database ${room.database} (${thousands(Object.values(manifest.tables).reduce((sum, rows) => sum + rows, 0))} rows at export).`);
-  io.out(`\nLeft for you: delete the Workers ${room.workers.join(' and ')} (npx wrangler delete --name <worker>; their secrets go with them) and the Access applications. Keep the export folder for as long as your own schedule says.`);
+  io.out(`\nLeft for you: delete the Workers ${room.workers.join(' and ')} (npx wrangler delete --name <worker>; their secrets go with them). Keep the export folder for as long as your own schedule says.`);
 }
 
 /** Runs the steps args names, in order. */

@@ -63,7 +63,7 @@ A room owner holds the data, so the room owner answers. Colorado Startups holds 
 | Identity | Confirmed through the member's Access sign-in email, or by the room owner's own means | Cloudflare Access |
 | Access or copy | The member's rows from the tables export | `npm run close-out -- --export <dir>` (`web/scripts/close-out.ts`) |
 | Correction | The room owner edits the member's row | `web/scripts/member.ts` |
-| Deletion | Remove the member: row, invitations, Access policy, sessions | `web/scripts/member.ts`, `web/scripts/access-offboard.ts` |
+| Deletion | Remove the member (4-step order): `members` + `room_members`, D1 PQ sessions/tokens/challenges, OAuth links, MCP grants | `web/scripts/member.ts` |
 | Refusal | A legal hold, a court order or a client's file can override. Say why, in writing | [Retention and deletion](#retention-and-deletion) |
 
 Case documents about a person belong to the client's matter, not to the member. A request for them goes to the lawyer of

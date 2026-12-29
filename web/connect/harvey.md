@@ -124,8 +124,7 @@ covers this server.
 | What | Value | Used for |
 |---|---|---|
 | Web | `mcp.room.example.com` | The connector (Harvey's servers call it) and the sign-in pages (members' browsers open them) |
-| Web | `room.cloudflareaccess.com` | The email-code sign-in page |
-| Web | `room.example.com` | The room itself: every cite links here |
+| Web | `room.example.com` | The room itself, sign-in page, and every cite link |
 
 For the sign-in code's sender, its sending IPs and the scanner exemption, see
 [If the sign-in code doesn't arrive](README.md#if-the-sign-in-code-doesnt-arrive).

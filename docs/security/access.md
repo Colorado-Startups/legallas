@@ -64,11 +64,9 @@ is hidden from a role without access, and answers like a missing document.
 
 | Step | Kind | Evidence |
 |---|---|---|
-| Add a member: the room owner's command line, then the Access policy | Room owner | `web/scripts/member.ts` |
-| Every add, role change and removal writes an `access_events` row: who ran it, the action, the email. Append-only by trigger | Built in | `web/scripts/member.ts`, `web/migrations/0012_deal_rooms.sql` |
-| Remove a member: deletes the row and revokes their room invitations. Their next MCP call fails | Built in | `web/scripts/member.ts`, `web/mcp/server.ts` |
-| With the room owner's Access API token (`LEGALLAS_ACCESS_API_TOKEN`), removal also takes the email out of the room's Access policies, reads each back, and ends their Access sessions. Each step writes an `access_events` row | Built in; the token is the room owner's | `web/scripts/access-offboard.ts`, `web/scripts/member.ts` |
-| Without that token, the command prints the two dashboard steps | Room owner | `web/scripts/member.ts` |
+| Add a member: the room owner's command line writes `members` and logs `person_added` | Room owner | `web/scripts/member.ts` |
+| Every add, role change, removal, and session revocation writes an `access_events` row: who ran it, the action, the email. Append-only by trigger | Built in | `web/scripts/member.ts`, `web/migrations/0012_deal_rooms.sql` |
+| Remove a member (4-step order): (1) delete `members` and revoke `room_members`; (2) delete `member_sessions`, `member_auth_tokens`, `member_webauthn_challenges`; (3) delete `member_oauth_identities`; (4) record `sessions_ended` (`pq_d1_revoked`) and print MCP grant cleanup (`/connections`, daily sweep) | Built in (no Access API token needed) | `web/scripts/member.ts`, `web/mcp/server.ts`, `web/mcp/sweep.ts` |
 | Quarterly access review: every member, AI connection and guest invitation, with last use; flags anything unused in 90 days | Room owner runs `npm run access-review` | `web/scripts/access-review.ts`, `web/README.md` |
 | Guest invitations expire: 120 days by default, 730 at most | Built in | `web/scripts/room.ts` |
 | Admin pages (`/admin/clients`) are owner-only | Built in | `web/mcp/admin-clients.ts` |
@@ -82,12 +80,40 @@ is hidden from a role without access, and answers like a missing document.
 | Worker secrets and the deploy token live in Cloudflare and the room's GitHub environment, never in a repository | Room owner |
 | Colorado Startups holds no access to any room or room account | Built in by design ([`SECURITY.md`](../../SECURITY.md)) |
 
+## Auth setup matrix (self-hosted PQ Auth)
+
+| Method | Enrollment / Route | Secrets / Vars | Storage | Satisfies `REQUIRE_MFA="1"` |
+| --- | --- | --- | --- | --- |
+| Passkeys (WebAuthn FIDO2) | `/security/` -> `/api/auth/passkey/*` | `webcrypto_modern_algorithms` flag | `member_passkeys`, `member_webauthn_challenges` | Yes (per-session proof) |
+| Encrypted TOTP + recovery codes | `/security/` -> `/api/auth/totp/*` | `PQ_KEM_PRIVATE_SEED_V1` (`ML-KEM-768`) | `member_totp_factors`, `member_recovery_codes` | Yes (per-session proof) |
+| Google OAuth / OIDC | `/api/auth/oauth/google/start` & `/callback` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `OAUTH_STATE_SECRET` | `member_oauth_identities` | Step-up required when `REQUIRE_MFA="1"` |
+| Apple Sign In (OIDC `form_post`) | `/api/auth/oauth/apple/start` & `POST /callback` | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `OAUTH_STATE_SECRET` | `member_oauth_identities` | Step-up required when `REQUIRE_MFA="1"` |
+| Microsoft OAuth / OIDC | `/api/auth/oauth/microsoft/start` & `/callback` | `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET`, `OAUTH_STATE_SECRET` | `member_oauth_identities` | Step-up required when `REQUIRE_MFA="1"` |
+| GitHub OAuth | `/api/auth/oauth/github/start` & `/callback` | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `OAUTH_STATE_SECRET` | `member_oauth_identities` | Step-up required when `REQUIRE_MFA="1"` |
+| LinkedIn OAuth / OIDC | `/api/auth/oauth/linkedin/start` & `/callback` | `LINKEDIN_OAUTH_CLIENT_ID`, `LINKEDIN_OAUTH_CLIENT_SECRET`, `OAUTH_STATE_SECRET` | `member_oauth_identities` | Step-up required when `REQUIRE_MFA="1"` |
+
+All OAuth callbacks require a verified email matching `members` or an active `room_members` row (invite-only; `/api/auth/join` is never mounted).
+
+## Explicit 4-step revocation order
+
+```mermaid
+flowchart LR
+  S1["1. members + room_members<br/>immediate gate denial"] --> S2["2. member_sessions, auth_tokens,<br/>webauthn_challenges purged"] --> S3["3. member_oauth_identities<br/>unlinked"] --> S4["4. MCP OAUTH_KV grants<br/>+ handoff JTIs expired/cleared"]
+```
+
+## Verification status (Passkey and Apple/Google OIDC)
+
+| Check | Scope | Status |
+| --- | --- | --- |
+| Automated route & D1 proof | Passkey register/auth, Google & Apple OIDC callback, invite-only gate, and `member remove` 4-step D1 revocation (`web/worker/routes/pq-auth.test.ts`, `web/scripts/member.test.ts`) | Verified in CI |
+| Live third-party tenant proof | Deployed room with real Apple Developer / Google Cloud OAuth credentials and hardware/platform passkey | Operator runbook step per deployed room |
+
 ## Gaps
 
 | Gap | What it would take |
 |---|---|
-| Members sign in with an emailed code alone until the room owner sets `REQUIRE_MFA` | One setting; each person enrolls a key or biometric once |
-| Automatic Access removal needs the room owner's own API token | The room owner creates it, with the two permissions `web/README.md` names |
+| Members sign in with magic link or OAuth alone until the room owner sets `REQUIRE_MFA="1"` | Set `REQUIRE_MFA="1"` in `wrangler.jsonc` and `wrangler.mcp.jsonc`; each person enrolls a passkey or TOTP authenticator at `/security/` |
+| Existing MCP `OAUTH_KV` grants persist until revoked on `/connections` or cleared by the daily sweep | Next MCP tool call already fails immediately because `members` is re-read on every call |
 
 ## Review
 

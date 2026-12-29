@@ -16,7 +16,7 @@
 // | Sign-in rate limit      | GET /zones/{z}/rulesets/phases/http_ratelimit/entrypoint, /zones/{z}   | empty slot: add; Pro or above: ours naming no host, one PATCH |
 // | Managed and OWASP       | GET /zones/{z}/rulesets/phases/http_request_firewall_managed/entrypoint | step |
 // | Account 2FA             | GET /accounts/{a} settings.enforce_twofactor                           | step |
-// | Access MFA              | GET /accounts/{a}/access/apps, /access/organizations: mfa_config       | step |
+// | PQ Auth posture         | wrangler.jsonc/wrangler.mcp.jsonc + GET .../scripts/{s}/secrets names  | step |
 // | TLS, HTTPS, HSTS        | GET /zones/{z}/settings/{min_tls_version,always_use_https,security_header} | step |
 // | Bot Fight Mode off      | GET /zones/{z}/bot_management fight_mode                               | step |
 // | Backup running          | GET /accounts/{a}/workflows/legallas-backup/instances, then each one   | step |
@@ -29,7 +29,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cloudflareApi, CloudflareApiError, type Api } from './backup.ts';
-import { ROOM_CONFIGS, roomApps, roomTargets, type RoomTargets } from './access-offboard.ts';
 import { wranglerTokens } from './law/replica.ts';
 import { accountId } from './wrangler.ts';
 import { hasRoomConfig, readWranglerConfig } from '../worker/wrangler-config.ts';
@@ -51,9 +50,47 @@ export const SECURITY_TXT_WARN_DAYS = 30;
 export const CONTACT_ENV = 'LEGALLAS_SECURITY_CONTACT';
 /** Cloudflare's own managed rulesets (public ids, the same in every account). */
 export const MANAGED_RULESETS = { 'Cloudflare Managed Ruleset': 'efb7b8c949ac4650a09736fc376e9aee', 'Cloudflare OWASP Core Ruleset': '4814384a9e5d4991b9815dcfc25d2f1f' } as const;
-const STRONG_FACTORS = new Set(['security_key', 'biometrics']);
 const PLACEHOLDER_ROOM = 'room.example.com';
 const PLACEHOLDER_MCP = 'mcp.room.example.com';
+const WEB_DIR = path.resolve(import.meta.dirname, '..');
+/** The room's two Wrangler configs, which name its Worker hosts. */
+export const ROOM_CONFIGS: readonly string[] = [path.join(WEB_DIR, 'wrangler.jsonc'), path.join(WEB_DIR, 'wrangler.mcp.jsonc')];
+const REQUIRED_WEB_PQ_SECRETS = ['PQ_SIGNING_SEED_V2', 'PQ_KEM_PRIVATE_SEED_V1', 'PASSWORD_PEPPER'] as const;
+const REQUIRED_MCP_PQ_SECRETS = ['PQ_VERIFY_KEYS_V2'] as const;
+const FORBIDDEN_MCP_PQ_SECRETS = ['PQ_SIGNING_SEED_V2'] as const;
+
+/** The host of "room.example.com", "room.example.com/authorize" or "https://room.example.com:443/x", lower case. */
+export function hostOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const [authority = ''] = value.trim().replace(/^[a-z]+:\/\//i, '').split('/');
+  const [name = ''] = authority.split(':');
+  const host = name.toLowerCase();
+  return /^[a-z0-9.-]+$/.test(host) && host.includes('.') ? host : null;
+}
+
+function readJsonc(file: string): Record<string, unknown> | null {
+  try {
+    const raw = readFileSync(file, 'utf8');
+    const lines = raw.split('\n').filter((line) => !line.trimStart().startsWith('//'));
+    return JSON.parse(lines.join('\n').replace(/,(\s*[}\]])/g, '$1')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** Room hosts extracted from the room's Wrangler configs (ROOM_CONFIGS). */
+export function roomHostsFromConfigs(files: readonly string[] = ROOM_CONFIGS): string[] {
+  const found = new Set<string>();
+  for (const file of files) {
+    const config = readJsonc(file);
+    if (!config) continue;
+    for (const route of Array.isArray(config.routes) ? config.routes : []) {
+      const host = hostOf((route as { pattern?: unknown })?.pattern ?? route);
+      if (host) found.add(host);
+    }
+  }
+  return [...found];
+}
 
 export type Status = 'pass' | 'drift' | 'warn' | 'error';
 
@@ -114,12 +151,24 @@ export function namesRoomHost(expression: string, hosts: Hosts): boolean {
   return [hosts.room, hosts.mcp].some((host) => host !== undefined && host !== '' && expression.includes(`"${host}"`));
 }
 
+export interface PqAuthConfig {
+  /** web Worker script name, used to query secret names only. */
+  webScript?: string;
+  /** web Worker compatibility_flags from wrangler.jsonc. */
+  webFlags: readonly string[];
+  /** web Worker vars from wrangler.jsonc. */
+  webVars: Record<string, unknown>;
+  /** mcp Worker script name when configured, used to verify least-privilege secret names. */
+  mcpScript?: string;
+}
+
 export interface Context {
   api: Api;
   account: string;
   zone: string;
   hosts: Hosts;
-  targets: RoomTargets;
+  /** PQ Auth Wrangler posture and script names for secret-name checks. */
+  pqAuth: PqAuthConfig;
   /** The backup bucket's name from wrangler.backup.jsonc, or undefined when the room has no backup config. */
   backupBucket?: string;
   /** The backup Workflow's name from wrangler.backup.jsonc, defaulting to WORKFLOW_NAME. */
@@ -395,38 +444,46 @@ async function twoFactorRow(ctx: Context): Promise<Row> {
   }
 }
 
-/** The second factors Access asks for on `app`: policy, then app, then organization (Cloudflare's precedence). */
-export function appFactors(app: Record<string, unknown>, org: Record<string, unknown>): string[] {
-  const appMfa = obj(app.mfa_config);
-  if (appMfa.mfa_disabled === true) return [];
-  if (arr(app.policies).some((p) => obj(p.mfa_config).mfa_disabled === true)) return [];
-  const listed = (config: Record<string, unknown>) => (Array.isArray(config.allowed_authenticators) ? config.allowed_authenticators.filter((a): a is string => typeof a === 'string') : []);
-  if (listed(appMfa).length) return listed(appMfa);
-  if (org.mfa_required_for_all_apps === true) return listed(obj(org.mfa_config));
-  return [];
+/** Reads Worker secret names only (Cloudflare returns `{name, type}` metadata, never values). */
+async function secretNames(api: Api, account: string, script: string): Promise<Set<string>> {
+  const items = arr(await api('GET', `/accounts/${account}/workers/scripts/${encodeURIComponent(script)}/secrets`));
+  return new Set(items.map((item) => str(item.name)).filter(Boolean));
 }
 
-async function accessMfaRow(ctx: Context): Promise<Row> {
-  const key = 'access_mfa';
-  const title = 'Access MFA on room apps';
-  const step = 'Order matters, or the owner is locked out: 1. enrol your own security key or biometric at https://<team>.cloudflareaccess.com/AddMfaDevice; 2. Zero Trust > Access controls > Access settings: allow security keys and biometrics; 3. on each room application, Custom MFA settings with those two.';
+/** Checks self-hosted PQ Auth posture: WebCrypto flag, REQUIRE_MFA, PQ_TLS_MODE, no legacy Access vars, and secret names. */
+async function pqAuthRow(ctx: Context): Promise<Row> {
+  const key = 'pq_auth';
+  const title = 'PQ Auth posture & secrets';
+  const issues: string[] = [];
+  const warns: string[] = [];
+  const { webFlags, webVars, webScript, mcpScript } = ctx.pqAuth;
+  const legacyVars = ['ACCESS_AUD', 'TEAM_DOMAIN'].filter((name) => name in webVars || (ctx.mcpVars !== null && name in ctx.mcpVars));
+  if (legacyVars.length > 0) issues.push(`legacy Access vars present (${legacyVars.join(', ')})`);
+  if (!webFlags.includes('webcrypto_modern_algorithms')) issues.push('missing webcrypto_modern_algorithms compatibility flag');
+  if (str(webVars.REQUIRE_MFA) !== '1') issues.push('REQUIRE_MFA is not "1"');
+  const tlsMode = str(webVars.PQ_TLS_MODE);
+  if (tlsMode === 'observe') warns.push('PQ_TLS_MODE is observe');
+  else if (tlsMode !== 'enforce') issues.push('PQ_TLS_MODE is not set to enforce or observe');
   try {
-    const apps: Record<string, unknown>[] = [];
-    for (let page = 1; page <= 20; page++) {
-      const batch = arr(await ctx.api('GET', `/accounts/${ctx.account}/access/apps?page=${page}&per_page=50`));
-      apps.push(...batch);
-      if (batch.length < 50) break;
+    if (webScript) {
+      const names = await secretNames(ctx.api, ctx.account, webScript);
+      const missing = REQUIRED_WEB_PQ_SECRETS.filter((name) => !names.has(name));
+      if (missing.length > 0) issues.push(`web missing secrets (${missing.join(', ')})`);
     }
-    const org = obj(await ctx.api('GET', `/accounts/${ctx.account}/access/organizations`));
-    const ids = new Set(roomApps(apps, ctx.targets).map((a) => a.id));
-    const room = apps.filter((app) => ids.has(str(app.id)));
-    if (room.length === 0) return { key, title, status: 'drift', detail: 'no room application found', step: 'Check the routes and ACCESS_AUD in wrangler.jsonc and wrangler.mcp.jsonc.' };
-    const strong = room.filter((app) => appFactors(app, org).some((f) => STRONG_FACTORS.has(f))).length;
-    if (strong === room.length) return { key, title, status: 'pass', detail: `${strong} of ${room.length} apps ask for a key or biometric` };
-    return { key, title, status: 'drift', detail: `${strong} of ${room.length} apps ask for a key or biometric`, step };
+    if (mcpScript) {
+      const names = await secretNames(ctx.api, ctx.account, mcpScript);
+      const missing = REQUIRED_MCP_PQ_SECRETS.filter((name) => !names.has(name));
+      const forbidden = FORBIDDEN_MCP_PQ_SECRETS.filter((name) => names.has(name));
+      if (missing.length > 0) issues.push(`mcp missing secrets (${missing.join(', ')})`);
+      if (forbidden.length > 0) issues.push(`mcp holds forbidden secrets (${forbidden.join(', ')})`);
+    }
   } catch (error) {
     return unreadable(key, title, error);
   }
+  const step = 'Enable webcrypto_modern_algorithms, set REQUIRE_MFA="1" and PQ_TLS_MODE="enforce", remove ACCESS_AUD/TEAM_DOMAIN, set web PQ secrets (PQ_SIGNING_SEED_V2, PQ_KEM_PRIVATE_SEED_V1, PASSWORD_PEPPER), and set only PQ_VERIFY_KEYS_V2 on MCP.';
+  if (issues.length > 0) return { key, title, status: 'drift', detail: [...issues, ...warns].join('; '), step };
+  if (warns.length > 0) return { key, title, status: 'warn', detail: warns.join('; '), step };
+  return { key, title, status: 'pass', detail: 'PQ flags, REQUIRE_MFA=1, PQ_TLS_MODE=enforce, and least-privilege secret names set' };
 }
 
 async function tlsRow(ctx: Context): Promise<Row> {
@@ -438,9 +495,10 @@ async function tlsRow(ctx: Context): Promise<Row> {
     const tlsOk = tls === '1.2' || tls === '1.3';
     const httpsOk = https === 'on';
     const hstsOk = obj(obj(header).strict_transport_security).enabled === true;
-    const detail = `min TLS ${typeof tls === 'string' ? tls : '?'}, always HTTPS ${httpsOk ? 'on' : 'off'}, HSTS ${hstsOk ? 'on' : 'off'}`;
+    const pqNote = tls === '1.3' ? ' (TLS 1.3 / PQ X25519MLKEM768 ready)' : tls === '1.2' ? ' (set 1.3 for PQ-only edge)' : '';
+    const detail = `min TLS ${typeof tls === 'string' ? tls : '?'}${pqNote}, always HTTPS ${httpsOk ? 'on' : 'off'}, HSTS ${hstsOk ? 'on' : 'off'}`;
     if (tlsOk && httpsOk && hstsOk) return { key, title, status: 'pass', detail };
-    return { key, title, status: 'drift', detail, step: 'SSL/TLS > Edge Certificates: Minimum TLS 1.2, Always Use HTTPS on, HSTS on (include subdomains off: web/README.md, "Edge rules").' };
+    return { key, title, status: 'drift', detail, step: 'SSL/TLS > Edge Certificates: Minimum TLS 1.3 (or 1.2), Always Use HTTPS on, HSTS on (include subdomains off: web/README.md, "Edge rules").' };
   } catch (error) {
     return unreadable(key, title, error);
   }
@@ -522,7 +580,7 @@ function retentionRow(ctx: Context): Row {
 
 /** Every row, read once. */
 export async function checkAll(ctx: Context): Promise<Row[]> {
-  return Promise.all([lockRow(ctx), securityTxtRow(ctx), customRulesRow(ctx), rateLimitRow(ctx), managedRow(ctx), twoFactorRow(ctx), accessMfaRow(ctx), tlsRow(ctx), botFightRow(ctx), backupRow(ctx), drillRow(ctx), Promise.resolve(retentionRow(ctx))]);
+  return Promise.all([lockRow(ctx), securityTxtRow(ctx), customRulesRow(ctx), rateLimitRow(ctx), managedRow(ctx), twoFactorRow(ctx), pqAuthRow(ctx), tlsRow(ctx), botFightRow(ctx), backupRow(ctx), drillRow(ctx), Promise.resolve(retentionRow(ctx))]);
 }
 
 /** 0 every row passes (warns allowed), 1 a row drifts, 2 a row is unreadable. */
@@ -611,7 +669,7 @@ export async function harden(options: Options, ctx: Context, log: (line: string)
 }
 
 function hostsOf(file: string): string | undefined {
-  return roomTargets([file]).hosts[0];
+  return roomHostsFromConfigs([file])[0];
 }
 
 async function main(): Promise<void> {
@@ -619,21 +677,31 @@ async function main(): Promise<void> {
   const account = await accountId();
   const tokens = wranglerTokens();
   const api = cloudflareApi(() => tokens.get());
-  const targets = roomTargets();
-  const zone = await findZone(api, account, targets.hosts);
+  const hostsList = roomHostsFromConfigs();
+  const zone = await findZone(api, account, hostsList);
   const room = hostsOf(ROOM_CONFIGS[0]!);
   const mcp = hostsOf(ROOM_CONFIGS[1]!);
+  const webConfig = hasRoomConfig('wrangler') ? readWranglerConfig('wrangler', false).config : null;
+  const mcpConfig = hasRoomConfig('wrangler.mcp') ? readWranglerConfig('wrangler.mcp', false).config : null;
   const backupConfig = hasRoomConfig('wrangler.backup') ? readWranglerConfig('wrangler.backup', false).config : null;
   const backupBucket = backupConfig ? bucketName(backupConfig, 'BACKUP') : undefined;
   const backupWorkflow = backupConfig ? workflowName(backupConfig) : undefined;
-  const mcpVars = hasRoomConfig('wrangler.mcp') ? obj(readWranglerConfig('wrangler.mcp', false).config.vars) : null;
+  const mcpVars = mcpConfig ? obj(mcpConfig.vars) : null;
+  const webScript = webConfig ? str(webConfig.name) || undefined : undefined;
+  const mcpScript = mcpConfig ? str(mcpConfig.name) || undefined : undefined;
+  const pqAuth: PqAuthConfig = {
+    ...(webScript ? { webScript } : {}),
+    webFlags: Array.isArray(webConfig?.compatibility_flags) ? (webConfig.compatibility_flags as string[]) : [],
+    webVars: webConfig ? obj(webConfig.vars) : {},
+    ...(mcpScript ? { mcpScript } : {}),
+  };
   const contact = process.env[CONTACT_ENV];
   const ctx: Context = {
     api,
     account,
     zone,
     hosts: { ...(room ? { room } : {}), ...(mcp ? { mcp } : {}) },
-    targets,
+    pqAuth,
     ...(backupBucket ? { backupBucket } : {}),
     ...(backupWorkflow ? { backupWorkflow } : {}),
     mcpVars,

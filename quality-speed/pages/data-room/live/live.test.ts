@@ -44,7 +44,6 @@ test('the room config names the same hosts the settings do', () => {
   assert.equal(config.banner, 'From the example');
   assert.equal(config.host, hostOf('sample-room', address));
   assert.equal(config.host, 'sample-room.sample-abc.workers.dev');
-  assert.equal(config.accessHost, 'team-x.cloudflareaccess.com');
 });
 
 test('a setting left unset is not written as a define', () => {

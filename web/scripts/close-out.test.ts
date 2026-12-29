@@ -65,6 +65,16 @@ function seededDatabase(): DatabaseSync {
       VALUES ('g1', 'aaaaaaaa-0000-4000-8000-000000000001', 'investor@example.test', 'investor', '${OWNER}',
               '2026-10-01T00:00:00.000Z', '2026-10-15T00:00:00.000Z', '2027-10-01T00:00:00.000Z');
     INSERT INTO sync_tokens (client_id, owner_email) VALUES ('laptop.access', '${OWNER}');
+    INSERT INTO community_members (id, email, created_at, updated_at)
+      VALUES ('cm-owner', '${OWNER}', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+    INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at)
+      VALUES ('${'a'.repeat(64)}', 'cm-owner', '2026-10-01T00:00:00.000Z', '2027-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+    INSERT INTO member_auth_tokens (token_hash, purpose, member_id, expires_at, created_at)
+      VALUES ('${'b'.repeat(64)}', 'magic_login', 'cm-owner', '2027-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+    INSERT INTO member_webauthn_challenges (challenge_hash, member_id, ceremony, rp_id, expected_origin, expires_at, created_at)
+      VALUES ('${'c'.repeat(64)}', 'cm-owner', 'authentication', 'room.example.com', 'https://room.example.com', '2027-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+    INSERT INTO member_oauth_identities (id, member_id, provider, provider_subject, created_at, updated_at)
+      VALUES ('oa-owner', 'cm-owner', 'google', 'sub-owner', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
     INSERT INTO documents (id, path, folder, name, kind, content_type, size, sha256, r2_key, source, updated_at)
       VALUES ('d1', 'Harbor Labs/term-sheet.pdf', 'Harbor Labs', 'term-sheet.pdf', 'pdf', 'application/pdf', 10, '${'1'.repeat(64)}', 'k1', 'mirror', '2026-10-01T00:00:00.000Z'),
              ('d2', 'Harbor Labs/notes.md', 'Harbor Labs', 'notes.md', 'markdown', 'text/markdown', 5, '${'2'.repeat(64)}', 'k2', 'mirror', '2026-10-01T00:00:00.000Z');
@@ -260,6 +270,10 @@ test('--revoke closes the matter and ends every way in, recording each', async (
   assert.equal(room.count('SELECT COUNT(*) AS n FROM members'), 0);
   assert.equal(room.count('SELECT COUNT(*) AS n FROM room_members WHERE revoked_at IS NULL'), 0);
   assert.equal(room.count('SELECT COUNT(*) AS n FROM sync_tokens WHERE revoked_at IS NULL'), 0);
+  assert.equal(room.count('SELECT COUNT(*) AS n FROM member_sessions'), 0);
+  assert.equal(room.count('SELECT COUNT(*) AS n FROM member_auth_tokens'), 0);
+  assert.equal(room.count('SELECT COUNT(*) AS n FROM member_webauthn_challenges'), 0);
+  assert.equal(room.count('SELECT COUNT(*) AS n FROM member_oauth_identities'), 0);
   assert.equal(room.count(`SELECT COUNT(*) AS n FROM matter_close WHERE closed_at = '${NOW.toISOString()}'`), 1);
   assert.equal(room.count("SELECT COUNT(*) AS n FROM access_events WHERE action = 'grant_revoked' AND actor = 'close-out'"), 1);
   assert.equal(room.count(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'ai_disconnect' AND via = 'close-out' AND email = '${COUNSEL}'`), 1);

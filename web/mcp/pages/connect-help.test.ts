@@ -110,7 +110,7 @@ test('help quotes each sign-in message, and the room pages it quotes still say i
 });
 
 test('help names the sign-in hosts, leaves the sender to the code help, and links only to mail and the page\'s own blocks', () => {
-  assert.deepEqual([...SIGN_IN_HOSTS], ['mcp.room.example.com', 'room.cloudflareaccess.com']);
+  assert.deepEqual([...SIGN_IN_HOSTS], ['mcp.room.example.com', 'room.example.com']);
   for (const host of SIGN_IN_HOSTS) assert.ok(HELP_SECTION.includes(`<code class="cx-copy">${host}</code>`), host);
   assert.ok(!HELP_SECTION.includes(CODE_SENDER), 'the sender lives in one place, the code help');
   assert.ok(HELP_SECTION.includes(CODE_LINK));
@@ -142,7 +142,7 @@ test('the Claude guide carries the same messages as the page', () => {
   }
   assert.ok(guide.includes("(README.md#if-the-sign-in-code-doesnt-arrive)") && guide.includes('connect#sign-in-code'), 'links the code help');
   assert.ok(read('connect', 'README.md').includes("### If the sign-in code doesn't arrive"), 'the README heading the link targets');
-  assert.ok(!guide.includes(CODE_SENDER) && guide.includes('`room.cloudflareaccess.com`'), 'the sender lives in one place');
+  assert.ok(!guide.includes(CODE_SENDER) && guide.includes('`room.example.com`'), 'the sender lives in one place');
   assert.ok(guide.includes('the exact address your'), 'no alias');
   assert.ok(guide.includes('**Always allow**') && guide.includes('**Reconnect**'));
   assert.ok(!guide.includes('—'), 'no em dashes');

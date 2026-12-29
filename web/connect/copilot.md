@@ -229,8 +229,8 @@ do that step together with one.
 6. **Wait for Ready.** The connector shows **Ready** after about 10 to 15 minutes. Then tell the members to connect
    it ("If your firm added the connector instead", above).
 
-**Let the sign-in through.** The members' browsers must reach `mcp.room.example.com`,
-`room.example.com` and `room.cloudflareaccess.com` over HTTPS, with pop-ups allowed (checklist step 5).
+**Let the sign-in through.** The members' browsers must reach `mcp.room.example.com` and
+`room.example.com` over HTTPS, with pop-ups allowed (checklist step 5).
 Allowlist the sign-in code's sender and exempt it from link rewriting and scanning (checklist step 6).
 
 **Licences.** Each member who uses the connector needs a Microsoft 365 Copilot licence (or Microsoft 365 E7).
@@ -276,8 +276,7 @@ goes wrong" below.
    A Global Administrator or AI Administrator creates the connector or uploads the Legallas agent (a Teams
    Administrator can also upload the agent, in the Teams admin center).
 5. **Web filter and proxy.** The members' browsers must reach these hosts over HTTPS (443):
-   `mcp.room.example.com` (sign-in and the Connect page), `room.cloudflareaccess.com` (the email-code
-   page) and `room.example.com` (the room links in answers). Sign-in works only from the United States,
+   `mcp.room.example.com` (sign-in and the Connect page) and `room.example.com` (sign-in and the room links in answers). Sign-in works only from the United States,
    judged by the address the firm's traffic leaves from, so route them through a US exit. Do not mark them
    unsanctioned in Defender for Cloud Apps, which blocks a domain on every managed device. Allow pop-ups for
    Copilot, Teams and the Microsoft 365 admin center: sign-in opens one.

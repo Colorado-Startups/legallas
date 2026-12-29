@@ -8,14 +8,17 @@
 //
 // Remote by default (production D1). Every add, role change and removal writes one append-only access_events row
 // (migration 0012): who ran it (the Cloudflare login wrangler uses, else ACTOR), the email, and the role. `history`
-// lists those rows. Removing a member cuts them off at the Worker immediately, even mid-session, and ends any deal-room
-// invitation they hold (scripts/room.ts). With the owner's Access API token set (access-offboard.ts), it also removes
-// them from the room's Access policies and ends their Access sessions; without it, it prints those two steps.
+// lists those rows.
+//
+// Explicit 4-step revocation order on `member remove <email>`:
+//   1. Record person_disabled, delete from `members`, and revoke active `room_members` invitations (immediate gate denial).
+//   2. Delete D1 PQ sessions (`member_sessions`), auth tokens (`member_auth_tokens`), and WebAuthn challenges (`member_webauthn_challenges`).
+//   3. Unlink third-party OAuth identities (`member_oauth_identities`).
+//   4. Record `sessions_ended` (`pq_d1_revoked`) and print the MCP grant cleanup step (`OAUTH_KV` / `mcp_handoff_jtis`).
 import { execFileSync } from 'node:child_process';
 import { normalizeEmail } from '../worker/email.ts';
 import { inviteMessage, readerOfRole } from '../worker/invite.ts';
 import { sqlLiteral } from '../worker/sql.ts';
-import { ACCESS_TOKEN_ENV, accessApi, offboard, roomTargets, type OffboardResult } from './access-offboard.ts';
 import { ACTOR, revokeSql } from './room.ts';
 
 // Mirrors Role in worker/env.ts (the scripts tsconfig cannot see the Worker's Cloudflare types).
@@ -46,8 +49,11 @@ export function parseMemberArgs(args: string[]): MemberCommand {
   throw new Error(USAGE);
 }
 
-/** The access_events actions this script writes, and `history` lists. room_id is NULL on each: the install itself. */
-export const MEMBER_EVENTS = ['person_added', 'grant_changed', 'person_disabled', 'access_removed', 'sessions_ended', 'access_sync_failed'] as const;
+/**
+ * The access_events actions this script writes, and `history` lists. room_id is NULL on each: the install itself.
+ * Legacy `access_removed` and `access_sync_failed` remain readable in `history` for pre-PQ audit rows.
+ */
+export const MEMBER_EVENTS = ['person_added', 'grant_changed', 'person_disabled', 'sessions_ended', 'access_removed', 'access_sync_failed'] as const;
 type MemberEvent = (typeof MEMBER_EVENTS)[number];
 
 /** One access_events row about the install (room_id NULL). `detail` must already be a valid detail_code or NULL. */
@@ -100,21 +106,32 @@ export function memberSql(command: MemberCommand, actor: string = ACTOR): string
 }
 
 /**
- * The access_events rows for an offboarding: access_removed (detail policies_<n>) when the email left any policy,
- * sessions_ended when Access ended their sessions, and access_sync_failed (detail: the failure's code) for each kind of
- * step that did not happen.
+ * Steps 2 and 3 of the explicit PQ Auth revocation order, run after `members` and `room_members` revocation:
+ *   - deletes all D1 PQ sessions (`member_sessions`)
+ *   - deletes pending auth tokens (`member_auth_tokens`) and WebAuthn challenges (`member_webauthn_challenges`)
+ *   - unlinks third-party OAuth identities (`member_oauth_identities`)
+ *   - records `sessions_ended` (`detail_code = 'pq_d1_revoked'`) in `access_events`
  */
-export function offboardSql(actor: string, email: string, result: OffboardResult): string {
-  const rows: string[] = [];
-  if (result.removedFrom.length > 0) rows.push(eventSql(actor, 'access_removed', email, `policies_${result.removedFrom.length}`));
-  if (result.sessionsEnded) rows.push(eventSql(actor, 'sessions_ended', email, null));
-  for (const code of result.failures) rows.push(eventSql(actor, 'access_sync_failed', email, code));
-  return rows.join(' ');
+export function pqRevokeSql(email: string, actor: string = ACTOR): string {
+  const addr = sqlLiteral(email);
+  const memberIds = `SELECT id FROM community_members WHERE lower(email) = ${addr}`;
+  return (
+    `DELETE FROM member_sessions WHERE member_id IN (${memberIds}); ` +
+    `DELETE FROM member_auth_tokens WHERE member_id IN (${memberIds}); ` +
+    `DELETE FROM member_webauthn_challenges WHERE member_id IN (${memberIds}); ` +
+    `DELETE FROM member_oauth_identities WHERE member_id IN (${memberIds}); ` +
+    eventSql(actor, 'sessions_ended', email, 'pq_d1_revoked')
+  );
 }
 
 /** Whether wrangler failed only because migration 0012 (deal rooms) is not applied to this database yet. */
 export function isMissingRoomsTable(stderr: string): boolean {
   return /no such table: room_members/.test(stderr);
+}
+
+/** Whether wrangler failed only because migration 0035 (PQ Auth) is not applied to this database yet. */
+export function isMissingPqAuthTable(stderr: string): boolean {
+  return /no such table: member_sessions/.test(stderr);
 }
 
 /**
@@ -143,25 +160,15 @@ export function accountFromWhoami(stdout: string, env: NodeJS.ProcessEnv = proce
   }
 }
 
-/** What `remove` prints after the members row is gone, for the two Access steps done by hand. */
-export function manualSteps(email: string, tokenSet: boolean): string {
+/** Step 4 note printed after D1 PQ revocation completes. */
+export function mcpRevocationSteps(email: string): string {
   return (
-    `Also remove ${email} from the Access policy and revoke their sessions:\n` +
-    'Zero Trust > Access controls > Applications > legallas-web > Policies, then Team & Resources > Users > Revoke.\n' +
-    (tokenSet ? '' : `To do both in one step next time, set ${ACCESS_TOKEN_ENV} (web/README.md, "Security model").\n`)
+    `Step 1-3 complete in D1: ${email} is deleted from members, room invitations are revoked, ` +
+    'and PQ sessions, auth tokens, WebAuthn challenges, and OAuth links are removed.\n' +
+    'Step 4 (MCP grants): legallas-mcp rejects removed members on every request immediately; ' +
+    'cached handoff cookies expire within 10 minutes. To revoke existing OAuth grants right away, ' +
+    'remove them on /connections (or wait for the daily sweep in mcp/sweep.ts).\n'
   );
-}
-
-/** What `remove` prints after an offboarding through the API. */
-export function offboardReport(email: string, result: OffboardResult): string {
-  const lines: string[] = [];
-  if (result.removedFrom.length > 0) {
-    lines.push(`Access: removed ${email} from ${result.removedFrom.map((name) => `"${name}"`).join(', ')}, confirmed by reading each policy back.`);
-  }
-  if (result.sessionsEnded) lines.push(`Access: ended their sessions in every application.`);
-  for (const problem of result.problems) lines.push(`Not done: ${problem}`);
-  if (result.problems.length === 0 && result.removedFrom.length === 0) lines.push(`Access: no policy of the room named ${email}.`);
-  return `${lines.join('\n')}\n`;
 }
 
 function d1(where: string, sql: string): void {
@@ -187,6 +194,24 @@ function revokeRoomInvitations(email: string, where: string): void {
   }
 }
 
+/**
+ * Revokes D1 PQ sessions, pending auth tokens, WebAuthn challenges, and linked OAuth identities.
+ * Silent when migration 0035 has not been applied yet.
+ */
+function revokePqAuthState(email: string, actor: string, where: string): void {
+  try {
+    execFileSync('npx', ['wrangler', 'd1', 'execute', 'legallas', where, '--command', pqRevokeSql(email, actor)], {
+      stdio: ['ignore', 'inherit', 'pipe'],
+      encoding: 'utf8',
+    });
+  } catch (error) {
+    const stderr = String((error as { stderr?: unknown }).stderr ?? '');
+    if (isMissingPqAuthTable(stderr)) return;
+    process.stderr.write(stderr);
+    throw new Error(`Removed from members, but revoking PQ Auth D1 state failed for ${email}`);
+  }
+}
+
 /** `wrangler whoami --json`, or '' when it fails (not logged in, offline): the callers fall back. */
 function whoami(): string {
   try {
@@ -194,23 +219,6 @@ function whoami(): string {
   } catch {
     return '';
   }
-}
-
-/** Removes the email from Access with the owner's token, records what happened, and says whether every step was done. */
-async function offboardWithToken(token: string, login: string, actor: string, email: string, where: string): Promise<boolean> {
-  const result = await offboard(accessApi(token), accountFromWhoami(login), email, roomTargets());
-  process.stdout.write(offboardReport(email, result));
-  const events = offboardSql(actor, email, result);
-  if (events) {
-    try {
-      d1(where, events);
-    } catch {
-      process.stderr.write('Recording the Access steps in the audit log failed; the steps above stand as reported.\n');
-      return false;
-    }
-  }
-  if (result.problems.length > 0) process.stdout.write(manualSteps(email, true));
-  return result.problems.length === 0;
 }
 
 if (import.meta.main) {
@@ -225,15 +233,11 @@ if (import.meta.main) {
     d1(where, memberSql(command, actor));
     if (command.kind === 'remove') {
       revokeRoomInvitations(command.email, where);
-      process.stdout.write('\nRemoved from the room.\n');
-      const token = process.env[ACCESS_TOKEN_ENV];
-      if (local) process.stdout.write('--local: Cloudflare Access was left alone.\n');
-      else if (token) {
-        if (!(await offboardWithToken(token, login, actor, command.email, where))) process.exitCode = 1;
-      } else process.stdout.write(manualSteps(command.email, false));
+      revokePqAuthState(command.email, actor, where);
+      process.stdout.write(`\nRemoved from the room.\n${mcpRevocationSteps(command.email)}`);
     }
     if (command.kind === 'add') {
-      process.stdout.write(`\nAdded. Make sure ${command.email} is also on the Access allow-list for legallas-web.\n`);
+      process.stdout.write(`\nAdded. Ask ${command.email} to sign in at /login/ and enroll a passkey or TOTP authenticator at /security/.\n`);
       process.stdout.write(`Then send them this invitation yourself:\n\n${inviteMessage(readerOfRole(command.role), command.email).replace(/^(?=.)/gm, '  ')}\n`);
     }
   } catch (error) {

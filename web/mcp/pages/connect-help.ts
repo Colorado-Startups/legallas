@@ -15,10 +15,10 @@
 // The groups follow the page's tool order: Claude, Microsoft 365 Copilot, Harvey.
 import { MCP_RESOURCE } from '../contract.ts';
 import { CONTACT } from './html.ts';
-import { accessHost, instanceName, mcpHost, ownerAllows, ownerName } from '../../worker/room-settings.ts';
+import { instanceName, mcpHost, ownerAllows, ownerName, roomHost } from '../../worker/room-settings.ts';
 
-/** The hosts a member's browser must reach during sign-in: this server and the room's Access team domain. */
-export const SIGN_IN_HOSTS = [mcpHost, accessHost] as const;
+/** The hosts a member's browser must reach during sign-in: this server and the room's sign-in host. */
+export const SIGN_IN_HOSTS = [mcpHost, roomHost] as const;
 
 /** One problem: what the member sees (HTML, already quoted where it is a message) and what to do (HTML). */
 type Row = [seen: string, fix: string];

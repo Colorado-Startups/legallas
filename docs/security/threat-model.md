@@ -143,7 +143,7 @@ Residual risk: low, medium, high, after the controls.
 | S | A stolen sync credential writes the record | Sync uses an Access service token scoped to `/api/sync/*`; a person or browser there gets 403 | `docs/design/sync-endpoints.md`, `web/scripts/sync.ts` | Low |
 | T | A sync swaps documents unseen | Dry run prints a plan and fingerprint; `--apply --expect` applies only that plan; each file key is written once; replaced originals kept 30 days | `web/scripts/sync.ts`, `web/worker/sync-rules.ts` | Low |
 | T | A synced file carries active content or an SSN | Sync refuses PDF scripts, Office macros, programs in a zip, and flagged SSNs, each overridable per file hash only | `web/worker/active-content.ts`, `web/scripts/sync.ts` | Low |
-| R | A member change is denied later | Each add, role change, removal and Access step writes an append-only `access_events` row naming who ran it | `web/scripts/member.ts`, `web/scripts/access-offboard.ts` | Low |
+| R | A member change is denied later | Each add, role change, removal and D1 PQ session revocation writes an append-only `access_events` row naming who ran it | `web/scripts/member.ts` | Low |
 | I | Owner scripts print member data into CI logs | `access-review` refuses to run in CI; CI never prints case content | `web/scripts/access-review.ts`, [Data and network](data-and-network.md) | Low |
 | E | The owner's account-wide Cloudflare login is stolen | Owner MFA; enforce two-factor on the account; out of the product's reach | [Access](access.md) | Medium |
 

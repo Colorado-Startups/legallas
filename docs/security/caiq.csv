@@ -163,7 +163,7 @@ IAM-02.2,Identity and access management,Yes,Every 12 months.,docs/security/acces
 IAM-03.1,Identity and access management,Yes,"Members table, access_events and audit log. Room owner: quarterly access review.",docs/security/access.md; web/worker/audit.ts; web/scripts/access-review.ts
 IAM-04.1,Identity and access management,No,One owner per room. No second approver.,docs/security/vulnerability-management.md; docs/security/bcp-dr.md
 IAM-05.1,Identity and access management,Yes,Three roles; privileged hidden; read-only MCP; read-only CI tokens.,docs/security/access.md; docs/security/ai-governance.md
-IAM-06.1,Identity and access management,Yes,"Room owner: CLI, then Access. An access_events row per change; Access removal automated with the owner's token.",docs/security/access.md; web/scripts/member.ts; web/scripts/access-offboard.ts
+IAM-06.1,Identity and access management,Yes,"Room owner: CLI runs 4-step D1 revocation (members, invitations, PQ sessions/tokens/challenges, OAuth links) and writes append-only access_events rows.",docs/security/access.md; web/scripts/member.ts
 IAM-07.1,Identity and access management,Yes,"Removal ends row, invitations, MCP at once; daily sweep. Room owner: remove from Access.",docs/security/access.md; web/mcp/sweep.ts
 IAM-08.1,Identity and access management,Yes,Room owner: quarterly access review; flags anything unused in 90 days.,docs/security/access.md; web/scripts/access-review.ts
 IAM-09.1,Identity and access management,Yes,"Owner only: activity log, admin pages, revoking others' AI.",web/worker/auth.ts; web/mcp/admin-clients.ts; web/mcp/connections.ts

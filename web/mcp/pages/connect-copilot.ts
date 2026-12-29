@@ -9,7 +9,7 @@
 import { COPILOT_PACKAGE_PATH, MCP_HOST, MCP_ORIGIN, MCP_RESOURCE, ROOM_ORIGIN, SCOPE_READ } from '../contract.ts';
 import { CONTACT, escapeHtml } from './html.ts';
 import { CODE_SENDER, SIGN_IN_CODE_ID } from './sign-in-code.ts';
-import { accessHost, instanceName, ownerName } from '../../worker/room-settings.ts';
+import { instanceName, ownerName } from '../../worker/room-settings.ts';
 import { STORED_NAME } from '../../worker/stored-name.ts';
 
 /** GET: the shared Legallas agent, built with COPILOT_REFERENCE_ID (mcp/copilot-package.ts). Its file name too. */
@@ -18,10 +18,8 @@ export const AGENT_ZIP_PATH = `/connect/${AGENT_ZIP_NAME}`;
 /** The form field the per-firm package route (POST COPILOT_PACKAGE_PATH) reads. */
 export const REFERENCE_ID_FIELD = 'reference_id';
 
-/** Cloudflare Access's team domain: the email-code page the sign-in passes through. */
-export const ACCESS_HOST = accessHost;
-/** The hosts a member's browser must reach over HTTPS: sign-in and consent, the email-code page, the room links. */
-export const ALLOW_HOSTS: readonly string[] = [MCP_HOST, new URL(ROOM_ORIGIN).hostname, ACCESS_HOST];
+/** The hosts a member's browser must reach over HTTPS: sign-in and consent, and the room links. */
+export const ALLOW_HOSTS: readonly string[] = [MCP_HOST, new URL(ROOM_ORIGIN).hostname];
 /** The custom connector pattern IT adds to a tenant data policy (Microsoft's examples end the host with `*`). */
 export const DLP_PATTERN = `https://${MCP_HOST}*`;
 
