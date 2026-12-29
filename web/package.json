@@ -46,6 +46,7 @@
     "templates": "node --import ./scripts/room-preload.ts scripts/templates/generate.ts",
     "backup": "node --import ./scripts/room-preload.ts scripts/backup.ts",
     "backup:deploy": "wrangler deploy -c wrangler.backup.jsonc",
+    "bundle:room": "node --import ./scripts/room-preload.ts scripts/bundle-room.ts",
     "harden": "node --import ./scripts/room-preload.ts scripts/harden.ts"
   },
   "dependencies": {

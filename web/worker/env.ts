@@ -56,6 +56,8 @@ export interface Env extends LawBindings, ProposalSetting, ChecklistSetting, Pub
   PQ_KEM_KID?: string;
   /** Pepper secret for recovery-code and password hashing. */
   PASSWORD_PEPPER?: string;
+  /** Optional public-only ML-DSA-65 JWKS matching legallas-mcp verification keys. */
+  PQ_VERIFY_KEYS_V2?: string;
   /** Hybrid PQ edge TLS check mode ("observe" default, or "enforce" returning 426). */
   PQ_TLS_MODE?: 'observe' | 'enforce';
   /** Optional rate-limit binding for /api/auth/* endpoints. */

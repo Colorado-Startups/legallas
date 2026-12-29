@@ -148,6 +148,8 @@ export function isAuthRoute(pathname: string): boolean {
   return pathname === '/logout' || pathname.startsWith('/api/auth/');
 }
 
+export { EMAIL_DELIVERY_CONTRACT, OAUTH_ENV_CONTRACT, PQ_SECRET_SCHEMA } from '../setup-contract.ts';
+
 const defaultRateLimiter = createMemoryRateLimiter({ limit: 30, windowMs: 60_000 });
 
 function asAuthEnv(env: Env): D1AuthEnv {

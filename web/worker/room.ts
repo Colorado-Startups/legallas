@@ -20,6 +20,7 @@ import { redirectFor } from './redirects.ts';
 import { roomNamesOf } from './room-names.ts';
 import { servePage } from './room-shape.ts';
 import { findRoomGuest, roomsEnabled } from './rooms.ts';
+import { buildWebHealthPayload, healthResponse } from './setup-contract.ts';
 import { matchRoute, type Route } from './router.ts';
 import { routes as adventureAssetRoutes } from './routes/adventure-assets.ts';
 import { routes as changesetRoutes } from './routes/changesets.ts';
@@ -132,6 +133,11 @@ export async function handle(
   const tls = checkPqEdgeTls(request, { mode: tlsMode });
   if (!tls.allowed && tls.response) {
     return withSecurityHeaders(tls.response, 'api');
+  }
+
+  // Non-secret deployment readiness probe for Colympus desktop setup (LG-3).
+  if (url.pathname === '/health') {
+    return withSecurityHeaders(healthResponse(request, buildWebHealthPayload(env)), 'api');
   }
 
   // The front door's static files, before any identity check (public.ts holds the exact list).
