@@ -21,6 +21,7 @@ import {
   runSeedVcDiligenceAudit,
 } from './audit-sim.ts';
 import { buildAtelierBlueprintSvgDescriptor } from './blueprint-svg.ts';
+import { resolveSltTemplatesDir } from '../../scripts/legal-templates-pkg.ts';
 
 const ADVENTURE_DIR = import.meta.dirname;
 const REPO_ROOT = join(ADVENTURE_DIR, '..', '..', '..', '..');
@@ -286,8 +287,8 @@ test('10 playable Clause Deck cards map to real templates/, show all options fir
     assert.ok(card.options.length >= 3, `${card.id} must show all options`);
     assert.ok(card.templatePaths.length >= 1, `${card.id} must cite templates`);
     for (const rel of card.templatePaths) {
-      const fullPath = join(REPO_ROOT, 'templates', rel);
-      assert.equal(existsSync(fullPath), true, `Missing template path templates/${rel}`);
+      const fullPath = join(resolveSltTemplatesDir(), rel);
+      assert.equal(existsSync(fullPath), true, `Missing template path in @colorado-startups/startup-legal-templates: ${rel}`);
     }
   }
 

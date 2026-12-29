@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { BASELINE } from '../../worker/checklist-baseline.ts';
 import { parseBaseline } from './baseline.ts';
 import { expectedFiles, README_PATH } from './generate.ts';
 
@@ -11,6 +12,7 @@ const source = read('../../../docs/checklist/baseline.toml');
 
 test('README.md and worker/checklist-baseline.ts match baseline.toml (run npm run checklist in web/)', () => {
   for (const [path, text] of expectedFiles()) assert.equal(readFileSync(path, 'utf8'), text, path);
+  assert.deepEqual(BASELINE, parseBaseline(source), 'installed @colorado-startups/startup-legal-templates/checklist matches baseline.toml');
 });
 
 test('the list carries the product notice, word for word', () => {

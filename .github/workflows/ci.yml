@@ -234,9 +234,21 @@ jobs:
       - name: Claude settings tests
         if: steps.changed.outputs.workflows == 'true'
         run: .github/scripts/claude-settings-test.sh
+      # No install scripts: they would run on the runner before anyone reads a
+      # dependency change. Installed before Quality and Speed tests too so the
+      # templates collector reads @colorado-startups/startup-legal-templates.
+      # The only scripts in the lockfile (esbuild, workerd, fsevents) just place
+      # or check a binary their platform package already ships; check, test,
+      # build and wrangler work without them.
+      - name: Web install
+        if: steps.changed.outputs.web == 'true' || steps.changed.outputs.quality_speed == 'true'
+        working-directory: web
+        run: npm ci --ignore-scripts
       # The Quality and Speed site (quality-speed/). Its tests and folder check
-      # import only node: built-ins, so they run with no install; the type check
-      # installs TypeScript alone, from its own lockfile, with no install scripts.
+      # import only node: built-ins, except templates which reads the installed
+      # @colorado-startups/startup-legal-templates package from web/node_modules;
+      # the type check installs TypeScript alone, from its own lockfile, with no
+      # install scripts.
       - name: Quality and Speed tests
         if: steps.changed.outputs.quality_speed == 'true'
         run: node --test "quality-speed/**/*.test.ts"
@@ -260,19 +272,14 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run check
-      # No install scripts: they would run on the runner before anyone reads a
-      # dependency change. The
-      # only ones in the lockfile (esbuild, workerd, fsevents) just place or
-      # check a binary their platform package already ships; check, test, build
-      # and wrangler work without them.
-      - name: Web install
-        if: steps.changed.outputs.web == 'true'
-        working-directory: web
-        run: npm ci --ignore-scripts
       - name: Web check
         if: steps.changed.outputs.web == 'true'
         working-directory: web
         run: npm run check
+      - name: Legal templates sync check
+        if: steps.changed.outputs.web == 'true'
+        working-directory: web
+        run: npm run sync:legal-templates -- --check
       # No coverage: the Code page cut its coverage metrics and nothing reads the
       # table, which cost every run time. NODE_TEST_FLAGS in web/package.json's
       # test script still takes flags for a run by hand.

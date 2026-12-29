@@ -1,6 +1,6 @@
 ---
 // Formation Packet (/setup/): syncs Startup Profile facts via /api/profile, selects entity-matched templates
-// across all 76 non-README templates, fills placeholders live, downloads packets, and saves drafts into Data Room
+// across all 81 non-README templates, fills placeholders live, downloads packets, and saves drafts into Data Room
 // starter folders via POST /api/setup/packet (storeRoomMarkdown).
 import Room from '../../layouts/Room.astro';
 import { BASELINE } from '../../../worker/checklist-baseline.ts';
@@ -173,9 +173,9 @@ import '../../styles/setup.css';
           <div class="stp-filters" role="group" aria-label="Template tiers" data-stp-tier-bar>
             <button type="button" class="c-button" data-stp-tier="recommended" aria-pressed="true">Recommended packet</button>
             <button type="button" class="c-button" data-stp-tier="founders" aria-pressed="false">Founders (38)</button>
-            <button type="button" class="c-button" data-stp-tier="raise" aria-pressed="false">Raise (17)</button>
+            <button type="button" class="c-button" data-stp-tier="raise" aria-pressed="false">Raise (22)</button>
             <button type="button" class="c-button" data-stp-tier="investors" aria-pressed="false">Investors (21)</button>
-            <button type="button" class="c-button" data-stp-tier="all" aria-pressed="false">All (76)</button>
+            <button type="button" class="c-button" data-stp-tier="all" aria-pressed="false">All (81)</button>
             <label class="stp-search">
               <span class="u-vh">Filter templates</span>
               <input class="c-input" type="search" placeholder="Search templates" data-stp-search />

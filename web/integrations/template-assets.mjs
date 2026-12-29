@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// All 76 non-README templates across founders/, raise/, and investors/(angels|fights|funds|groups)/, served under
-// /templates/ behind the room's gate. Symlinks, READMEs, held-back/, nested subdirectories, and traversal are rejected.
+// All 81 non-README templates across founders/, raise/ (including raise/venture-debt/), and investors/(angels|fights|funds|groups)/, served under
+// /templates/ behind the room's gate from @colorado-startups/startup-legal-templates. Symlinks, READMEs, held-back/, nested subdirectories, and traversal are rejected.
 import { copyFileSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { templatePath } from '../src/scripts/template-page-model.ts';
 
-/** True only for the 76 non-README templates in the three allowed directory tiers. */
+const require = createRequire(import.meta.url);
+
+/** True only for the 81 non-README templates in the three allowed directory tiers. */
 export function isAllowedTemplatePath(relativePath) {
   return typeof relativePath === 'string' && templatePath(relativePath) !== null;
 }
@@ -45,8 +48,9 @@ export default function templateAssets() {
     name: 'template-assets',
     hooks: {
       'astro:build:done': ({ dir }) => {
+        const pkgDir = dirname(require.resolve('@colorado-startups/startup-legal-templates/package.json'));
         copyTemplateAssets(
-          fileURLToPath(new URL('../../templates/', import.meta.url)),
+          join(pkgDir, 'templates'),
           fileURLToPath(new URL('templates/', dir)),
         );
       },

@@ -21,4 +21,6 @@ test('every template is listed once, with a title, its entity types and its text
   }
   assert.ok(TEMPLATES.some((t) => t.path === 'founders/founders-agreement.md'));
   assert.ok(TEMPLATES.some((t) => t.path.startsWith('raise/')) && TEMPLATES.some((t) => t.path.startsWith('investors/')), 'all three folders');
+  assert.ok(TEMPLATES.some((t) => t.path.startsWith('raise/venture-debt/')), 'venture debt templates present');
+  assert.ok(!TEMPLATES.some((t) => t.path.startsWith('held-back/')), 'held-back templates excluded');
 });

@@ -9,10 +9,10 @@ The documents and agreements startups commonly keep. Generated from [`baseline.t
 
 | | |
 |---|---|
-| Items | 118, in 8 categories |
+| Items | 123, in 8 categories |
 | Entity types | Delaware C corporation, Colorado LLC, Colorado corporation, Delaware LLC |
 | Covers | United States federal law, Delaware and Colorado; a company whose employees work in Colorado |
-| Sources | 272 public links |
+| Sources | 282 public links |
 | Investor room | 10 folders |
 
 ## Overview
@@ -23,7 +23,7 @@ flowchart LR
   S1["<b>Formation</b><br/>37 items"]
   S2["<b>First hires</b><br/>22 items"]
   S3["<b>First financing</b><br/>36 items"]
-  S4["<b>Priced round</b><br/>10 items"]
+  S4["<b>Priced round</b><br/>15 items"]
   O["<b>Ongoing</b><br/>6 yearly items, plus 46 that repeat"]
   S0 --> S1 --> S2 --> S3 --> S4
   S1 -.-> O
@@ -37,7 +37,7 @@ flowchart LR
   subgraph Relationships
     R0["The company and the state: 23"]
     R1["Founders and the company: 14"]
-    R2["The company and its investors: 40"]
+    R2["The company and its investors: 45"]
     R3["The company and its people: 25"]
     R4["Customers, vendors and partners: 6"]
     R5["IP and assets: 9"]
@@ -48,7 +48,7 @@ flowchart LR
     C1["Founders: 9"]
     C2["Intellectual property: 13"]
     C3["Equity: 11"]
-    C4["Financing: 35"]
+    C4["Financing: 40"]
     C5["People: 15"]
     C6["Commercial: 5"]
     C7["Compliance and governance: 16"]
@@ -59,7 +59,7 @@ flowchart LR
   R1 -->|2| C0
   R1 -->|2| C2
   R1 -->|1| C3
-  R2 -->|35| C4
+  R2 -->|40| C4
   R2 -->|3| C3
   R2 -->|2| C7
   R3 -->|15| C5
@@ -213,6 +213,11 @@ flowchart LR
 | Management rights letter † |  |  |  |  | ● |  | Delaware C corporation, Colorado corporation | Lawyer | Counsel, investors |
 | Director indemnification agreements |  |  |  |  | ● |  | Delaware C corporation, Colorado corporation | Lawyer | Counsel, investors |
 | Closing certificates and legal opinion |  |  |  |  | ● |  | Delaware C corporation, Colorado corporation | Lawyer, registered agent | Counsel, investors |
+| Venture debt or credit facility term sheet † |  |  |  |  | ● |  | All | Founder, lawyer | Counsel, investors |
+| Board approvals for debt facility and warrant † |  |  |  |  | ● |  | Delaware C corporation, Colorado corporation | Lawyer | Counsel, investors |
+| Lender warrant and share reservation † |  |  |  |  | ● |  | Delaware C corporation, Colorado corporation | Lawyer, accountant | Counsel, investors |
+| Subordination agreements and UCC-1 filings † |  |  |  |  | ● |  | All | Lawyer, founder | Counsel, investors |
+| Debt covenant and lender reporting calendar † |  |  |  |  | ● |  | All | Founder, accountant | Counsel, investors |
 
 † Conditions and deadlines:
 
@@ -236,6 +241,11 @@ flowchart LR
 - **Conversion to a Delaware corporation:** Only if a Colorado entity or an LLC plans to raise venture money.
 - **Amended operating agreement admitting investors:** Only if an LLC takes investors without converting.
 - **Management rights letter:** Only if a venture fund asks for one.
+- **Venture debt or credit facility term sheet:** Only if the company is taking a venture term loan, equipment financing, or credit facility.
+- **Board approvals for debt facility and warrant:** Only if the company borrows under a debt facility or issues a lender warrant.
+- **Lender warrant and share reservation:** Only if a lender receives warrant coverage alongside a credit facility.
+- **Subordination agreements and UCC-1 filings:** Only if a lender takes a security interest or requires subordination of prior debt.
+- **Debt covenant and lender reporting calendar:** Only while a credit facility, equipment loan, or venture term loan remains outstanding.
 
 ### People
 
@@ -320,7 +330,7 @@ flowchart LR
 | 1. Corporate records | Formation document filed with the state; Written consent and cumulative voting clauses in the Colorado articles; Bylaws; Operating agreement; Action of the incorporator; Organizational consent of the first board; Initial stockholder consent; Authority to do business in each other state where it operates; Minute book: board and stockholder minutes and written consents; Certificates of good standing |
 | 2. Founders | Founder stock purchase agreement; Record of the securities exemption for founder stock or units; Section 83(b) election with proof of timely filing; Founder vesting schedule, repurchase right and acceleration terms |
 | 3. Capitalization and equity | Capitalization table; Stock ledger with certificates or uncertificated share notices; Member ledger: members, units and contributions; Equity incentive plan; Unit incentive plan or profits interest grants; Section 409A valuation by an independent appraiser; Option grant notices and award agreements; Board consents approving each equity grant; Securities exemption records for equity grants (Rule 701); Records supporting qualified small business stock (section 1202) |
-| 4. Raise and financings | Pitch deck; One or two page company summary; Financial model with monthly profit and loss, burn and cash; Use of funds, milestones and runway; Usage, retention cohorts and unit economics; SAFE (simple agreement for future equity); Pro rata and other side letters; Convertible note purchase agreement and notes; Board and stockholder consents approving the financing; Form D and state notice filings; Bad actor certifications (Rule 506(d)); Finder or placement agent agreement, with a licence lookup; Conversion to a Delaware corporation; Amended operating agreement admitting investors; Term sheet; Preferred stock purchase agreement with disclosure schedule; Amended and restated certificate of incorporation; Investors' rights agreement; Voting agreement; Right of first refusal and co-sale agreement; Management rights letter; Director indemnification agreements; Closing certificates and legal opinion |
+| 4. Raise and financings | Pitch deck; One or two page company summary; Financial model with monthly profit and loss, burn and cash; Use of funds, milestones and runway; Usage, retention cohorts and unit economics; SAFE (simple agreement for future equity); Pro rata and other side letters; Convertible note purchase agreement and notes; Board and stockholder consents approving the financing; Form D and state notice filings; Bad actor certifications (Rule 506(d)); Finder or placement agent agreement, with a licence lookup; Conversion to a Delaware corporation; Amended operating agreement admitting investors; Term sheet; Preferred stock purchase agreement with disclosure schedule; Amended and restated certificate of incorporation; Investors' rights agreement; Voting agreement; Right of first refusal and co-sale agreement; Management rights letter; Director indemnification agreements; Closing certificates and legal opinion; Venture debt or credit facility term sheet; Board approvals for debt facility and warrant; Lender warrant and share reservation; Subordination agreements and UCC-1 filings; Debt covenant and lender reporting calendar |
 | 5. Intellectual property | Founder technology and IP assignment; Founder confidential information and invention assignment agreement; Employee confidential information and invention assignment agreement; Contractor IP assignment; Federal trademark application or registration; Domain names registered to the company; Open-source licence inventory; Patent filings and invention records; Patent assignments recorded at the USPTO |
 | 6. People | Signed offer letters; Contractor agreements, with a classification check; Advisor agreements |
 | 7. Customers, vendors and privacy | Customer terms and signed customer contracts; Key vendor and licence agreements; Privacy policy; Data processing agreements; Written policy for protecting and disposing of personal information |

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Pure-Node checks for all 76 non-README templates across founders/, raise/, and investors/(angels|fights|funds|groups)/,
+// Pure-Node checks for all 81 non-README templates across founders/, raise/ (including raise/venture-debt/), and investors/(angels|fights|funds|groups)/,
 // asset copying & symlink/traversal/README rejection (integrations/template-assets.mjs), and the Issue #188 Delaware slug bridge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { copyTemplateAssets, isAllowedTemplatePath } from '../../integrations/template-assets.mjs';
+import { resolveSltTemplatesDir } from '../../scripts/legal-templates-pkg.ts';
 import { BASELINE } from '../../worker/checklist-baseline.ts';
 import { TEMPLATES } from '../../worker/templates.generated.ts';
 import {
@@ -21,7 +22,7 @@ import {
   templateTier,
 } from './template-page-model.ts';
 
-const TEMPLATES_DIR = path.join(import.meta.dirname, '..', '..', '..', 'templates');
+const TEMPLATES_DIR = resolveSltTemplatesDir();
 const FOUNDERS = path.join(TEMPLATES_DIR, 'founders');
 
 function walkFiles(dir: string, prefix = ''): string[] {
@@ -38,6 +39,8 @@ test('all three tiers open cleanly and READMEs, nested dirs, held-back, and trav
   for (const valid of [
     'founders/advisor-agreement.md',
     'raise/safe.md',
+    'raise/venture-debt/term-sheet-comparison.md',
+    'raise/venture-debt/board-consent-debt-warrant.md',
     'investors/angels/side-letter.md',
     'investors/fights/before-the-fight.md',
     'investors/funds/fund-formation.md',
@@ -49,6 +52,7 @@ test('all three tiers open cleanly and READMEs, nested dirs, held-back, and trav
 
   assert.equal(templateTier('founders/advisor-agreement.md'), 'founders');
   assert.equal(templateTier('raise/safe.md'), 'raise');
+  assert.equal(templateTier('raise/venture-debt/term-sheet-comparison.md'), 'raise');
   assert.equal(templateTier('investors/angels/side-letter.md'), 'investors');
   assert.equal(templateTier('investors/README.md'), null);
 
@@ -72,6 +76,8 @@ test('all three tiers open cleanly and READMEs, nested dirs, held-back, and trav
     '/templates/founders/x.md',
     'founders/sub/x.md',
     'raise/sub/x.md',
+    'raise/venture-debt/README.md',
+    'raise/venture-debt/sub/x.md',
     'investors/funds/sub/x.md',
     'founders/X.md',
   ]) {
@@ -83,16 +89,16 @@ test('all three tiers open cleanly and READMEs, nested dirs, held-back, and trav
   assert.equal(fileHref('investors/angels/side-letter.md'), '/templates/investors/angels/side-letter.md');
 });
 
-test('all 76 non-README templates on disk match TEMPLATES and split cleanly without leaving front matter', () => {
+test('all 81 non-README templates in package match TEMPLATES and split cleanly without leaving front matter', () => {
   const onDisk = walkFiles(TEMPLATES_DIR);
   const allowed = onDisk.filter((rel) => templatePath(rel) !== null);
   const excluded = onDisk.filter((rel) => templatePath(rel) === null);
 
   assert.equal(allowed.filter((p) => p.startsWith('founders/')).length, 38);
-  assert.equal(allowed.filter((p) => p.startsWith('raise/')).length, 17);
+  assert.equal(allowed.filter((p) => p.startsWith('raise/')).length, 22);
   assert.equal(allowed.filter((p) => p.startsWith('investors/')).length, 21);
-  assert.equal(allowed.length, 76);
-  assert.deepEqual(excluded, ['LICENSE', 'README.md', 'bundled-forms.md', 'held-back/equity-incentive-plan.md', 'investors/README.md']);
+  assert.equal(allowed.length, 81);
+  assert.deepEqual(excluded, ['LICENSE', 'README.md', 'investors/README.md']);
   assert.deepEqual(
     allowed,
     TEMPLATES.map((t) => t.path).sort(),
@@ -116,6 +122,8 @@ test('template-assets copies only the three allowed tiers and rejects symlinks, 
       'founders',
       'founders/sub',
       'raise',
+      'raise/venture-debt',
+      'raise/sub',
       'investors/angels',
       'investors/fights',
       'investors/funds',
@@ -130,15 +138,19 @@ test('template-assets copies only the three allowed tiers and rejects symlinks, 
     writeFileSync(path.join(src, 'founders', 'ok.md'), '# founder');
     writeFileSync(path.join(src, 'founders', 'sub', 'nested.md'), '# nested');
     writeFileSync(path.join(src, 'raise', 'safe.md'), '# safe');
+    writeFileSync(path.join(src, 'raise', 'venture-debt', 'term.md'), '# debt');
+    writeFileSync(path.join(src, 'raise', 'sub', 'bad.md'), '# nested raise');
     writeFileSync(path.join(src, 'investors', 'README.md'), '# readme');
     writeFileSync(path.join(src, 'investors', 'angels', 'note.md'), '# angel');
     writeFileSync(path.join(src, 'investors', 'extra', 'bad.md'), '# bad');
     writeFileSync(path.join(src, 'held-back', 'draft.md'), '# held');
 
     const count = copyTemplateAssets(src, dest);
-    assert.equal(count, 3);
+    assert.equal(count, 4);
     assert.equal(existsSync(path.join(dest, 'founders', 'ok.md')), true);
     assert.equal(existsSync(path.join(dest, 'raise', 'safe.md')), true);
+    assert.equal(existsSync(path.join(dest, 'raise', 'venture-debt', 'term.md')), true);
+    assert.equal(existsSync(path.join(dest, 'raise', 'sub', 'bad.md')), false);
     assert.equal(existsSync(path.join(dest, 'investors', 'angels', 'note.md')), true);
     assert.equal(existsSync(path.join(dest, 'investors', 'README.md')), false);
     assert.equal(existsSync(path.join(dest, 'founders', 'sub', 'nested.md')), false);

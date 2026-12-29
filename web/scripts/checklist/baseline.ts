@@ -3,9 +3,11 @@
 // outside the vocabulary, an investor folder that doesn't hold exactly the investor items, or wording the product may not
 // show (docs/legal/product-notices.md, A1).
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'smol-toml';
 import type { ChecklistBaseline, ChecklistFolder, ChecklistItem, ChecklistTemplate } from '../../worker/checklist-types.ts';
+import { resolveSltTemplatesDir } from '../legal-templates-pkg.ts';
 
 const BANNED_WORDS = /\b(you|your|should|verified|reliable|ironclad|legal advice|informational purposes|tax advice|tax adviser|tax planning)\b/i;
 
@@ -20,11 +22,11 @@ interface RawBaseline extends Omit<ChecklistBaseline, 'items' | 'folders'> {
  * One file the build serves (integrations/template-assets.mjs), with what it says about itself. Null if it isn't there, says
  * too little, or has a licence the card has no plain words for (docs/legal/product-notices.md, A5).
  */
-function readTemplate(path: string): ChecklistTemplate | null {
-  if (!/^founders\/[a-z0-9-]+\.md$/.test(path)) return null;
+function readTemplate(relPath: string): ChecklistTemplate | null {
+  if (!/^(?:founders\/|raise\/(?:venture-debt\/)?)[a-z0-9-]+\.md$/.test(relPath)) return null;
   let text: string;
   try {
-    text = readFileSync(fileURLToPath(new URL(`../../../templates/${path}`, import.meta.url)), 'utf8');
+    text = readFileSync(path.join(resolveSltTemplatesDir(), relPath), 'utf8');
   } catch {
     return null;
   }

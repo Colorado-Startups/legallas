@@ -2,8 +2,8 @@
 #
 # You aren't receiving legal advice from a licensed lawyer. No lawyer has reviewed this list.
 #
-# One [[item]] per document or agreement startups commonly keep. README.md in this folder and web/worker/checklist-baseline.ts
-# are generated from this file: run `npm run checklist` in web/ after any change, and a test fails if you don't. Field meanings are in [fields] below; allowed values are in [vocabulary]. An item's text reaches founders as the
+# One [[item]] per document or agreement startups commonly keep. `packages/checklist/baseline.ts` holds the typed
+# TypeScript copy exported by `./checklist`. Field meanings are in [fields] below; allowed values are in [vocabulary]. An item's text reaches founders as the
 # product's own words, so it follows docs/legal/product-notices.md, A1.
 
 schema_version = 1
@@ -1656,6 +1656,91 @@ sources = [
   { title = "Delaware Division of Corporations: order a good standing certificate", url = "https://corp.delaware.gov/directweb/" },
 ]
 
+[[item]]
+id = "financing.venture-debt-term-sheet"
+title = "Venture debt or credit facility term sheet"
+category = "financing"
+relationship = "company-and-investors"
+stage = "priced-round"
+applies_when = "Only if the company is taking a venture term loan, equipment financing, or credit facility."
+entity_types = ["delaware-c-corporation", "colorado-llc", "colorado-corporation", "delaware-llc"]
+why = "Defines facility size, collateral scope, draw window, covenants, and warrant coverage before legal drafting."
+provided_by = ["founder", "lawyer"]
+room_roles = ["counsel", "investors"]
+evidence = "Signed or final term sheet and side-by-side comparison worksheet."
+sources = [
+  { title = "Delaware Code Title 6, Article 9 (Secured Transactions)", url = "https://delcode.delaware.gov/title6/c009/index.html" },
+  { title = "Colorado Revised Statutes Title 4 (Uniform Commercial Code)", url = "https://olls.info/crs/crs2026-title-04.pdf" },
+]
+
+[[item]]
+id = "financing.debt-and-warrant-approvals"
+title = "Board approvals for debt facility and warrant"
+category = "financing"
+relationship = "company-and-investors"
+stage = "priced-round"
+applies_when = "Only if the company borrows under a debt facility or issues a lender warrant."
+entity_types = ["delaware-c-corporation", "colorado-corporation"]
+why = "Proves the board authorized borrowing, security interests, and reserved shares for any warrant issued."
+provided_by = ["lawyer"]
+room_roles = ["counsel", "investors"]
+evidence = "Signed unanimous written consent or meeting minutes authorizing the loan and warrant."
+sources = [
+  { title = "Delaware General Corporation Law section 157 (Rights and options respecting stock)", url = "https://delcode.delaware.gov/title8/c001/sc05/index.html" },
+  { title = "Colorado Revised Statutes Title 7 (Business Corporations)", url = "https://olls.info/crs/crs2026-title-07.pdf" },
+]
+
+[[item]]
+id = "financing.venture-debt-warrant"
+title = "Lender warrant and share reservation"
+category = "financing"
+relationship = "company-and-investors"
+stage = "priced-round"
+applies_when = "Only if a lender receives warrant coverage alongside a credit facility."
+entity_types = ["delaware-c-corporation", "colorado-corporation"]
+why = "A warrant is a security that dilutes ownership and may require OID tax allocation with the loan."
+provided_by = ["lawyer", "accountant"]
+room_roles = ["counsel", "investors"]
+evidence = "Executed warrant agreement, updated cap table, and any Form D or tax allocation memo."
+sources = [
+  { title = "eCFR 26 CFR 1.1273-2(h) (Investment units)", url = "https://www.ecfr.gov/current/title-26/section-1.1273-2" },
+  { title = "eCFR 17 CFR 230.503 (Form D)", url = "https://www.ecfr.gov/current/title-17/section-230.503" },
+]
+
+[[item]]
+id = "financing.subordination-and-ucc-filings"
+title = "Subordination agreements and UCC-1 filings"
+category = "financing"
+relationship = "company-and-investors"
+stage = "priced-round"
+applies_when = "Only if a lender takes a security interest or requires subordination of prior debt."
+entity_types = ["delaware-c-corporation", "colorado-llc", "colorado-corporation", "delaware-llc"]
+why = "Tracks lien priority, negative pledges on IP, DACAs, and UCC-3 releases for future equity diligence."
+provided_by = ["lawyer", "founder"]
+room_roles = ["counsel", "investors"]
+evidence = "Lien search, stamped UCC-1/UCC-3 filings, DACA, and any subordination or intercreditor agreements."
+sources = [
+  { title = "Delaware Code Title 6, Article 9 (Secured Transactions)", url = "https://delcode.delaware.gov/title6/c009/index.html" },
+  { title = "Colorado Revised Statutes Title 4 (Uniform Commercial Code)", url = "https://olls.info/crs/crs2026-title-04.pdf" },
+]
+
+[[item]]
+id = "financing.debt-covenant-reporting"
+title = "Debt covenant and lender reporting calendar"
+category = "financing"
+relationship = "company-and-investors"
+stage = "priced-round"
+applies_when = "Only while a credit facility, equipment loan, or venture term loan remains outstanding."
+entity_types = ["delaware-c-corporation", "colorado-llc", "colorado-corporation", "delaware-llc"]
+why = "Prevents technical defaults by tracking financial statements, compliance certificates, and notice triggers."
+provided_by = ["founder", "accountant"]
+room_roles = ["counsel", "investors"]
+evidence = "Maintained covenant calendar and delivered monthly or quarterly compliance certificates."
+sources = [
+  { title = "Delaware Code Title 6, Article 9 (Secured Transactions)", url = "https://delcode.delaware.gov/title6/c009/index.html" },
+  { title = "Colorado Revised Statutes Title 7 (Business Corporations)", url = "https://olls.info/crs/crs2026-title-07.pdf" },
+]
+
 # ---------------------------------------------------------------------------------------------------------------------
 # People
 # ---------------------------------------------------------------------------------------------------------------------
@@ -2411,6 +2496,11 @@ items = [
   "financing.management-rights-letter",
   "financing.director-indemnification-agreements",
   "financing.closing-deliverables",
+  "financing.venture-debt-term-sheet",
+  "financing.debt-and-warrant-approvals",
+  "financing.venture-debt-warrant",
+  "financing.subordination-and-ucc-filings",
+  "financing.debt-covenant-reporting",
 ]
 
 [[diligence.folder]]

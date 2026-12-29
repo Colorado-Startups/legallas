@@ -14,9 +14,9 @@ test('the room opens with 10 numbered investor folders', () => {
   assert.deepEqual(folders.map((folder) => folder.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
-test('investors see 23 financing items, each with a reason and a public source', () => {
+test('investors see 28 financing items, each with a reason and a public source', () => {
   const financing = items.filter((item) => item.category === 'financing' && item.room_roles.includes('investors'));
-  assert.equal(financing.length, 23);
+  assert.equal(financing.length, 28);
   for (const item of financing) {
     assert.ok(item.why.length > 20, item.id);
     assert.ok(item.sources.length > 0 && item.sources.every(({ url }) => url.startsWith('https://')), item.id);
