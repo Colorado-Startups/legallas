@@ -161,7 +161,7 @@ test('Microsoft\'s labels, as its screens show them, are the same on the page an
 });
 
 test('the checklist names the hosts, the code sender and the data policy pattern, on the page and in the guide', () => {
-  assert.deepEqual(ALLOW_HOSTS, ['mcp.room.example.com', 'room.example.com', 'room.cloudflareaccess.com']);
+  assert.deepEqual(ALLOW_HOSTS, ['mcp.room.example.com', 'room.example.com']);
   assert.equal(DLP_PATTERN, `${MCP_ORIGIN}*`);
   for (const value of [...ALLOW_HOSTS, CODE_SENDER, DLP_PATTERN]) {
     assert.ok(it.includes(escapeHtml(value)), `page: ${value}`);

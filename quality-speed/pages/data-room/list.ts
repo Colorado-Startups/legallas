@@ -178,7 +178,7 @@ const LIST: readonly Row[] = [
 
   // Forming: nothing leaks.
   ['forming.founder.leak.stranger_refused', PASS, 1, 1, 'Someone signed in but not invited is refused on every route', 'OWASP ASVS 5.0 V8; Rooms design R1', test(WALK, 'a stranger is refused on every route')],
-  ['forming.founder.leak.bad_token_refused', PASS, 1, 1, 'A missing, forged, expired or wrong-audience token is refused', 'Rooms design, lock 2', test(AUTH, 'a missing token is rejected', 'a token signed by another key', 'an expired token is rejected', 'a wrong audience is rejected')],
+  ['forming.founder.leak.bad_token_refused', PASS, 1, 1, 'A missing, forged, expired or wrong-audience token is refused', 'Rooms design, lock 2', test(AUTH, 'verifyRoomIdentity fails closed for missing, expired, unverified, and uninvited sessions', 'verifySyncToken accepts only valid scoped bearer tokens and rejects person cookies')],
   ['forming.founder.leak.no_offsite_requests', PASS, 1, 1, 'No page opened makes a request off the room', 'Legal review risk 12', { browser: 'external' }],
   ['forming.founder.leak.no_policy_breaks', PASS, 1, 1, 'No security-policy break on any page opened', 'OWASP CSP guidance', { browser: 'csp' }],
   ['forming.founder.leak.views_logged', PASS, 1, 1, 'Every view and download writes one audit row', 'FRE 901(b)(9); Rooms design', test('web/worker/files-routes.test.ts', '/api/doc/:id returns metadata and writes one view', 'opening a PDF logs one view', 'a top-level open is an attachment and one download row')],

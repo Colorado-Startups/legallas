@@ -190,7 +190,7 @@ The room's kits for everyone: download the Claude plugin from the setup page, th
 Plugins & skills > Inventory > Add > Upload a plugin**, and set its **Default access**.
 
 Your network needs to let members' browsers reach `mcp.room.example.com` and
-`room.cloudflareaccess.com`. For the sign-in code's sender and the allowlist, see [If the sign-in code doesn't arrive](README.md#if-the-sign-in-code-doesnt-arrive). Nothing else is
+`room.example.com`. For the sign-in code's sender and the allowlist, see [If the sign-in code doesn't arrive](README.md#if-the-sign-in-code-doesnt-arrive). Nothing else is
 needed: Claude reaches the room from Anthropic's servers (`160.79.104.0/21`), not from your network.
 
 Adding the connector for the organization does not give anyone access to the room. Each member still signs in with their

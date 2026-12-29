@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cloudflareApi } from './backup.ts';
-import { appFactors, checkAll, exitCode, findZone, forRoom, harden, MANAGED_RULESETS, namesAnyHost, namesRoomHost, parseArgs, readEdgeRules, type Context, type Row } from './harden.ts';
+import { checkAll, exitCode, findZone, forRoom, harden, MANAGED_RULESETS, namesAnyHost, namesRoomHost, parseArgs, readEdgeRules, type Context, type Row } from './harden.ts';
 
 const ACCOUNT = 'a'.repeat(32);
 const ZONE = 'b'.repeat(32);
@@ -36,9 +36,9 @@ function passing(): World {
     [`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`]: { id: 'd'.repeat(32), rules: [{ ref: rules.rateLimit.ref, enabled: true, expression: SCOPED_RATE }] },
     [`GET ${Z}/rulesets/phases/http_request_firewall_managed/entrypoint`]: { id: 'e'.repeat(32), rules: Object.values(MANAGED_RULESETS).map((id) => ({ action: 'execute', action_parameters: { id } })) },
     [`GET ${A}`]: { settings: { enforce_twofactor: true } },
-    [`GET ${A}/access/apps?page=1&per_page=50`]: [{ id: 'app-1', aud: 'aud-1', domain: ROOM, mfa_config: { allowed_authenticators: ['security_key', 'biometrics'] }, policies: [] }, { id: 'app-other', aud: 'aud-x', domain: 'other.example.com' }],
-    [`GET ${A}/access/organizations`]: {},
-    [`GET ${Z}/settings/min_tls_version`]: { value: '1.2' },
+    [`GET ${A}/workers/scripts/legallas-web/secrets`]: [{ name: 'PQ_SIGNING_SEED_V2' }, { name: 'PQ_KEM_PRIVATE_SEED_V1' }, { name: 'PASSWORD_PEPPER' }],
+    [`GET ${A}/workers/scripts/legallas-mcp/secrets`]: [],
+    [`GET ${Z}/settings/min_tls_version`]: { value: '1.3' },
     [`GET ${Z}/settings/always_use_https`]: { value: 'on' },
     [`GET ${Z}/settings/security_header`]: { value: { strict_transport_security: { enabled: true } } },
     [`GET ${Z}/bot_management`]: { fight_mode: false },
@@ -71,15 +71,22 @@ function fakeFetch(world: World, calls: Call[]): typeof fetch {
   }) as typeof fetch;
 }
 
+const VALID_VERIFY_KEYS = '{"keys":[{"kty":"AKP","alg":"ML-DSA-65","use":"sig","kid":"k1","pub":"pub"}]}';
+
 function context(world: World, calls: Call[] = [], extra: Partial<Context> = {}): Context {
   return {
     api: cloudflareApi(async () => TOKEN, fakeFetch(world, calls)),
     account: ACCOUNT,
     zone: ZONE,
     hosts,
-    targets: { hosts: [ROOM, MCP], auds: ['aud-1'] },
+    pqAuth: {
+      webScript: 'legallas-web',
+      webFlags: ['nodejs_compat', 'webcrypto_modern_algorithms'],
+      webVars: { REQUIRE_MFA: '1', PQ_TLS_MODE: 'enforce' },
+      mcpScript: 'legallas-mcp',
+    },
     backupBucket: BUCKET,
-    mcpVars: { RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' },
+    mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: VALID_VERIFY_KEYS, RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' },
     rules,
     now: NOW,
     ...extra,
@@ -87,7 +94,7 @@ function context(world: World, calls: Call[] = [], extra: Partial<Context> = {})
 }
 
 const byKey = (rows: Row[]) => Object.fromEntries(rows.map((r) => [r.key, r]));
-const KEYS = ['lock', 'security_txt', 'custom_rules', 'rate_limit', 'managed', 'account_2fa', 'access_mfa', 'zone_tls', 'bot_fight', 'backup_running', 'drill_age', 'retention'];
+const KEYS = ['lock', 'security_txt', 'custom_rules', 'rate_limit', 'managed', 'account_2fa', 'pq_auth', 'zone_tls', 'bot_fight', 'backup_running', 'drill_age', 'retention'];
 
 test('every row passes on a hardened zone: exit 0', async () => {
   const rows = await checkAll(context(passing()));
@@ -105,7 +112,7 @@ test('each row drifts on its own setting: exit 1', async () => {
     rate_limit: (w) => (w[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = { id: 'd'.repeat(32), rules: [{ ref: rules.rateLimit.ref, enabled: false, expression: SCOPED_RATE }] }),
     managed: (w) => (w[`GET ${Z}/rulesets/phases/http_request_firewall_managed/entrypoint`] = 404),
     account_2fa: (w) => (w[`GET ${A}`] = { settings: { enforce_twofactor: false } }),
-    access_mfa: (w) => (w[`GET ${A}/access/apps?page=1&per_page=50`] = [{ id: 'app-1', aud: 'aud-1', mfa_config: { allowed_authenticators: ['totp'] } }]),
+    pq_auth: (w) => (w[`GET ${A}/workers/scripts/legallas-mcp/secrets`] = [{ name: 'OAUTH_STATE_SECRET' }]),
     zone_tls: (w) => (w[`GET ${Z}/settings/min_tls_version`] = { value: '1.0' }),
     bot_fight: (w) => (w[`GET ${Z}/bot_management`] = { fight_mode: true }),
     backup_running: (w) => (w[`GET ${FLOW}?status=complete&per_page=50`] = [{ id: 'run-backup', ended_on: '2026-11-10T02:00:00Z' }]),
@@ -120,9 +127,25 @@ test('each row drifts on its own setting: exit 1', async () => {
     for (const other of KEYS.filter((k) => k !== key)) assert.equal(rows[other]!.status, 'pass', `${key} changed ${other}`);
     assert.equal(exitCode(Object.values(rows)), 1);
   }
-  const warn = byKey(await checkAll(context(passing(), [], { mcpVars: { RETAIN_SIGNINS_DAYS: '' } })));
+  const warn = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: VALID_VERIFY_KEYS, RETAIN_SIGNINS_DAYS: '' } })));
   assert.equal(warn.retention!.status, 'warn');
   assert.equal(exitCode(Object.values(warn)), 0, 'a warning alone does not fail');
+  const mcpNoMfa = byKey(await checkAll(context(passing(), [], { mcpVars: { PQ_VERIFY_KEYS_V2: VALID_VERIFY_KEYS, RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(mcpNoMfa.pq_auth!.status, 'drift');
+  const emptyKeyring = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(emptyKeyring.pq_auth!.status, 'drift');
+  const verifyKeySecret = passing();
+  verifyKeySecret[`GET ${A}/workers/scripts/legallas-mcp/secrets`] = [{ name: 'PQ_VERIFY_KEYS_V2' }];
+  const withSecretKey = byKey(await checkAll(context(verifyKeySecret, [], { mcpVars: { REQUIRE_MFA: '1', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(withSecretKey.pq_auth!.status, 'pass', 'PQ_VERIFY_KEYS_V2 may be set as var or secret');
+  const missingVerifyKey = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(missingVerifyKey.pq_auth!.status, 'drift');
+  const tlsObserve = byKey(await checkAll(context(passing(), [], { pqAuth: { webScript: 'legallas-web', webFlags: ['webcrypto_modern_algorithms'], webVars: { REQUIRE_MFA: '1', PQ_TLS_MODE: 'observe' }, mcpScript: 'legallas-mcp' } })));
+  assert.equal(tlsObserve.pq_auth!.status, 'warn');
+  const missingFlag = byKey(await checkAll(context(passing(), [], { pqAuth: { webScript: 'legallas-web', webFlags: ['nodejs_compat'], webVars: { REQUIRE_MFA: '1', PQ_TLS_MODE: 'enforce' }, mcpScript: 'legallas-mcp' } })));
+  assert.equal(missingFlag.pq_auth!.status, 'drift');
+  const legacyVar = byKey(await checkAll(context(passing(), [], { pqAuth: { webScript: 'legallas-web', webFlags: ['webcrypto_modern_algorithms'], webVars: { REQUIRE_MFA: '1', PQ_TLS_MODE: 'enforce', ACCESS_AUD: 'legacy' }, mcpScript: 'legallas-mcp' } })));
+  assert.equal(legacyVar.pq_auth!.status, 'drift');
 });
 
 test('a 403 on any row makes it unreadable: exit 2, with the token hint', async () => {
@@ -293,13 +316,13 @@ test('output and the report carry no hostname, id, bucket or token', async () =>
   assert.doesNotMatch(html, /<script|src=|href=/);
 });
 
-test('MFA: policy over app over organization; an emailed or app code is not a key', () => {
-  const org = { mfa_required_for_all_apps: true, mfa_config: { allowed_authenticators: ['biometrics'] } };
-  assert.deepEqual(appFactors({}, org), ['biometrics']);
-  assert.deepEqual(appFactors({}, {}), []);
-  assert.deepEqual(appFactors({ mfa_config: { mfa_disabled: true } }, org), []);
-  assert.deepEqual(appFactors({ policies: [{ mfa_config: { mfa_disabled: true } }] }, org), []);
-  assert.deepEqual(appFactors({ mfa_config: { allowed_authenticators: ['totp'] } }, org), ['totp']);
+test('PQ Auth secret check flags missing web secrets without leaking names beyond metadata', async () => {
+  const world = passing();
+  world[`GET ${A}/workers/scripts/legallas-web/secrets`] = [{ name: 'PQ_SIGNING_SEED_V2' }];
+  const row = byKey(await checkAll(context(world))).pq_auth!;
+  assert.equal(row.status, 'drift');
+  assert.match(row.detail, /PQ_KEM_PRIVATE_SEED_V1/);
+  assert.match(row.detail, /PASSWORD_PEPPER/);
 });
 
 test('arguments and host swaps', () => {

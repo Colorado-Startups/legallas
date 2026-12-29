@@ -14,7 +14,6 @@ const SET = {
   ROOM_INSTANCE_NAME: 'Acme Room',
   ROOM_HOST: 'room.acme.example',
   ROOM_MCP_HOST: 'ai.acme.example',
-  ROOM_ACCESS_HOST: 'acme.cloudflareaccess.com',
   ROOM_CONTACT_EMAIL: 'help@acme.example',
   ROOM_ALERT_TO: 'pat@acme.example',
   ROOM_ALERT_FROM: 'room@acme.example',
@@ -43,14 +42,13 @@ const EVERYTHING = `
   const { CONTACT } = await load('mcp/pages/html.ts');
   const { MCP_HOST, MCP_ORIGIN, ROOM_ORIGIN } = await load('mcp/contract.ts');
   const { SIGN_IN_HOSTS } = await load('mcp/pages/connect-help.ts');
-  const { ACCESS_HOST } = await load('mcp/pages/connect-copilot.ts');
   const { CONNECT_URL } = await load('worker/redirects.ts');
   const { ALERT_TO, ALERT_FROM, ALERT_HEADERS } = await load('worker/signins.ts');
   const { ANSWER_RULES, MATTER_REMINDER, MATTER_REMINDER_FILED } = await load('worker/prompt.ts');
   const { MCP_ORIGIN: scriptsOrigin } = await load('scripts/mcp-constants.ts');
   const { MCP_ORIGIN: pagesOrigin } = await load('src/scripts/connect-first.ts');
   const { ROOM_ORIGIN: packOrigin } = await load('scripts/counsel-pack-plan.ts');
-  return { CONTACT, MCP_HOST, MCP_ORIGIN, ROOM_ORIGIN, SIGN_IN_HOSTS, ACCESS_HOST, CONNECT_URL, ALERT_TO, ALERT_FROM, list: ALERT_HEADERS['List-Id'], rules: ANSWER_RULES, MATTER_REMINDER, MATTER_REMINDER_FILED, scriptsOrigin, pagesOrigin, packOrigin };
+  return { CONTACT, MCP_HOST, MCP_ORIGIN, ROOM_ORIGIN, SIGN_IN_HOSTS, CONNECT_URL, ALERT_TO, ALERT_FROM, list: ALERT_HEADERS['List-Id'], rules: ANSWER_RULES, MATTER_REMINDER, MATTER_REMINDER_FILED, scriptsOrigin, pagesOrigin, packOrigin };
 `;
 
 const READ_BY_COUNSEL = `
@@ -93,7 +91,7 @@ test('with nothing set, hosts, addresses and the reminders are the neutral ones'
   const seen = run({}, EVERYTHING);
   assert.equal(seen.MCP_HOST, 'mcp.room.example.com');
   assert.equal(seen.ROOM_ORIGIN, 'https://room.example.com');
-  assert.deepEqual(seen.SIGN_IN_HOSTS, ['mcp.room.example.com', 'room.cloudflareaccess.com']);
+  assert.deepEqual(seen.SIGN_IN_HOSTS, ['mcp.room.example.com', 'room.example.com']);
   assert.equal(seen.CONNECT_URL, 'https://mcp.room.example.com/connect');
   assert.equal(seen.ALERT_TO, 'owner@example.com');
   assert.equal(seen.ALERT_FROM, 'room@example.com');
@@ -111,8 +109,7 @@ test('a room\'s settings reach its hosts, its addresses and Ask\'s rules and rem
   assert.equal(seen.MCP_HOST, 'ai.acme.example');
   assert.equal(seen.MCP_ORIGIN, 'https://ai.acme.example');
   assert.equal(seen.ROOM_ORIGIN, 'https://room.acme.example');
-  assert.deepEqual(seen.SIGN_IN_HOSTS, ['ai.acme.example', 'acme.cloudflareaccess.com']);
-  assert.equal(seen.ACCESS_HOST, 'acme.cloudflareaccess.com');
+  assert.deepEqual(seen.SIGN_IN_HOSTS, ['ai.acme.example', 'room.acme.example']);
   assert.equal(seen.CONNECT_URL, 'https://ai.acme.example/connect');
   assert.equal(seen.scriptsOrigin, 'https://ai.acme.example');
   assert.equal(seen.pagesOrigin, 'https://ai.acme.example');

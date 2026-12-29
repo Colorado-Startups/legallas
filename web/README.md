@@ -193,18 +193,18 @@ Whole picture: `../SECURITY.md`.
 
 | Control | What it does |
 |---|---|
-| `REQUIRE_MFA` "1", on both Workers | A sign-in whose Access token names no second factor (RFC 8176 `amr`: a security key, TOTP authenticator `otp`, or a biometric such as Touch ID, Face ID or Windows Hello; never bare `mfa` or `emailotp`) is refused, with a link to `https://<team>.cloudflareaccess.com/AddMfaDevice`. Room and AI sign-in alike. Off by default. Never the localhost dev identity (`worker/mfa.ts`) |
-| Member changes | One append-only `access_events` row per add, role change and removal: who ran it (wrangler's login), the email, the role. `npm run member -- history [email]` lists them |
-| Offboarding | `npm run member -- remove <email>` with `LEGALLAS_ACCESS_API_TOKEN` set: removes the email from the room's Access policies, reads each back, ends their Access sessions, records each step. Unset: prints the two steps (`scripts/access-offboard.ts`) |
+| `REQUIRE_MFA` "1", on both Workers | Requires per-session strong-factor proof (Passkey, `ML-KEM-768` encrypted TOTP, or recovery code) recorded on `member_sessions` and propagated via `mfa:verified` in MCP handoff assertions (`worker/pq-auth.ts`, `worker/mfa.ts`) |
+| Member changes | One append-only `access_events` row per add, role change, removal, and session revocation (`sessions_ended` / `pq_d1_revoked`). `npm run member -- history [email]` lists them |
+| Offboarding | `npm run member -- remove <email>` runs the explicit 4-step revocation order in D1 with no Access API token: (1) delete `members` + revoke `room_members`, (2) delete `member_sessions`, `member_auth_tokens`, `member_webauthn_challenges`, (3) unlink `member_oauth_identities`, (4) record `sessions_ended` and print MCP grant cleanup (`/connections`, daily sweep) |
 
-Turning on `REQUIRE_MFA`, in this order (matching `scripts/harden.ts`, so the owner is never locked out). Step 4 is the owner's check: record both results, with the date, before relying on MFA. `"0"` stays the default until then.
+Turning on `REQUIRE_MFA` and configuring PQ Auth:
 
-1. Enrol your own second factor (security key, authenticator app TOTP, or biometric) at `https://<team>.cloudflareaccess.com/AddMfaDevice` first.
-2. Zero Trust > Access controls > Access settings: allow security keys, authenticator app TOTP, and biometrics (`scripts/harden.ts` checks security keys or biometrics). On each room application, turn on Custom MFA settings and require MFA.
-3. Set `"REQUIRE_MFA": "1"` in `wrangler.jsonc` and `wrangler.mcp.jsonc`. Only `"0"` or `"1"`: anything else leaves it off and logs `mfa_setting_invalid`. Deploy both.
-4. Check both paths: verify a single-factor emailed code without a second factor is refused with "Add a second sign-in step" (if it lets you in, set `"0"`, deploy, and open an issue), then sign out and sign in with your enrolled factor to confirm you are in (if not, set `"0"`, deploy, and open an issue).
+1. Generate and upload `web` secrets (`PQ_SIGNING_SEED_V2`, `PQ_KEM_PRIVATE_SEED_V1`, `PASSWORD_PEPPER`, optional `OAUTH_STATE_SECRET` and provider credentials for Google, Apple, Microsoft, GitHub, LinkedIn) via `wrangler secret put`. Set public `PQ_VERIFY_KEYS_V2` as a `var` (or secret) on `legallas-mcp` only, keeping all web-only signing and OAuth secrets off MCP.
+2. Ensure `compatibility_flags` includes `"webcrypto_modern_algorithms"`, set `"PQ_TLS_MODE": "enforce"` and `"REQUIRE_MFA": "1"` in `wrangler.jsonc` and `wrangler.mcp.jsonc`, and deploy both.
+3. Have each member sign in at `/login/` and enroll a Passkey or TOTP authenticator (plus recovery codes) at `/security/`.
+4. Run `npm run harden -- --check` to verify flags, `REQUIRE_MFA="1"`, `PQ_TLS_MODE="enforce"`, absence of legacy `ACCESS_AUD`/`TEAM_DOMAIN` vars, and least-privilege secret names (never values).
 
-`LEGALLAS_ACCESS_API_TOKEN`: the owner's own Cloudflare API token, for the room's account only, with `Access: Apps and Policies Write` and `Access: Organizations, Identity Providers, and Groups Write` (shown as Edit in the dashboard). Set it only for the `member remove` command. Never in a Wrangler config or `.dev.vars`.
+Full OAuth/Passkey/TOTP setup matrix and revocation order: [`docs/security/access.md`](../docs/security/access.md).
 
 A room's documents, names and settings never enter this repository. Sync without an account-wide credential: [`docs/design/sync-endpoints.md`](../docs/design/sync-endpoints.md).
 

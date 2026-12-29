@@ -12,7 +12,6 @@ declare const ROOM_INSTANCE_NAME: string | undefined;
 declare const ROOM_COMPANY_NAME: string | undefined;
 declare const ROOM_HOST: string | undefined;
 declare const ROOM_MCP_HOST: string | undefined;
-declare const ROOM_ACCESS_HOST: string | undefined;
 declare const ROOM_CONTACT_EMAIL: string | undefined;
 declare const ROOM_ALERT_TO: string | undefined;
 declare const ROOM_ALERT_FROM: string | undefined;
@@ -47,7 +46,6 @@ export const ROOM_SETTINGS = {
   companyName: 'string',
   host: 'string',
   mcpHost: 'string',
-  accessHost: 'string',
   contactEmail: 'string',
   alertTo: 'string',
   alertFrom: 'string',
@@ -79,8 +77,6 @@ export const companyName = typeof ROOM_COMPANY_NAME === 'string' ? ROOM_COMPANY_
 export const roomHost = typeof ROOM_HOST === 'string' ? ROOM_HOST : 'room.example.com';
 /** The remote MCP server's hostname. */
 export const mcpHost = typeof ROOM_MCP_HOST === 'string' ? ROOM_MCP_HOST : 'mcp.room.example.com';
-/** The room's Cloudflare Access team domain, which a lawyer's browser reaches during sign-in. */
-export const accessHost = typeof ROOM_ACCESS_HOST === 'string' ? ROOM_ACCESS_HOST : 'room.cloudflareaccess.com';
 /** Where counsel and their IT reach the owner: the contact on the connect and legal pages. */
 export const contactEmail = typeof ROOM_CONTACT_EMAIL === 'string' ? ROOM_CONTACT_EMAIL : 'email@example.com';
 /** Who the room's alert emails go to, and who they come from. A room's send_email binding must allow both. */

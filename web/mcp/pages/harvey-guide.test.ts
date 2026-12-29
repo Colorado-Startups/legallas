@@ -63,7 +63,6 @@ test('the guide links the shared sign-in code help, and names what to let throug
   assert.ok(guide.split(CODE_HELP_LINK).length - 1 >= 2, 'linked for the lawyer and for IT');
   for (const text of [
     '`mcp.room.example.com`',
-    '`room.cloudflareaccess.com`',
     '`room.example.com`',
     '### Checklist',
     '### For the owner: allowing a Harvey callback that is not on the list',

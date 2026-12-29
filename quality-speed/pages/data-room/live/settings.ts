@@ -23,7 +23,7 @@ export function roomConfig(example: Json, address: RoomAddress, paths: { source:
   return {
     ...example,
     sourceRoot: paths.source, inboxDir: paths.inbox, cacheDir: paths.cache, matterTitle: 'Doe v. Harbor Labs, Inc.', controlPrefix: 'DOE',
-    instanceName: 'Sample room', host: hostOf(ROOM_WORKER, address), mcpHost: hostOf(MCP_WORKER, address), accessHost: `${address.team}.cloudflareaccess.com`,
+    instanceName: 'Sample room', host: hostOf(ROOM_WORKER, address), mcpHost: hostOf(MCP_WORKER, address),
   };
 }
 

@@ -22,7 +22,7 @@
 // | The scratch database, then the room's D1 database, every table, append-only ones included | Cloudflare API. Cloudflare can undelete either for 7 days |
 //
 // Kept: the law library's bucket and index (public law, no case data). Left for the owner, and printed at the end: the
-// Workers (their secrets go with them) and the Access applications.
+// Workers (their secrets go with them).
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -238,8 +238,23 @@ export function oauthKeys(keys: readonly string[]): { grants: { key: string; use
   return { grants, tokens, clients };
 }
 
-/** What --revoke writes, every statement guarded by NO_HOLD_SQL: the close, one ai_disconnect row per grant, then access ends. */
-export function revokeStatements(now: Date, grantUsers: readonly string[]): string[] {
+const PQ_AUTH_TABLES = ['member_sessions', 'member_auth_tokens', 'member_webauthn_challenges', 'member_oauth_identities'] as const;
+
+async function hasPqAuthTables(host: CloseOutHost): Promise<boolean> {
+  const [row] = await host.query(
+    `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${PQ_AUTH_TABLES.map((t) => `'${t}'`).join(', ')})`,
+  );
+  const count = n(row?.n);
+  if (count === 0) return false;
+  if (count === PQ_AUTH_TABLES.length) return true;
+  throw new Refused('This database has a partial migration 0035 (PQ Auth). Run npm run db:migrate first. Nothing was changed.');
+}
+
+/**
+ * What --revoke writes, every statement guarded by NO_HOLD_SQL: the close, one ai_disconnect row per grant, then
+ * room invitations, sync tokens, optional PQ Auth sessions/tokens/challenges/OAuth links, and members end.
+ */
+export function revokeStatements(now: Date, grantUsers: readonly string[], includePqAuth = true): string[] {
   const ts = sqlLiteral(now.toISOString());
   const actor = sqlLiteral(ACTOR);
   return [
@@ -248,6 +263,14 @@ export function revokeStatements(now: Date, grantUsers: readonly string[]): stri
     `INSERT INTO access_events (actor, action, room_id, grant_id, subject_email) SELECT ${actor}, 'grant_revoked', room_id, id, email FROM room_members WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
     `UPDATE room_members SET revoked_at = ${ts}, revoked_by = ${actor} WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
     `UPDATE sync_tokens SET revoked_at = ${ts} WHERE revoked_at IS NULL AND ${NO_HOLD_SQL};`,
+    ...(includePqAuth
+      ? [
+          `DELETE FROM member_sessions WHERE ${NO_HOLD_SQL};`,
+          `DELETE FROM member_auth_tokens WHERE ${NO_HOLD_SQL};`,
+          `DELETE FROM member_webauthn_challenges WHERE ${NO_HOLD_SQL};`,
+          `DELETE FROM member_oauth_identities WHERE ${NO_HOLD_SQL};`,
+        ]
+      : []),
     `DELETE FROM members WHERE ${NO_HOLD_SQL};`,
   ];
 }
@@ -292,6 +315,7 @@ export async function survey(host: CloseOutHost, room: RoomResources, io: Io): P
 /** --revoke: closes the matter and ends every way in. Re-runnable: each statement does only what is left. */
 export async function revoke(host: CloseOutHost, room: RoomResources, io: Io): Promise<void> {
   await refuseUnderHold(host, 'revoke');
+  const includePqAuth = await hasPqAuthTables(host);
   const before = await accessCounts(host);
   const keys = room.oauthKv ? ((await host.listKeys(room.oauthKv)) ?? []) : [];
   const oauth = oauthKeys(keys);
@@ -302,13 +326,13 @@ export async function revoke(host: CloseOutHost, room: RoomResources, io: Io): P
   );
   await refuseUnderHold(host, 'revoke');
   // The database first: every request and tool call re-reads members, so access ends here. Then the AI connections' tokens.
-  await host.execute(revokeStatements(io.now(), oauth.grants.map((grant) => grant.user)));
+  await host.execute(revokeStatements(io.now(), oauth.grants.map((grant) => grant.user), includePqAuth));
   const after = await accessCounts(host);
   if (after.members > 0) throw new Refused('A legal hold started during the run: members were kept. Nothing else was changed.');
   const oauthGone = [...oauth.grants.map((grant) => grant.key), ...oauth.tokens];
   if (room.oauthKv) for (let i = 0; i < oauthGone.length; i += KV_BULK) await host.deleteKeys(room.oauthKv, oauthGone.slice(i, i + KV_BULK)); // oauthGone is empty without a namespace
   io.out(`\nMatter closed. Removed ${before.members} members, ended ${before.invitations} invitations, revoked ${before.syncTokens} sync tokens, ended ${oauth.grants.length} AI connections (${oauth.tokens.length} tokens).`);
-  io.out('Still yours to do: in Cloudflare Zero Trust, empty the Access policies of both applications and revoke every session (Users, Revoke sessions).');
+  io.out('Still yours to do: confirm any remaining OAuth client registrations are removed from OAUTH_KV.');
 }
 
 export interface ExportManifest {
@@ -439,7 +463,7 @@ export async function deleteRoom(host: CloseOutHost, room: RoomResources, io: Io
   }
   await host.deleteDatabase(room.databaseId);
   io.out(`Deleted the database ${room.database} (${thousands(Object.values(manifest.tables).reduce((sum, rows) => sum + rows, 0))} rows at export).`);
-  io.out(`\nLeft for you: delete the Workers ${room.workers.join(' and ')} (npx wrangler delete --name <worker>; their secrets go with them) and the Access applications. Keep the export folder for as long as your own schedule says.`);
+  io.out(`\nLeft for you: delete the Workers ${room.workers.join(' and ')} (npx wrangler delete --name <worker>; their secrets go with them). Keep the export folder for as long as your own schedule says.`);
 }
 
 /** Runs the steps args names, in order. */

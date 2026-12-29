@@ -17,7 +17,6 @@
   "storedName": "legallas",
   "host": "room.example.com",
   "mcpHost": "mcp.room.example.com",
-  "accessHost": "room.cloudflareaccess.com",
   "contactEmail": "email@example.com",
   "alertTo": "owner@example.com",
   "alertFrom": "room@example.com",

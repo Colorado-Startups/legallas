@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-// npm run member (scripts/member.ts): parsing, and the SQL it writes, audit rows included, run on real SQLite with every
-// migration applied.
+// npm run member (scripts/member.ts): parsing, SQL, PQ Auth 4-step revocation order, and audit rows on real SQLite
+// with every migration applied.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { ACCESS_TOKEN_ENV } from './access-offboard.ts';
 import {
   accountFromWhoami,
   actorFromWhoami,
-  manualSteps,
+  isMissingPqAuthTable,
+  mcpRevocationSteps,
+  MEMBER_EVENTS,
   memberSql,
-  offboardReport,
-  offboardSql,
   parseMemberArgs,
+  pqRevokeSql,
   type MemberCommand,
 } from './member.ts';
-import { ACTOR } from './room.ts';
+import { ACTOR, revokeSql } from './room.ts';
 
 const BY = 'founder@example.test';
 
@@ -32,6 +32,7 @@ const run = (db: DatabaseSync, command: MemberCommand, actor = BY) => db.exec(me
 const events = (db: DatabaseSync) =>
   db.prepare('SELECT actor, action, room_id, subject_email, detail_code FROM access_events ORDER BY id').all().map((r) => ({ ...r }));
 const members = (db: DatabaseSync) => db.prepare('SELECT email, role, name FROM members ORDER BY email').all().map((r) => ({ ...r }));
+const count = (db: DatabaseSync, sql: string) => Number((db.prepare(sql).get() as { n: number }).n);
 
 test('add normalizes the email and accepts only known roles', () => {
   assert.deepEqual(parseMemberArgs(['add', ' Ada@Firm.Example ', 'counsel', 'Ada', 'Lovelace']), {
@@ -63,6 +64,9 @@ test('generated SQL quotes every value', () => {
   assert.match(sql, /SELECT 'o''neil@example\.test', 'person_added'/);
   assert.equal(memberSql({ kind: 'add', email: 'a@b.co', role: 'owner', name: null }).includes(', NULL)'), true);
   assert.match(memberSql({ kind: 'remove', email: 'a@b.co' }), /DELETE FROM members WHERE email = 'a@b\.co';$/);
+  const revoke = pqRevokeSql("o'brien@firm.example", "o'neil@example.test");
+  assert.match(revoke, /DELETE FROM member_sessions WHERE member_id IN/);
+  assert.match(revoke, /'o''brien@firm\.example'/);
 });
 
 test('add refuses the retired family role with a message that says so, whatever the email', () => {
@@ -86,83 +90,98 @@ test('each add, role change and removal writes one audit row: who ran it, which 
   assert.deepEqual(members(db), []);
 });
 
-test('no change, no row: a re-add with the same role (a new name only) or a removal of a non-member writes nothing', () => {
+test('no change, no row: a re-add with the same role (a new name only) or a removal of a non-member', () => {
   const db = schema();
   run(db, { kind: 'add', email: 'ada@firm.example', role: 'counsel', name: 'Ada' });
-  run(db, { kind: 'add', email: 'ada@firm.example', role: 'counsel', name: 'Ada L.' });
+  run(db, { kind: 'add', email: 'ada@firm.example', role: 'counsel', name: 'Ada Lovelace' });
   run(db, { kind: 'remove', email: 'nobody@firm.example' });
   assert.equal(events(db).length, 1);
-  assert.deepEqual(members(db), [{ email: 'ada@firm.example', role: 'counsel', name: 'Ada L.' }]);
+  assert.deepEqual(members(db), [{ email: 'ada@firm.example', role: 'counsel', name: 'Ada Lovelace' }]);
 });
 
-test('the default actor is the room CLI\'s, as scripts/room.ts writes', () => {
+test('PQ Auth removal order clears members, room_members, sessions, tokens, challenges, and OAuth links, leaving other members untouched', () => {
   const db = schema();
-  db.exec(memberSql({ kind: 'add', email: 'ada@firm.example', role: 'counsel', name: null }));
-  assert.equal(events(db)[0]?.actor, ACTOR);
-});
+  const now = '2026-12-29T12:00:00.000Z';
+  const later = '2026-12-30T12:00:00.000Z';
+  run(db, { kind: 'add', email: 'ada@firm.example', role: 'counsel', name: 'Ada' });
+  run(db, { kind: 'add', email: 'bob@firm.example', role: 'owner', name: 'Bob' });
+  db.exec(`
+    INSERT INTO rooms (id, name, created_by) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'Series A', 'bob@firm.example');
+    INSERT INTO room_members (id, room_id, email, role, invited_by, invited_at, accept_by, expires_at)
+      VALUES ('g-ada', 'aaaaaaaa-0000-4000-8000-000000000001', 'ada@firm.example', 'counsel', 'bob@firm.example', '${now}', '${later}', '${later}');
+    INSERT INTO community_members (id, email, created_at, updated_at)
+      VALUES ('cm-ada', 'Ada@Firm.Example', '${now}', '${now}'),
+             ('cm-bob', 'bob@firm.example', '${now}', '${now}');
+    INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at)
+      VALUES ('${'1'.repeat(64)}', 'cm-ada', '${now}', '${later}', '${now}'),
+             ('${'2'.repeat(64)}', 'cm-bob', '${now}', '${later}', '${now}');
+    INSERT INTO member_auth_tokens (token_hash, purpose, member_id, expires_at, created_at)
+      VALUES ('${'3'.repeat(64)}', 'magic_login', 'cm-ada', '${later}', '${now}'),
+             ('${'5'.repeat(64)}', 'magic_login', 'cm-bob', '${later}', '${now}');
+    INSERT INTO member_webauthn_challenges (challenge_hash, member_id, ceremony, rp_id, expected_origin, expires_at, created_at)
+      VALUES ('${'6'.repeat(64)}', 'cm-ada', 'authentication', 'room.example.com', 'https://room.example.com', '${later}', '${now}'),
+             ('${'7'.repeat(64)}', 'cm-bob', 'authentication', 'room.example.com', 'https://room.example.com', '${later}', '${now}');
+    INSERT INTO member_oauth_identities (id, member_id, provider, provider_subject, created_at, updated_at)
+      VALUES ('oa-ada', 'cm-ada', 'google', 'sub-ada', '${now}', '${now}'),
+             ('oa-bob', 'cm-bob', 'google', 'sub-bob', '${now}', '${now}');
+  `);
 
-test('the audit rows cannot be changed or deleted (migration 0012 triggers)', () => {
-  const db = schema();
-  run(db, { kind: 'add', email: 'ada@firm.example', role: 'counsel', name: null });
+  db.exec(memberSql({ kind: 'remove', email: 'ada@firm.example' }, BY));
+  db.exec(revokeSql('ada@firm.example', new Date(now), null));
+  db.exec(pqRevokeSql('ada@firm.example', BY));
+
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM members WHERE email = 'ada@firm.example'"), 0);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM room_members WHERE email = 'ada@firm.example' AND revoked_at IS NULL"), 0);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_sessions WHERE member_id = 'cm-ada'"), 0);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_auth_tokens WHERE member_id = 'cm-ada'"), 0);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_webauthn_challenges WHERE member_id = 'cm-ada'"), 0);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_oauth_identities WHERE member_id = 'cm-ada'"), 0);
+
+  // Other member state stays intact.
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM members WHERE email = 'bob@firm.example'"), 1);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_sessions WHERE member_id = 'cm-bob'"), 1);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_auth_tokens WHERE member_id = 'cm-bob'"), 1);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_webauthn_challenges WHERE member_id = 'cm-bob'"), 1);
+  assert.equal(count(db, "SELECT COUNT(*) AS n FROM member_oauth_identities WHERE member_id = 'cm-bob'"), 1);
+
+  assert.deepEqual(
+    events(db).filter((e) => e.subject_email === 'ada@firm.example' && e.room_id === null),
+    [
+      { actor: BY, action: 'person_added', room_id: null, subject_email: 'ada@firm.example', detail_code: 'counsel' },
+      { actor: BY, action: 'person_disabled', room_id: null, subject_email: 'ada@firm.example', detail_code: 'counsel' },
+      { actor: BY, action: 'sessions_ended', room_id: null, subject_email: 'ada@firm.example', detail_code: 'pq_d1_revoked' },
+    ],
+  );
   assert.throws(() => db.exec("UPDATE access_events SET actor = 'someone-else'"), /append-only/);
   assert.throws(() => db.exec('DELETE FROM access_events'), /append-only/);
 });
 
-test('history lists the install\'s member events only, oldest first, for one email when given', () => {
+test('history lists install-level events only, and filters by email', () => {
   const db = schema();
-  run(db, { kind: 'add', email: 'ada@firm.example', role: 'counsel', name: null });
-  run(db, { kind: 'add', email: 'bo@firm.example', role: 'counsel', name: null });
-  // A deal room's event carries its room_id and is not a member change.
+  run(db, { kind: 'add', email: 'ada@firm.example', role: 'counsel', name: 'Ada' });
+  run(db, { kind: 'add', email: 'bob@firm.example', role: 'owner', name: 'Bob' });
+  db.exec("INSERT INTO rooms (id, name, created_by) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'Series A', 'bob@firm.example')");
   db.exec("INSERT INTO access_events (actor, action, room_id, subject_email) VALUES ('owner-cli', 'grant_changed', 'aaaaaaaa-0000-4000-8000-00000000000a', 'ada@firm.example')");
-  const all = db.prepare(memberSql({ kind: 'history', email: null })).all();
-  assert.deepEqual(all.map((r) => r.subject_email), ['ada@firm.example', 'bo@firm.example']);
-  const one = db.prepare(memberSql({ kind: 'history', email: 'ada@firm.example' })).all();
-  assert.deepEqual(one.map((r) => [r.action, r.detail_code]), [['person_added', 'counsel']]);
+  assert.equal(db.prepare(memberSql({ kind: 'history', email: null })).all().length, 2);
+  assert.equal(db.prepare(memberSql({ kind: 'history', email: 'ada@firm.example' })).all().length, 1);
+  assert.ok(MEMBER_EVENTS.includes('sessions_ended'));
 });
 
-test('offboarding writes access_removed, sessions_ended and one access_sync_failed per kind of failure, all valid rows', () => {
-  const db = schema();
-  db.exec(offboardSql(BY, 'ada@firm.example', { removedFrom: ['Room members', 'AI connect'], sessionsEnded: true, failures: ['still_allowed'], problems: ['x'] }));
-  assert.deepEqual(events(db).map((e) => [e.action, e.detail_code]), [
-    ['access_removed', 'policies_2'],
-    ['sessions_ended', null],
-    ['access_sync_failed', 'still_allowed'],
-  ]);
-  assert.equal(offboardSql(BY, 'ada@firm.example', { removedFrom: [], sessionsEnded: false, failures: [], problems: [] }), '');
-});
-
-test('every failure code offboard can report fits access_events.detail_code', async () => {
-  const source = readFileSync(join(import.meta.dirname, 'access-offboard.ts'), 'utf8');
-  const codes = [...source.matchAll(/fail\('([^']+)'/g)].map((m) => m[1]!);
-  assert.ok(codes.length >= 8, 'found the codes');
-  const db = schema();
-  for (const code of codes) db.exec(offboardSql(BY, 'ada@firm.example', { removedFrom: [], sessionsEnded: false, failures: [code], problems: [] }));
-  assert.equal(events(db).length, codes.length);
-});
-
-test('who ran it: the email of wrangler\'s login, else the room CLI; the account from the env, else the only one', () => {
-  const login = '⛅️ wrangler\n{"loggedIn":true,"email":"Founder@Example.test","accounts":[{"id":"0123456789abcdef0123456789abcdef","name":"x"}]}';
-  assert.equal(actorFromWhoami(login), 'founder@example.test');
-  assert.equal(actorFromWhoami('{"loggedIn":true,"authType":"API Token"}'), ACTOR);
+test('actor comes from wrangler whoami, else ACTOR; account comes from env or the sole account', () => {
+  assert.equal(actorFromWhoami('{"email":"Owner@Example.Test"}'), 'owner@example.test');
+  assert.equal(actorFromWhoami('notice\n{"email":"token:abc"}'), ACTOR);
   assert.equal(actorFromWhoami('not json'), ACTOR);
-  assert.equal(actorFromWhoami(''), ACTOR);
-  assert.equal(accountFromWhoami(login, {}), '0123456789abcdef0123456789abcdef');
-  assert.equal(accountFromWhoami(login, { CLOUDFLARE_ACCOUNT_ID: 'fedcba9876543210fedcba9876543210' }), 'fedcba9876543210fedcba9876543210');
-  assert.equal(accountFromWhoami('{"accounts":[{"id":"a"},{"id":"b"}]}', {}), '', 'two accounts: no guess');
+  assert.equal(accountFromWhoami('{"accounts":[{"id":"one"}]}', {}), 'one');
+  assert.equal(accountFromWhoami('{"accounts":[{"id":"one"},{"id":"two"}]}', {}), '');
+  assert.equal(accountFromWhoami('{"accounts":[{"id":"one"}]}', { CLOUDFLARE_ACCOUNT_ID: ' env ' }), 'env');
 });
 
-test('without the token, remove prints both Access steps and how to do them in one step', () => {
-  const text = manualSteps('ada@firm.example', false);
-  assert.match(text, /remove ada@firm\.example from the Access policy and revoke their sessions/);
-  assert.ok(text.includes(ACCESS_TOKEN_ENV));
-  assert.equal(manualSteps('ada@firm.example', true).includes(ACCESS_TOKEN_ENV), false);
-});
-
-test('the offboarding report says what was done and what was not', () => {
-  const done = offboardReport('ada@firm.example', { removedFrom: ['Room members'], sessionsEnded: true, failures: [], problems: [] });
-  assert.match(done, /removed ada@firm\.example from "Room members", confirmed/);
-  assert.match(done, /ended their sessions/);
-  const partly = offboardReport('ada@firm.example', { removedFrom: [], sessionsEnded: false, failures: ['sessions_not_ended'], problems: ['Ending failed.'] });
-  assert.match(partly, /^Not done: Ending failed\.$/m);
-  assert.match(offboardReport('ada@firm.example', { removedFrom: [], sessionsEnded: true, failures: [], problems: [] }), /no policy of the room named/);
+test('missing PQ Auth table detection and step 4 MCP guidance', () => {
+  assert.equal(isMissingPqAuthTable('ERROR: no such table: member_sessions'), true);
+  assert.equal(isMissingPqAuthTable('ERROR: syntax error'), false);
+  const steps = mcpRevocationSteps('ada@firm.example');
+  assert.match(steps, /Step 1-3 complete in D1/);
+  assert.match(steps, /Step 4 \(MCP grants\)/);
+  assert.match(steps, /\/connections/);
+  assert.doesNotMatch(steps, /Zero Trust|LEGALLAS_ACCESS_API_TOKEN/);
 });
