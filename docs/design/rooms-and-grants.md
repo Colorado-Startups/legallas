@@ -429,6 +429,41 @@ Each has a safe default in place, so none blocks the slice.
    allows them per room.
 6. **The install's record as a room**, people and organizations, and the Share page (with "Needs a decision" 2).
 
+## Colympus Desktop Setup Contract (LG-3)
+
+Schema: `colorado-startups.legallas-room-bundle/v1`, `colorado-startups.legallas-setup/v1`, `colorado-startups.legallas-invites/v1`.
+Builder: `npm run bundle:room -- --dry-run [--include-backup]` (`web/scripts/bundle-room.ts`).
+
+```mermaid
+flowchart LR
+  B["bundle-room.ts (--dry-run / --out)"] --> M["room-bundle.manifest.json + Worker Bundles"]
+  M --> CK["character-kit-core cf_deploy_room (CK-8)"]
+  CK --> W["legallas-web (/health, PQ seeds, optional OIDC)"]
+  CK --> MCP["legallas-mcp (/health, PQ_VERIFY_KEYS_V2 only)"]
+  CK --> BK["legallas-backup (optional, 0 PQ secrets)"]
+  W --> I["Owner /api/invites (deal->investor, matter->counsel)"]
+```
+
+| Worker | Bundle | Health probe | PQ secrets (CK-8 least privilege) |
+| --- | --- | --- | --- |
+| `legallas-web` | `web.bundle.json` (with `web/migrations/*.sql`) | `GET/HEAD /health` | `PQ_SIGNING_SEED_V2`, `PQ_KEM_PRIVATE_SEED_V1`, `PASSWORD_PEPPER`, `PQ_VERIFY_KEYS_V2` |
+| `legallas-mcp` | `mcp.bundle.json` | `GET/HEAD /health` | `PQ_VERIFY_KEYS_V2` (public-only JWKS) |
+| `legallas-backup` | `backup.bundle.json` (optional) | None | None |
+
+| Optional OIDC provider (`legallas-web` only) | Required secrets (`+ OAUTH_STATE_SECRET`) | Callback path |
+| --- | --- | --- |
+| `google` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | `/api/auth/oauth/google/callback` |
+| `microsoft` | `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET` | `/api/auth/oauth/microsoft/callback` |
+| `apple` | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | `/api/auth/oauth/apple/callback` |
+| `github` | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | `/api/auth/oauth/github/callback` |
+| `linkedin` | `LINKEDIN_OAUTH_CLIENT_ID`, `LINKEDIN_OAUTH_CLIENT_SECRET` | `/api/auth/oauth/linkedin/callback` |
+
+| Share API (owner-only, `viewActivity`) | Body | Result |
+| --- | --- | --- |
+| `GET /api/invites` | None | `members` and (when `ROOMS_ENABLED=1`) `rooms` with guest invites |
+| `POST /api/invites` | `{ roomId, email, role, name?, days? }` | `201` with `invite` and `share.{roomUrl, connectUrl, message}`; enforces `deal -> investor`, `matter -> counsel` |
+| `POST /api/invites/revoke` | `{ roomId, email }` | `200` revoking live guest grants in that room |
+
 ## Sources
 
 Read on 2026-10-31 and 2026-11-01.

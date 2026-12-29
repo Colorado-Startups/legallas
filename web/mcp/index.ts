@@ -9,6 +9,7 @@ import { env, waitUntil, WorkerEntrypoint } from 'cloudflare:workers';
 import type { McpEnv } from './contract.ts';
 import { originGate, rateLimitGate } from './gates.ts';
 import { withNosniff } from './headers.ts';
+import { buildMcpHealthPayload, healthResponse } from '../worker/setup-contract.ts';
 import { liveAi, type AiStatus } from './member-grants.ts';
 import { oauthOptions, rootResourceMetadataRequest } from './oauth.ts';
 import { prepareOAuthRequest, reportOAuthFailure } from './oauth-request.ts';
@@ -74,6 +75,9 @@ export default {
   async fetch(request: Request, workerEnv: McpEnv, ctx: ExecutionContext): Promise<Response> {
     const refused = (await rateLimitGate(request, workerEnv)) ?? originGate(request, workerEnv);
     if (refused) return withNosniff(refused);
+    if (new URL(request.url).pathname === '/health') {
+      return withNosniff(healthResponse(request, buildMcpHealthPayload(workerEnv)));
+    }
     const bearer = await handleBearerMcp(request, workerEnv);
     if (bearer) return withNosniff(bearer);
     request = rootResourceMetadataRequest(request) ?? request;
