@@ -154,7 +154,7 @@ export const RISKS: readonly Risk[] = [
       'web/scripts/spend-guard.ts': ['reserveSql', 'holdIngestion'],
     },
     tests: ['web/worker/spend.test.ts', 'web/worker/budget.test.ts', 'web/worker/ask-spend.test.ts', 'web/scripts/spend-guard.test.ts'],
-    breaks: [{ file: 'web/worker/spend.ts', find: "'ON CONFLICT (meter, period) DO UPDATE SET used = used + ?3 WHERE used + ?3 <= ?4 ' +", replace: "'ON CONFLICT (meter, period) DO UPDATE SET used = used + ?3 ' +" }],
+    breaks: [{ file: 'web/worker/spend.ts', find: 'return reserveD1Budget(db as unknown as D1DatabaseLike, { meter, period, amount: n, limit });', replace: 'return reserveD1Budget(db as unknown as D1DatabaseLike, { meter, period, amount: n, limit: Number.MAX_SAFE_INTEGER });' }],
   },
   {
     // The connector reads only and checks membership on every call. Its one write is a pending proposal, listed only

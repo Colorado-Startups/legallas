@@ -7,7 +7,14 @@
 //            or database the owner has created again), and nothing is cleaned up
 // Each step's result is persisted by the Workflow, so a failed step retries alone. Results hold counts, bytes, hashes,
 // list cursors and table plans, never a key or a row.
-import { BackupError, DRILL, drillKey, drillRecordKey, DRILLS, KEEP_DAYS, KEEP_RUNS, MAX_WRITES_PER_RUN, OBJECTS, PARTS, rollUp, RUN_ID, runPrefix, RUNS, runStarted, schemaKey, SOURCES, STORAGE_CAP_BYTES, summaryKey, tablePageKey, type Part, type RunSummary, type Source, type SourceRecord, type TableRecord } from './layout.ts';
+// `parseParams` and `pruneRuns` delegate to @colorado-startups/cloudflare-free-tier-guard/backup; the workflow runners
+// stay local until external-rebuild derived tables land in cloudflare-free-tier-guard#69.
+import {
+  parseBackupParams,
+  pruneRuns as cfgPruneRuns,
+  type BackupR2BucketLike,
+} from '@colorado-startups/cloudflare-free-tier-guard/backup';
+import { BackupError, DRILL, drillKey, drillRecordKey, DRILLS, LEGALLAS_BACKUP_POLICY, MAX_WRITES_PER_RUN, OBJECTS, rollUp, RUN_ID, RUNS, runStarted, schemaKey, SOURCES, STORAGE_CAP_BYTES, summaryKey, tablePageKey, type Part, type RunSummary, type Source, type SourceRecord, type TableRecord } from './layout.ts';
 import { copyPage, deleteUnder, isEmpty, measure, onlyUnder, restorePage, type HashBody } from './r2.ts';
 import { createRest, createTables, dropAll, dumpTable, MARKER_TABLE, readSchema, restoreRows, userTables, type Schema, type TablePlan } from './d1.ts';
 
@@ -42,27 +49,7 @@ export type Params = { action: 'backup' } | { action: 'drill'; run?: string } | 
 
 /** What the owner asked for. A scheduled run brings no params and is a backup. Anything else is refused. */
 export function parseParams(payload: unknown): Params {
-  if (payload === undefined || payload === null) return { action: 'backup' };
-  if (typeof payload !== 'object' || Array.isArray(payload)) throw new BackupError('bad-params', 'params must be an object');
-  const { action, run, only, ...rest } = payload as Record<string, unknown>;
-  if (Object.keys(rest).length > 0) throw new BackupError('bad-params', 'unknown params');
-  if (run !== undefined && (typeof run !== 'string' || !RUN_ID.test(run))) throw new BackupError('bad-params', 'run is not a run id');
-  if (action === undefined || action === 'backup') {
-    if (run !== undefined || only !== undefined) throw new BackupError('bad-params', 'a backup takes no run or parts');
-    return { action: 'backup' };
-  }
-  if (action === 'drill') {
-    if (only !== undefined) throw new BackupError('bad-params', 'a drill restores every part');
-    return run === undefined ? { action } : { action, run };
-  }
-  if (action === 'restore') {
-    if (typeof run !== 'string') throw new BackupError('bad-params', 'a restore names its run');
-    if (!Array.isArray(only) || only.length === 0 || !only.every((part) => (PARTS as readonly unknown[]).includes(part))) {
-      throw new BackupError('bad-params', `only lists the parts to restore: ${PARTS.join(', ')}`);
-    }
-    return { action, run, only: [...new Set(only as Part[])] };
-  }
-  throw new BackupError('bad-params', 'action is backup, drill or restore');
+  return parseBackupParams(payload, SOURCES) as Params;
 }
 
 const BUCKET: Record<Source, 'FILES' | 'INDEX' | 'LAW'> = { files: 'FILES', index: 'INDEX', law: 'LAW' };
@@ -164,17 +151,8 @@ async function runIds(backup: R2Bucket): Promise<string[]> {
  * Deletes run folders (manifests and database copies) older than KEEP_DAYS, keeping the newest KEEP_RUNS finished runs
  * and the current one. The object copies under objects/ are never pruned: a file removed from the room stays here.
  */
-export async function pruneRuns(backup: R2Bucket, current: string, now = runStarted(current).getTime()): Promise<number> {
-  const ids = await runIds(backup);
-  const finished = new Set<string>();
-  for (const id of ids) if (finished.size < KEEP_RUNS && (await backup.head(summaryKey(id)))) finished.add(id);
-  let pruned = 0;
-  for (const id of ids) {
-    if (id === current || finished.has(id) || now - runStarted(id).getTime() < KEEP_DAYS * 86_400_000) continue;
-    await deleteUnder(backup, runPrefix(id));
-    pruned += 1;
-  }
-  return pruned;
+export function pruneRuns(backup: R2Bucket, current: string, now = runStarted(current).getTime()): Promise<number> {
+  return cfgPruneRuns(backup as unknown as BackupR2BucketLike, current, now, LEGALLAS_BACKUP_POLICY);
 }
 
 /** The run to restore and what it recorded: the one named, or the newest finished run. */
