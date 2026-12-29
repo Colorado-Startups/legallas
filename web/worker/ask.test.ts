@@ -158,11 +158,10 @@ test('a role without the ask permission is refused before anything is counted or
   const h = harness({ members: { [OWNER]: 'limited' }, chunks: [chunk('doc-live-a', 1, 'Secret passage on the zebra meeting.')] });
   const res = await handle(askRequest({ question: QUESTION }), h.env, ctx);
   assert.equal(res.status, 403);
-  // A role the code does not know is no member at all (auth.ts findMember): the gate's door page answers.
-  assert.match(res.headers.get('Content-Type') ?? '', /^text\/html/);
+  // A role the code does not know is no member at all (auth.ts findMember): API routes return JSON 403 forbidden.
+  assert.match(res.headers.get('Content-Type') ?? '', /^application\/json/);
   const body = await res.text();
-  assert.match(body, /This room is private/);
-  assert.doesNotMatch(body, /^\s*[[{]|\/api\//, 'no route JSON and no room API');
+  assert.deepEqual(JSON.parse(body), { error: 'forbidden' });
   assert.doesNotMatch(body, /doc-live|Alpha memo|Bravo notes|Secret passage|zebra/i, 'no document, passage or question text');
   assert.equal(h.searches.length, 0);
   assert.equal(h.runs.length, 0);

@@ -187,6 +187,7 @@ async function verifyPasskeyForSession() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       challenge: opts.challenge,
+      verify_current_session: true,
       response: {
         id: assertion.id,
         rawId: bytesToBase64Url(assertion.rawId),
@@ -202,7 +203,12 @@ async function verifyPasskeyForSession() {
   });
   const verifyData = await verifyRes.json().catch(() => ({}));
   if (!verifyRes.ok) {
-    showMessage('Passkey verification failed.', 'error');
+    showMessage(
+      verifyData.error === 'account_mismatch'
+        ? 'That passkey belongs to a different account. Sign in with the matching passkey.'
+        : 'Passkey verification failed.',
+      'error',
+    );
     return;
   }
   if (verifyData.step_up_token) stepUpToken = verifyData.step_up_token;
@@ -585,7 +591,38 @@ disableTotpBtn?.addEventListener('click', async () => {
   await loadAll();
 });
 
+function safeNextPath(raw) {
+  if (!raw || typeof raw !== 'string') return '/';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/';
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return '/';
+  try {
+    const parsed = new URL(trimmed, window.location.origin);
+    if (parsed.origin !== window.location.origin) return '/';
+    if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return '/';
+    return parsed.href;
+  } catch {
+    return '/';
+  }
+}
+
 const params = new URLSearchParams(window.location.search);
+if (backLink) backLink.href = safeNextPath(params.get('next'));
+for (const logoutForm of document.querySelectorAll('form[action="/api/auth/logout"]')) {
+  logoutForm.addEventListener('submit', () => {
+    try {
+      if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+        void indexedDB.databases().then((dbs) => {
+          for (const db of dbs) {
+            if (db.name && db.name.endsWith('-chat')) indexedDB.deleteDatabase(db.name);
+          }
+        }).catch(() => undefined);
+      }
+    } catch {
+      // ignore storage errors during logout
+    }
+  });
+}
 if (params.get('linked')) showMessage(`Linked ${PROVIDER_LABELS[params.get('linked')] ?? params.get('linked')}.`, 'success');
 if (params.get('oauth_error')) showMessage('Could not link that identity provider.', 'error');
 

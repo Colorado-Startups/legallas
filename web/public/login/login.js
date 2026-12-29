@@ -232,6 +232,12 @@ async function refreshStatus() {
   renderProviders(status.oidc_providers);
 
   if (continueLink) continueLink.href = nextTarget;
+  const securityLink = document.querySelector('a[href^="/security/"]');
+  if (securityLink) {
+    const nextUrl = new URL(nextTarget);
+    const nextPath = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
+    securityLink.href = nextPath !== '/' ? `/security/?next=${encodeURIComponent(nextPath)}` : '/security/';
+  }
 
   if (status.authenticated && status.invited === false) {
     if (signinPanel) signinPanel.hidden = false;

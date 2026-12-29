@@ -604,12 +604,18 @@ async function handleOAuthCallback(
   }
   if (intent === 'link') {
     if (provider === 'apple' && request.method === 'POST') {
-      // Apple form_post omits SameSite=Lax cs_session cookies; verify via the SameSite=None HMAC-signed state payload.
+      // Apple form_post omits SameSite=Lax cs_session cookies; verify via the SameSite=None HMAC-signed state payload
+      // and confirm the initiating member still has at least one live session in D1.
       if (!statePayload.linkMemberId) return errRedirect('session_required');
-      const linkRow = await env.DB.prepare('SELECT email FROM community_members WHERE id = ?1')
-        .bind(statePayload.linkMemberId)
-        .first<{ email: string }>();
-      if (!linkRow) return errRedirect('session_required');
+      const [linkRow, activeSession] = await Promise.all([
+        env.DB.prepare('SELECT email FROM community_members WHERE id = ?1')
+          .bind(statePayload.linkMemberId)
+          .first<{ email: string }>(),
+        env.DB.prepare('SELECT 1 AS live FROM member_sessions WHERE member_id = ?1 AND expires_at > ?2 LIMIT 1')
+          .bind(statePayload.linkMemberId, now.toISOString())
+          .first<{ live: number }>(),
+      ]);
+      if (!linkRow || !activeSession) return errRedirect('session_required');
       const linkAuth = await isAuthorizedEmail(env.DB, linkRow.email, env.ROOMS_ENABLED, now);
       if (!linkAuth) return errRedirect('not_invited');
       if (authorized.email !== linkAuth.email) return errRedirect('already_linked');
@@ -733,6 +739,8 @@ export async function handleAuthRoute(
     }
     if (path === '/api/auth/passkey/authenticate/verify') {
       if (request.method !== 'POST') return methodNotAllowed(['POST']);
+      const rawBody = await request.clone().json().catch(() => null);
+      const verifyCurrentSession = isPlainObject(rawBody) && rawBody.verify_current_session === true;
       const res = await webauthn.handleAuthenticateVerify(request, authEnv);
       if (res.status !== 200) return res;
       const body = (await res.clone().json()) as { member?: { email?: string } };
@@ -748,6 +756,16 @@ export async function handleAuthRoute(
           403,
           buildClearSessionCookieHeaders(cookieOpts(url)),
         );
+      }
+      if (verifyCurrentSession) {
+        const current = await inspectRoomPqSession(request, env, now());
+        if (
+          (current.status === 'authenticated' || current.status === 'mfa_required') &&
+          current.session.email !== principal.email
+        ) {
+          await revokeMemberSession(authEnv.DB, await sha256Hex(rawSession));
+          return jsonResponse({ error: 'account_mismatch' }, 403);
+        }
       }
       const tokenHash = await sha256Hex(rawSession);
       const ts = now();
@@ -772,7 +790,7 @@ export async function handleAuthRoute(
       return webauthn.handleListPasskeys(request, authEnv);
     }
     const hasFactor = await hasEnrolledStrongFactor(env, auth.session.memberId);
-    if (mfaRequired(env) && !auth.mfaSatisfied && hasFactor) {
+    if (!auth.mfaSatisfied && hasFactor) {
       return jsonResponse({ error: 'mfa_required' }, 403);
     }
     if (path === '/api/auth/passkey/register/options') {
@@ -894,9 +912,14 @@ export async function handleAuthRoute(
       if (!body.ok || !isPlainObject(body.data) || typeof body.data.identity_id !== 'string') {
         return jsonResponse({ error: 'invalid' }, 400);
       }
+      const verifiedTotp = await env.DB.prepare('SELECT 1 AS ok FROM member_totp_factors WHERE member_id = ?1 AND verified_at IS NOT NULL')
+        .bind(auth.session.memberId)
+        .first<{ ok: number }>();
+      const allowEmailFallback =
+        !mfaRequired(env) || (Boolean(verifiedTotp) && Boolean(env.RESEND_API_KEY?.trim()));
       const unlinked = await unlinkOAuthIdentity(oauthEnv.DB, auth.session.memberId, body.data.identity_id, {
         allowPasskeyAsFallback: true,
-        allowEmailMagicLinkFallback: !mfaRequired(env),
+        allowEmailMagicLinkFallback: allowEmailFallback,
       });
       if (!unlinked.ok) {
         return jsonResponse({ error: unlinked.code }, unlinked.code === 'not_found' ? 404 : 409);
