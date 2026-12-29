@@ -10,6 +10,18 @@
 // otherwise, or when it cannot be read, the paid month is unknown and the limit stays at the free 9,000.
 //
 // Logs carry the meter name and an error's name only, never a question, a query or text.
+import {
+  ModelRefusedError,
+  adjustD1Budget,
+  forwardedWorkersAiOptions,
+  getD1BudgetUsed,
+  isRefusedUnbilledError,
+  reserveD1Budget,
+  tapSseUsage,
+  type D1DatabaseLike,
+  type StreamUsageRead,
+  type WaitUntil as CfgWaitUntil,
+} from '@colorado-startups/cloudflare-free-tier-guard/workers-ai';
 import { abandonedNeurons, limitOf, neuronLimit, paidBefore, periodOf, usageNeurons, worstCaseNeurons, type Meter } from './budget.ts';
 
 /** A meter has no room left for this call. routes/ask.ts and mcp/server.ts turn it into a friendly refusal. */
@@ -34,31 +46,18 @@ function amountOf(n: number): number {
  */
 export async function reserve(db: D1Database, meter: Meter, period: string, amount: number, limit: number): Promise<boolean> {
   const n = amountOf(amount);
-  if (n > limit) return false;
-  const row = await db
-    .prepare(
-      'INSERT INTO spend_counters (meter, period, used) VALUES (?1, ?2, ?3) ' +
-        'ON CONFLICT (meter, period) DO UPDATE SET used = used + ?3 WHERE used + ?3 <= ?4 ' +
-        'RETURNING used',
-    )
-    .bind(meter, period, n, limit)
-    .first<{ used: number }>();
-  return row !== null;
+  if (n === 0) return (await used(db, meter, period)) <= limit;
+  return reserveD1Budget(db as unknown as D1DatabaseLike, { meter, period, amount: n, limit });
 }
 
 /** Moves a counter by `delta` (a hold settled to what was spent, or given back), never below zero. */
 export async function adjust(db: D1Database, meter: Meter, period: string, delta: number): Promise<void> {
-  if (!Number.isFinite(delta) || delta === 0) return;
-  await db
-    .prepare('UPDATE spend_counters SET used = MAX(0, used + ?3) WHERE meter = ?1 AND period = ?2')
-    .bind(meter, period, Math.round(delta))
-    .run();
+  return adjustD1Budget(db as unknown as D1DatabaseLike, { meter, period, delta });
 }
 
 /** What `meter` has counted for `period`. */
 export async function used(db: D1Database, meter: Meter, period: string): Promise<number> {
-  const row = await db.prepare('SELECT used FROM spend_counters WHERE meter = ?1 AND period = ?2').bind(meter, period).first<{ used: number }>();
-  return row?.used ?? 0;
+  return getD1BudgetUsed(db as unknown as D1DatabaseLike, { meter, period });
 }
 
 const logFailure = (where: string) => (error: unknown) => console.error(where, error instanceof Error ? error.name : typeof error);
@@ -98,7 +97,7 @@ export async function shortMeter(db: D1Database, needs: Partial<Record<Meter, nu
 }
 
 /** Hands a promise to the runtime so it may finish after the response (ExecutionContext.waitUntil). */
-export type WaitUntil = (promise: Promise<unknown>) => void;
+export type WaitUntil = CfgWaitUntil;
 
 /** `ctx.waitUntil`, when the context has one (tests pass a bare object). */
 export function waitUntilOf(ctx: Partial<Pick<ExecutionContext, 'waitUntil'>> | undefined): WaitUntil | undefined {
@@ -106,16 +105,7 @@ export function waitUntilOf(ctx: Partial<Pick<ExecutionContext, 'waitUntil'>> | 
 }
 
 /** What a tapped stream carried before it ended or was cancelled. */
-export interface StreamRead {
-  /** The last `usage` object any frame carried, or null. */
-  usage: unknown;
-  /** Data frames read: each carries at least one token of answer or reasoning. */
-  frames: number;
-  /** Characters of answer and reasoning text in them (`content` and `reasoning_content`). */
-  chars: number;
-}
-
-const DELTA_TEXT = /"(?:reasoning_)?content":"((?:[^"\\]|\\.)*)"/g;
+export type StreamRead = StreamUsageRead;
 
 /**
  * `stream` passed through unchanged, with what it carried handed to `onEnd` when it finishes. When the reader cancels
@@ -128,50 +118,7 @@ export function tapUsage(
   handlers: { onEnd: (read: StreamRead) => Promise<void>; onCancel: (read: StreamRead) => Promise<void> },
   waitUntil?: WaitUntil,
 ): ReadableStream<Uint8Array> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  const read: StreamRead = { usage: null, frames: 0, chars: 0 };
-  let buffer = '';
-  const scan = (line: string) => {
-    if (!line.startsWith('data:') || line.includes('[DONE]')) return;
-    read.frames += 1;
-    for (const match of line.matchAll(DELTA_TEXT)) read.chars += match[1]!.length; // safe: the group always matches
-    if (!line.includes('"usage"')) return;
-    try {
-      const frame = JSON.parse(line.replace(/^data:\s*/, '')) as { usage?: unknown } | null;
-      if (frame?.usage && typeof frame.usage === 'object') read.usage = frame.usage;
-    } catch {
-      // Not a JSON frame.
-    }
-  };
-  /** Scans a chunk's complete lines; with no chunk, the stream ended and the rest of the buffer is the last line. */
-  const take = (chunk?: Uint8Array) => {
-    buffer += chunk ? decoder.decode(chunk, { stream: true }) : decoder.decode();
-    const lines = buffer.split('\n');
-    buffer = chunk ? (lines.pop() ?? '') : '';
-    for (const line of lines) scan(line);
-  };
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const { done, value } = await reader.read();
-      if (!done) {
-        take(value);
-        controller.enqueue(value);
-        return;
-      }
-      take();
-      await handlers.onEnd(read);
-      controller.close();
-    },
-    cancel(reason) {
-      const settle = (async () => {
-        await reader.cancel(reason).catch(() => undefined);
-        await handlers.onCancel(read);
-      })().catch(logFailure('spend_cancel_failed'));
-      waitUntil?.(settle);
-      return settle;
-    },
-  });
+  return tapSseUsage(stream, handlers, waitUntil);
 }
 
 /**
@@ -180,8 +127,7 @@ export function tapUsage(
  * else (a timeout, a 5xx, an unknown error) may have run and been billed, so its hold stays.
  */
 export function refusedUnbilled(error: unknown): boolean {
-  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
-  return /\b(?:3036|3040|400|401|403|404|405|409|413|415|422|429)\b|capacity|too many requests|rate.?limit/i.test(text);
+  return isRefusedUnbilledError(error);
 }
 
 /** A billed binding called from local development without LEGALLAS_DEV_REMOTE_AI=1: local D1 would count it, unseen. */
@@ -203,11 +149,13 @@ export class ModelRefused extends Error {
  * is no signal: the call then keeps the plain `run(model, input)` shape that ask.test.ts pins.
  */
 export function forwardedOptions(model: string, options?: unknown): { signal: AbortSignal } | undefined {
-  if (typeof model !== 'string' || !model.startsWith('@cf/')) throw new ModelRefused('model');
-  if (options !== undefined && options !== null && typeof options !== 'object') throw new ModelRefused('options');
-  const record = (options ?? {}) as { gateway?: unknown; signal?: unknown };
-  if (record.gateway !== undefined) throw new ModelRefused('gateway');
-  return record.signal instanceof AbortSignal ? { signal: record.signal } : undefined;
+  try {
+    const forwarded = forwardedWorkersAiOptions(model, options, { allowGateway: false, enforceNonPrc: false });
+    return forwarded?.signal ? { signal: forwarded.signal } : undefined;
+  } catch (error) {
+    if (error instanceof ModelRefusedError) throw new ModelRefused(error.reason);
+    throw error;
+  }
 }
 
 /**
