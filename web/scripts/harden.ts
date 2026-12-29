@@ -31,7 +31,7 @@ import path from 'node:path';
 import { cloudflareApi, CloudflareApiError, type Api } from './backup.ts';
 import { wranglerTokens } from './law/replica.ts';
 import { accountId } from './wrangler.ts';
-import { hasRoomConfig, readWranglerConfig } from '../worker/wrangler-config.ts';
+import { hasRoomConfig, parseWranglerJsonc, readWranglerConfig } from '../worker/wrangler-config.ts';
 import { bucketName, WORKFLOW_NAME, workflowName } from '../worker/backup/config-rules.ts';
 import { DRILLS } from '../worker/backup/layout.ts';
 import { reportHtml } from './harden-report.ts';
@@ -57,7 +57,17 @@ const WEB_DIR = path.resolve(import.meta.dirname, '..');
 export const ROOM_CONFIGS: readonly string[] = [path.join(WEB_DIR, 'wrangler.jsonc'), path.join(WEB_DIR, 'wrangler.mcp.jsonc')];
 const REQUIRED_WEB_PQ_SECRETS = ['PQ_SIGNING_SEED_V2', 'PQ_KEM_PRIVATE_SEED_V1', 'PASSWORD_PEPPER'] as const;
 const REQUIRED_MCP_PQ_SECRETS = ['PQ_VERIFY_KEYS_V2'] as const;
-const FORBIDDEN_MCP_PQ_SECRETS = ['PQ_SIGNING_SEED_V2'] as const;
+const FORBIDDEN_MCP_PQ_SECRETS = [
+  'PQ_SIGNING_SEED_V2',
+  'PQ_KEM_PRIVATE_SEED_V1',
+  'PASSWORD_PEPPER',
+  'OAUTH_STATE_SECRET',
+  'GOOGLE_OAUTH_CLIENT_SECRET',
+  'MICROSOFT_OAUTH_CLIENT_SECRET',
+  'APPLE_PRIVATE_KEY',
+  'GITHUB_OAUTH_CLIENT_SECRET',
+  'LINKEDIN_OAUTH_CLIENT_SECRET',
+] as const;
 
 /** The host of "room.example.com", "room.example.com/authorize" or "https://room.example.com:443/x", lower case. */
 export function hostOf(value: unknown): string | null {
@@ -68,22 +78,16 @@ export function hostOf(value: unknown): string | null {
   return /^[a-z0-9.-]+$/.test(host) && host.includes('.') ? host : null;
 }
 
-function readJsonc(file: string): Record<string, unknown> | null {
-  try {
-    const raw = readFileSync(file, 'utf8');
-    const lines = raw.split('\n').filter((line) => !line.trimStart().startsWith('//'));
-    return JSON.parse(lines.join('\n').replace(/,(\s*[}\]])/g, '$1')) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
 /** Room hosts extracted from the room's Wrangler configs (ROOM_CONFIGS). */
 export function roomHostsFromConfigs(files: readonly string[] = ROOM_CONFIGS): string[] {
   const found = new Set<string>();
   for (const file of files) {
-    const config = readJsonc(file);
-    if (!config) continue;
+    let config: Record<string, unknown>;
+    try {
+      config = parseWranglerJsonc(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
     for (const route of Array.isArray(config.routes) ? config.routes : []) {
       const host = hostOf((route as { pattern?: unknown })?.pattern ?? route);
       if (host) found.add(host);
@@ -460,7 +464,8 @@ async function pqAuthRow(ctx: Context): Promise<Row> {
   const legacyVars = ['ACCESS_AUD', 'TEAM_DOMAIN'].filter((name) => name in webVars || (ctx.mcpVars !== null && name in ctx.mcpVars));
   if (legacyVars.length > 0) issues.push(`legacy Access vars present (${legacyVars.join(', ')})`);
   if (!webFlags.includes('webcrypto_modern_algorithms')) issues.push('missing webcrypto_modern_algorithms compatibility flag');
-  if (str(webVars.REQUIRE_MFA) !== '1') issues.push('REQUIRE_MFA is not "1"');
+  if (str(webVars.REQUIRE_MFA) !== '1') issues.push('web REQUIRE_MFA is not "1"');
+  if (ctx.mcpVars !== null && str(ctx.mcpVars.REQUIRE_MFA) !== '1') issues.push('mcp REQUIRE_MFA is not "1"');
   const tlsMode = str(webVars.PQ_TLS_MODE);
   if (tlsMode === 'observe') warns.push('PQ_TLS_MODE is observe');
   else if (tlsMode !== 'enforce') issues.push('PQ_TLS_MODE is not set to enforce or observe');
@@ -472,15 +477,17 @@ async function pqAuthRow(ctx: Context): Promise<Row> {
     }
     if (mcpScript) {
       const names = await secretNames(ctx.api, ctx.account, mcpScript);
-      const missing = REQUIRED_MCP_PQ_SECRETS.filter((name) => !names.has(name));
+      const hasVerifyKeys = (name: string) =>
+        str(ctx.mcpVars?.[name]).trim() !== '' || names.has(name);
+      const missing = REQUIRED_MCP_PQ_SECRETS.filter((name) => !hasVerifyKeys(name));
       const forbidden = FORBIDDEN_MCP_PQ_SECRETS.filter((name) => names.has(name));
-      if (missing.length > 0) issues.push(`mcp missing secrets (${missing.join(', ')})`);
+      if (missing.length > 0) issues.push(`mcp missing verify keys (${missing.join(', ')})`);
       if (forbidden.length > 0) issues.push(`mcp holds forbidden secrets (${forbidden.join(', ')})`);
     }
   } catch (error) {
     return unreadable(key, title, error);
   }
-  const step = 'Enable webcrypto_modern_algorithms, set REQUIRE_MFA="1" and PQ_TLS_MODE="enforce", remove ACCESS_AUD/TEAM_DOMAIN, set web PQ secrets (PQ_SIGNING_SEED_V2, PQ_KEM_PRIVATE_SEED_V1, PASSWORD_PEPPER), and set only PQ_VERIFY_KEYS_V2 on MCP.';
+  const step = 'Enable webcrypto_modern_algorithms, set REQUIRE_MFA="1" on web and mcp and PQ_TLS_MODE="enforce", remove ACCESS_AUD/TEAM_DOMAIN, set web PQ secrets (PQ_SIGNING_SEED_V2, PQ_KEM_PRIVATE_SEED_V1, PASSWORD_PEPPER), and configure only public PQ_VERIFY_KEYS_V2 (var or secret) on MCP.';
   if (issues.length > 0) return { key, title, status: 'drift', detail: [...issues, ...warns].join('; '), step };
   if (warns.length > 0) return { key, title, status: 'warn', detail: warns.join('; '), step };
   return { key, title, status: 'pass', detail: 'PQ flags, REQUIRE_MFA=1, PQ_TLS_MODE=enforce, and least-privilege secret names set' };

@@ -37,7 +37,7 @@ function passing(): World {
     [`GET ${Z}/rulesets/phases/http_request_firewall_managed/entrypoint`]: { id: 'e'.repeat(32), rules: Object.values(MANAGED_RULESETS).map((id) => ({ action: 'execute', action_parameters: { id } })) },
     [`GET ${A}`]: { settings: { enforce_twofactor: true } },
     [`GET ${A}/workers/scripts/legallas-web/secrets`]: [{ name: 'PQ_SIGNING_SEED_V2' }, { name: 'PQ_KEM_PRIVATE_SEED_V1' }, { name: 'PASSWORD_PEPPER' }],
-    [`GET ${A}/workers/scripts/legallas-mcp/secrets`]: [{ name: 'PQ_VERIFY_KEYS_V2' }],
+    [`GET ${A}/workers/scripts/legallas-mcp/secrets`]: [],
     [`GET ${Z}/settings/min_tls_version`]: { value: '1.3' },
     [`GET ${Z}/settings/always_use_https`]: { value: 'on' },
     [`GET ${Z}/settings/security_header`]: { value: { strict_transport_security: { enabled: true } } },
@@ -84,7 +84,7 @@ function context(world: World, calls: Call[] = [], extra: Partial<Context> = {})
       mcpScript: 'legallas-mcp',
     },
     backupBucket: BUCKET,
-    mcpVars: { RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' },
+    mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' },
     rules,
     now: NOW,
     ...extra,
@@ -110,7 +110,7 @@ test('each row drifts on its own setting: exit 1', async () => {
     rate_limit: (w) => (w[`GET ${Z}/rulesets/phases/http_ratelimit/entrypoint`] = { id: 'd'.repeat(32), rules: [{ ref: rules.rateLimit.ref, enabled: false, expression: SCOPED_RATE }] }),
     managed: (w) => (w[`GET ${Z}/rulesets/phases/http_request_firewall_managed/entrypoint`] = 404),
     account_2fa: (w) => (w[`GET ${A}`] = { settings: { enforce_twofactor: false } }),
-    pq_auth: (w) => (w[`GET ${A}/workers/scripts/legallas-mcp/secrets`] = [{ name: 'PQ_VERIFY_KEYS_V2' }, { name: 'PQ_SIGNING_SEED_V2' }]),
+    pq_auth: (w) => (w[`GET ${A}/workers/scripts/legallas-mcp/secrets`] = [{ name: 'OAUTH_STATE_SECRET' }]),
     zone_tls: (w) => (w[`GET ${Z}/settings/min_tls_version`] = { value: '1.0' }),
     bot_fight: (w) => (w[`GET ${Z}/bot_management`] = { fight_mode: true }),
     backup_running: (w) => (w[`GET ${FLOW}?status=complete&per_page=50`] = [{ id: 'run-backup', ended_on: '2026-11-10T02:00:00Z' }]),
@@ -125,9 +125,17 @@ test('each row drifts on its own setting: exit 1', async () => {
     for (const other of KEYS.filter((k) => k !== key)) assert.equal(rows[other]!.status, 'pass', `${key} changed ${other}`);
     assert.equal(exitCode(Object.values(rows)), 1);
   }
-  const warn = byKey(await checkAll(context(passing(), [], { mcpVars: { RETAIN_SIGNINS_DAYS: '' } })));
+  const warn = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '' } })));
   assert.equal(warn.retention!.status, 'warn');
   assert.equal(exitCode(Object.values(warn)), 0, 'a warning alone does not fail');
+  const mcpNoMfa = byKey(await checkAll(context(passing(), [], { mcpVars: { PQ_VERIFY_KEYS_V2: '{"keys":[]}', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(mcpNoMfa.pq_auth!.status, 'drift');
+  const verifyKeySecret = passing();
+  verifyKeySecret[`GET ${A}/workers/scripts/legallas-mcp/secrets`] = [{ name: 'PQ_VERIFY_KEYS_V2' }];
+  const withSecretKey = byKey(await checkAll(context(verifyKeySecret, [], { mcpVars: { REQUIRE_MFA: '1', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(withSecretKey.pq_auth!.status, 'pass', 'PQ_VERIFY_KEYS_V2 may be set as var or secret');
+  const missingVerifyKey = byKey(await checkAll(context(passing(), [], { mcpVars: { REQUIRE_MFA: '1', RETAIN_SIGNINS_DAYS: '90', RETAIN_AUDIT_DAYS_AFTER_CLOSE: '365' } })));
+  assert.equal(missingVerifyKey.pq_auth!.status, 'drift');
   const tlsObserve = byKey(await checkAll(context(passing(), [], { pqAuth: { webScript: 'legallas-web', webFlags: ['webcrypto_modern_algorithms'], webVars: { REQUIRE_MFA: '1', PQ_TLS_MODE: 'observe' }, mcpScript: 'legallas-mcp' } })));
   assert.equal(tlsObserve.pq_auth!.status, 'warn');
   const missingFlag = byKey(await checkAll(context(passing(), [], { pqAuth: { webScript: 'legallas-web', webFlags: ['nodejs_compat'], webVars: { REQUIRE_MFA: '1', PQ_TLS_MODE: 'enforce' }, mcpScript: 'legallas-mcp' } })));

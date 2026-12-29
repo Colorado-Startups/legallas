@@ -57,7 +57,7 @@ Known Social Security numbers are kept only as salted scrypt hashes (`web/script
 |---|---|---|---|---|
 | D1, R2 and KV at-rest keys | Cloudflare | By Cloudflare | By Cloudflare | By Cloudflare, with the store |
 | Worker secrets: model API keys, `COURTLISTENER_TOKEN` | Room owner, `wrangler secret put` | At the provider | 90 days | Revoked at the provider, then `wrangler secret delete` |
-| PQ signing seed (`PQ_SIGNING_SEED_V2`), KEM seed (`PQ_KEM_PRIVATE_SEED_V1`), `PASSWORD_PEPPER`, `OAUTH_STATE_SECRET`, OAuth provider secrets (web only); `PQ_VERIFY_KEYS_V2` (MCP only) | Room owner, `wrangler secret put` | Native CSPRNG / provider | 90 days | Rotate via `wrangler secret put`; verify names only via `npm run harden -- --check` |
+| PQ signing seed (`PQ_SIGNING_SEED_V2`), KEM seed (`PQ_KEM_PRIVATE_SEED_V1`), `PASSWORD_PEPPER`, `OAUTH_STATE_SECRET`, OAuth provider secrets (web only); public `PQ_VERIFY_KEYS_V2` var or secret (MCP only) | Room owner, `wrangler secret put` (and `wrangler.mcp.jsonc` `vars` for `PQ_VERIFY_KEYS_V2`) | Native CSPRNG / provider | 90 days | Rotate via `wrangler secret put`; verify posture and secret names only via `npm run harden -- --check` |
 | OAuth tokens for AI connections | KV, hashes only | At each grant | Expire with the grant | Daily sweep (`web/mcp/sweep.ts`). A removed member's next call fails |
 | AES-GCM keys for consent and admin handoff | Derived per record from a value only the caller holds; never stored | Per request | Per record | When the KV record expires |
 | Commit signing keys, GitHub sign-in | Each maintainer's device | On the device | On device change | [People and endpoints](people-and-endpoints.md#disposal) |

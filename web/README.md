@@ -199,7 +199,7 @@ Whole picture: `../SECURITY.md`.
 
 Turning on `REQUIRE_MFA` and configuring PQ Auth:
 
-1. Generate and upload `web` secrets (`PQ_SIGNING_SEED_V2`, `PQ_KEM_PRIVATE_SEED_V1`, `PASSWORD_PEPPER`, optional `OAUTH_STATE_SECRET` and provider credentials for Google, Apple, Microsoft, GitHub, LinkedIn) via `wrangler secret put`. Upload only `PQ_VERIFY_KEYS_V2` to `legallas-mcp`.
+1. Generate and upload `web` secrets (`PQ_SIGNING_SEED_V2`, `PQ_KEM_PRIVATE_SEED_V1`, `PASSWORD_PEPPER`, optional `OAUTH_STATE_SECRET` and provider credentials for Google, Apple, Microsoft, GitHub, LinkedIn) via `wrangler secret put`. Set public `PQ_VERIFY_KEYS_V2` as a `var` (or secret) on `legallas-mcp` only, keeping all web-only signing and OAuth secrets off MCP.
 2. Ensure `compatibility_flags` includes `"webcrypto_modern_algorithms"`, set `"PQ_TLS_MODE": "enforce"` and `"REQUIRE_MFA": "1"` in `wrangler.jsonc` and `wrangler.mcp.jsonc`, and deploy both.
 3. Have each member sign in at `/login/` and enroll a Passkey or TOTP authenticator (plus recovery codes) at `/security/`.
 4. Run `npm run harden -- --check` to verify flags, `REQUIRE_MFA="1"`, `PQ_TLS_MODE="enforce"`, absence of legacy `ACCESS_AUD`/`TEAM_DOMAIN` vars, and least-privilege secret names (never values).
