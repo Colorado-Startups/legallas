@@ -8,23 +8,15 @@
 // may only lower the free Workers AI day. A paid month (`paidMonthlyUsd` above 0) still adds its stop on top.
 //
 // Pure, with no Workers types, so worker/, mcp/ and scripts/ all import it.
-import {
-  CANCEL_MARGIN_TOKENS,
-  DEFAULT_OUTPUT_TOKENS,
-  DEFAULT_SAFE_DAILY_NEURON_CAP as NEURON_DAY_CEILING,
-  WORKERS_AI_FREE_NEURONS,
-  outputCeilingOf as outputCeiling,
-  utcDayPeriod,
-  utcMonthPeriod,
-} from '@colorado-startups/cloudflare-free-tier-guard/workers-ai';
 import { dailyNeuronsSetting, paidMonthlyUsd } from './room-settings.ts';
 
 /**
  * Workers AI's free allocation: 10,000 neurons a day, account-wide, reset at 00:00 UTC; past it Workers Paid bills
  * $0.011 per 1,000 neurons. https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-10-19).
- * The most a room lets itself spend in a UTC day is a 1,000-neuron margin under the free allocation (NEURON_DAY_CEILING).
  */
-export { CANCEL_MARGIN_TOKENS, DEFAULT_OUTPUT_TOKENS, NEURON_DAY_CEILING, WORKERS_AI_FREE_NEURONS, outputCeiling };
+export const WORKERS_AI_FREE_NEURONS = 10_000;
+/** The most a room lets itself spend in a UTC day: a 1,000-neuron margin under the free allocation. */
+export const NEURON_DAY_CEILING = 9_000;
 
 /**
  * A room's own Workers AI day, from the config's `dailyNeurons`. The free allocation is per account, so rooms in one
@@ -183,7 +175,8 @@ export const UNBILLED_LIMIT = Number.MAX_SAFE_INTEGER;
 
 /** The counter's period for `meter` at `now`: the UTC day or the UTC month. */
 export function periodOf(meter: Meter, now: Date): string {
-  return BUDGET[meter].per === 'day' ? utcDayPeriod(now) : utcMonthPeriod(now);
+  const iso = now.toISOString();
+  return BUDGET[meter].per === 'day' ? iso.slice(0, 10) : iso.slice(0, 7);
 }
 
 /** What `meter` may reach in `period`: the Workers' limit, or the scripts' (headroom kept). */
@@ -270,6 +263,8 @@ export function askQuestionWorst(model: string): { neurons: number; search_seman
 
 /** Characters per token for an estimate made before a call: low on purpose (English runs nearer 4), so it overcounts. */
 export const CHARS_PER_TOKEN = 3;
+/** The output a generation may write when its input sets no max_tokens. */
+export const DEFAULT_OUTPUT_TOKENS = 16_384;
 
 export function tokensFromChars(chars: number): number {
   return Math.ceil(Math.max(0, chars) / CHARS_PER_TOKEN);
@@ -322,6 +317,14 @@ export function inputChars(input: unknown): number {
   return chars;
 }
 
+/** The output ceiling an input sets: max_tokens or max_completion_tokens (the larger when both are there), or null. */
+export function outputCeiling(input: unknown): number | null {
+  if (!input || typeof input !== 'object') return null;
+  const record = input as { max_tokens?: unknown; max_completion_tokens?: unknown };
+  const set = [record.max_tokens, record.max_completion_tokens].filter((n): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0);
+  return set.length > 0 ? Math.max(...set) : null;
+}
+
 /**
  * The most one Workers AI call can cost: its input at CHARS_PER_TOKEN and its whole output ceiling (max_tokens or
  * max_completion_tokens; reasoning counts against it). At least 1, so every call holds something.
@@ -345,6 +348,9 @@ export function usageNeurons(model: string, usage: unknown): number | null {
   if (!Number.isFinite(prompt) || !Number.isFinite(completion) || prompt < 0 || completion < 0) return null;
   return neuronsFor(model, prompt, completion);
 }
+
+/** Output a stream may have made past what was read when a cancel reached Workers AI (buffered or in flight). */
+export const CANCEL_MARGIN_TOKENS = 256;
 
 /**
  * What an abandoned call is settled to once its stream is cancelled: its whole input (already processed), the output
