@@ -1,0 +1,126 @@
+---
+// Self-hosted post-quantum sign-in page (/login/).
+// Loads only standalone /welcome/door.css, /login/login.css, and /login/login.js (never /_astro/).
+import DoorSeal from '../../components/DoorSeal.astro';
+import { names } from '../../scripts/room-config.ts';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="same-origin" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#faf7f0" />
+    <link rel="icon" href="/welcome/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/welcome/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/welcome/door.css" />
+    <link rel="stylesheet" href="/login/login.css" />
+    <title>Sign in | {names.instanceName}</title>
+    <script type="module" src="/login/login.js"></script>
+  </head>
+  <body>
+    <main class="door door-compact auth-shell">
+      <DoorSeal />
+      <p class="door-eyebrow" data-case-only>Counsel room</p>
+      <p class="door-eyebrow" data-company-only hidden>Private room</p>
+      <h1 class="door-title door-title-small">Sign in</h1>
+      <p class="door-lede">By invitation only. Post-quantum protected session.</p>
+
+      <div class="auth-status" data-auth-message role="status" aria-live="polite" hidden></div>
+
+      <section class="auth-card" data-signin-panel aria-labelledby="signin-methods-heading">
+        <h2 id="signin-methods-heading" class="visually-hidden">Sign-in methods</h2>
+
+        <div class="auth-section">
+          <button type="button" class="door-button auth-full" data-passkey-signin>
+            Sign in with a passkey
+          </button>
+          <p class="auth-hint">Uses WebAuthn L3 (ML-DSA-65 where supported, with EdDSA/ES256 fallback).</p>
+        </div>
+
+        <hr class="auth-divider" />
+
+        <form class="auth-form" data-magic-form>
+          <label class="auth-label" for="magic-email">Email address</label>
+          <input
+            id="magic-email"
+            class="auth-input"
+            name="email"
+            type="email"
+            autocomplete="email webauthn"
+            placeholder="you@example.com"
+            required
+          />
+          <button type="submit" class="door-button auth-button-secondary auth-full" data-magic-submit>
+            Send sign-in link
+          </button>
+          <p class="auth-hint">A one-time link is emailed if your address is invited. Expires in 10 minutes.</p>
+        </form>
+
+        <section class="auth-section" data-oidc-section hidden aria-labelledby="oidc-heading">
+          <hr class="auth-divider" />
+          <h2 id="oidc-heading" class="auth-subheading">Or continue with an identity provider</h2>
+          <div class="auth-provider-list" data-oidc-list></div>
+        </section>
+      </section>
+
+      <section class="auth-card" data-mfa-panel hidden aria-labelledby="mfa-heading">
+        <h2 id="mfa-heading" class="auth-heading">Verify your second step</h2>
+        <p class="auth-hint" data-mfa-who></p>
+
+        <div class="auth-section">
+          <button type="button" class="door-button auth-full" data-mfa-passkey>
+            Verify with a passkey
+          </button>
+        </div>
+
+        <hr class="auth-divider" />
+
+        <form class="auth-form" data-totp-form>
+          <label class="auth-label" for="mfa-code" data-mfa-code-label>Authenticator app code</label>
+          <input
+            id="mfa-code"
+            class="auth-input auth-code-input"
+            name="code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="123456"
+            required
+          />
+          <button type="submit" class="door-button auth-full" data-totp-submit>Verify and continue</button>
+          <button type="button" class="auth-link-button" data-toggle-recovery>
+            Use a recovery code instead
+          </button>
+        </form>
+
+        <hr class="auth-divider" />
+        <div class="auth-row">
+          <a class="auth-link" href="/security/">Manage security &amp; enroll a step</a>
+          <form method="post" action="/api/auth/logout">
+            <button type="submit" class="auth-link-button">Sign out</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="auth-card" data-already-panel hidden aria-labelledby="signed-in-heading">
+        <h2 id="signed-in-heading" class="auth-heading">You are signed in</h2>
+        <p class="auth-hint" data-signed-in-who></p>
+        <div class="auth-actions">
+          <a class="door-button auth-full" href="/" data-continue-link>Continue to room</a>
+          <a class="door-button auth-button-secondary auth-full" href="/security/">Open Security</a>
+          <form method="post" action="/api/auth/logout" class="auth-full">
+            <button type="submit" class="auth-link-button auth-full">Sign out</button>
+          </form>
+        </div>
+      </section>
+
+      <p class="door-footer">
+        <span data-tls-badge>Checking edge TLS posture...</span>
+      </p>
+    </main>
+  </body>
+</html>

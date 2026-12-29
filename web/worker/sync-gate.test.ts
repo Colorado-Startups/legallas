@@ -1,145 +1,129 @@
 // SPDX-License-Identifier: Apache-2.0
-// The sync endpoints' token check, through the real gate in room.ts: a service token reaches the sync paths and nothing
-// else, a person never reaches them, and with the setting off the room is what it was. sync.test.ts covers the routes.
-import { test } from 'node:test';
+// The sync endpoints' scoped bearer token check through the real gate in room.ts: a scoped sync token reaches
+// /api/sync/* and nothing else, a person session cookie never reaches /api/sync/*, and with SYNC_ENDPOINTS off
+// the room behaves as before.
 import assert from 'node:assert/strict';
-import { SignJWT, generateKeyPair, type CryptoKey } from 'jose';
-import { verifyAccessIdentity, verifySyncToken } from './auth.ts';
+import { createHash, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { sha256Hex } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
+import { verifyRoomIdentity, verifySyncToken } from './auth.ts';
 import type { Env } from './env.ts';
+import { PQ_SESSION_COOKIE } from './pq-auth.ts';
 import { handle } from './room.ts';
-import { CLIENT, ORIGIN, OWNER, syncRoom } from './sync-fixtures.ts';
+import { CLIENT, ORIGIN, OWNER, SYNC_TOKEN, syncRoom } from './sync-fixtures.ts';
 
-const TEAM = 'https://team.example.test';
-const { publicKey, privateKey } = await generateKeyPair('RS256');
-const other = await generateKeyPair('RS256');
-const getKey = async () => publicKey;
 const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext;
+const NOW = new Date('2026-12-29T00:00:00.000Z');
+const FUTURE = new Date('2026-12-30T00:00:00.000Z').toISOString();
 
-interface TokenOptions {
-  aud?: string;
-  claims?: Record<string, unknown>;
-  key?: CryptoKey;
-  exp?: string;
-  iss?: string;
+async function seedPersonCookie(sqlite: ReturnType<typeof syncRoom>['sqlite'], email = OWNER): Promise<string> {
+  const token = `${randomUUID()}${randomUUID()}`;
+  const nowIso = NOW.toISOString();
+  sqlite
+    .prepare('INSERT OR IGNORE INTO community_members (id, email, email_verified_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(randomUUID(), email, nowIso, nowIso, nowIso);
+  const member = sqlite.prepare('SELECT id FROM community_members WHERE email = ?').get(email) as { id: string };
+  sqlite
+    .prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)')
+    .run(await sha256Hex(token), member.id, nowIso, FUTURE, nowIso);
+  return token;
 }
 
-/** A token as Access signs one for a service token: common_name, an empty sub, type "app" and no email. */
-function serviceToken({ aud = 'sync-aud', claims = {}, key = privateKey, exp = '5m', iss = TEAM }: TokenOptions = {}) {
-  return new SignJWT({ common_name: CLIENT, sub: '', type: 'app', ...claims })
-    .setProtectedHeader({ alg: 'RS256' })
-    .setIssuer(iss)
-    .setAudience(aud)
-    .setIssuedAt()
-    .setExpirationTime(exp)
-    .sign(key);
+function request(path: string, opts: { bearer?: string; cookie?: string; init?: RequestInit; origin?: string } = {}) {
+  const headers = new Headers(opts.init?.headers);
+  if (opts.bearer) headers.set('Authorization', `Bearer ${opts.bearer}`);
+  if (opts.cookie) headers.set('cookie', `${PQ_SESSION_COOKIE}=${opts.cookie}`);
+  return new Request(`${opts.origin ?? ORIGIN}${path}`, { ...opts.init, headers });
 }
 
-/** A token as Access signs one for a person who signed in. */
-function personToken(aud = 'people-aud', email = OWNER) {
-  return new SignJWT({ email, sub: 'person-1', type: 'app', country: 'US' })
-    .setProtectedHeader({ alg: 'RS256' })
-    .setIssuer(TEAM)
-    .setAudience(aud)
-    .setIssuedAt()
-    .setExpirationTime('5m')
-    .sign(privateKey);
-}
+const send = (env: Env, path: string, opts: { bearer?: string; cookie?: string; init?: RequestInit } = {}) =>
+  handle(request(path, opts), env, ctx, { now: () => NOW });
 
-function request(path: string, token?: string, init: RequestInit = {}, origin = ORIGIN) {
-  const headers = new Headers(init.headers);
-  if (token) headers.set('Cf-Access-Jwt-Assertion', token);
-  return new Request(`${origin}${path}`, { ...init, headers });
-}
-
-const send = (env: Env, path: string, token?: string, init?: RequestInit) => handle(request(path, token, init), env, ctx, getKey);
-
-test('a service token that maps to the owner reaches the sync endpoints', async () => {
+test('a valid scoped sync bearer token mapping to the owner reaches /api/sync/state', async () => {
   const { env } = syncRoom();
-  const response = await send(env, '/api/sync/state', await serviceToken());
+  const response = await send(env, '/api/sync/state', { bearer: SYNC_TOKEN });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { rows: [], pending: [], index: {} });
   assert.ok(response.headers.get('X-Content-Type-Options'));
 });
 
-test('every token that is not exactly a service token for the sync application is refused', async () => {
-  const { env } = syncRoom();
-  const refused: [string, string | undefined][] = [
-    ['no token', undefined],
-    ['a token for the people\'s application', await serviceToken({ aud: 'people-aud' })],
-    ['another key', await serviceToken({ key: other.privateKey })],
-    ['another issuer', await serviceToken({ iss: 'https://other.example.test' })],
-    ['expired', await serviceToken({ exp: '-1m' })],
-    ['an org token', await serviceToken({ claims: { type: 'org' } })],
-    ['with a person\'s email', await serviceToken({ claims: { email: OWNER } })],
-    ['with a person\'s sub', await serviceToken({ claims: { sub: 'person-1' } })],
-    ['no common_name', await serviceToken({ claims: { common_name: undefined } })],
-    ['a common_name out of shape', await serviceToken({ claims: { common_name: "x' OR 1=1 --" } })],
-    ['a client nobody registered', await serviceToken({ claims: { common_name: 'stranger.access' } })],
-    ['the owner, signed in, for the people\'s application', await personToken()],
-    ['the owner, signed in, with the sync application\'s audience', await personToken('sync-aud')],
-    ['counsel, signed in', await personToken('people-aud', 'counsel@example.test')],
+test('missing, malformed, unknown, revoked, counsel-owned, or cookie-carrying requests are refused on /api/sync/*', async () => {
+  const { env, sqlite } = syncRoom();
+  const personCookie = await seedPersonCookie(sqlite);
+  const counselToken = `lgsync_${'c'.repeat(32)}`;
+  const revokedToken = `lgsync_${'r'.repeat(32)}`;
+  sqlite
+    .prepare('INSERT INTO sync_tokens (client_id, owner_email, token_hash, scope) VALUES (?, ?, ?, ?)')
+    .run('counsel.sync', 'counsel@example.test', createHash('sha256').update(counselToken).digest('hex'), 'sync');
+  sqlite
+    .prepare('INSERT INTO sync_tokens (client_id, owner_email, token_hash, scope, revoked_at) VALUES (?, ?, ?, ?, ?)')
+    .run('revoked.sync', OWNER, createHash('sha256').update(revokedToken).digest('hex'), 'sync', NOW.toISOString());
+
+  const refused: [string, { bearer?: string; cookie?: string }][] = [
+    ['no token', {}],
+    ['short token', { bearer: 'lgsync_short' }],
+    ['wrong prefix', { bearer: `other_${'a'.repeat(32)}` }],
+    ['unknown token', { bearer: `lgsync_${'x'.repeat(32)}` }],
+    ['revoked token', { bearer: revokedToken }],
+    ['counsel-owned token', { bearer: counselToken }],
+    ['person cookie alone', { cookie: personCookie }],
+    ['valid bearer PLUS person cookie', { bearer: SYNC_TOKEN, cookie: personCookie }],
   ];
-  for (const [what, token] of refused) {
-    assert.equal((await send(env, '/api/sync/state', token)).status, 403, what);
+  for (const [label, opts] of refused) {
+    assert.equal((await send(env, '/api/sync/state', opts)).status, 403, label);
   }
 });
 
-test('a service token reaches nothing but the sync paths', async () => {
+test('a scoped sync bearer token reaches nothing outside /api/sync/*', async () => {
   const { env } = syncRoom();
-  const token = await serviceToken();
   for (const [method, path] of [
-    ['GET', '/'],
     ['GET', '/api/documents'],
     ['GET', '/api/me'],
     ['GET', '/api/activity'],
-    ['GET', '/api/uploads'],
-    ['PUT', '/api/uploads'],
     ['GET', '/files/some-id'],
     ['GET', '/api/sync'],
-    ['GET', '/API/SYNC/state'],
   ] as const) {
-    const response = await send(env, path, token, { method });
-    assert.equal(response.status, 403, `${method} ${path}`);
-    assert.match(await response.text(), /This room is private/, `${method} ${path}`);
+    const response = await send(env, path, { bearer: SYNC_TOKEN, init: { method } });
+    assert.equal(response.status, 401, `${method} ${path}`);
   }
-  // The same token also holds for the people's audience: still not a person.
-  assert.equal((await send(env, '/api/documents', await serviceToken({ aud: 'people-aud' }))).status, 403);
-  assert.equal(await verifyAccessIdentity(request('/', await serviceToken({ aud: 'people-aud' })), env, getKey), null);
+  const upper = await send(env, '/API/SYNC/state', { bearer: SYNC_TOKEN });
+  assert.equal(upper.status, 302);
+  assert.equal(upper.headers.get('Location'), `${ORIGIN}/login/?next=%2FAPI%2FSYNC%2Fstate`);
+  const page = await send(env, '/', { bearer: SYNC_TOKEN });
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get('Location'), `${ORIGIN}/login/`);
+  assert.equal((await verifyRoomIdentity(request('/', { bearer: SYNC_TOKEN }), env, NOW)).status, 'unauthenticated');
 });
 
-test('with the setting off, or left out, the sync paths answer as they did before', async () => {
+test('with SYNC_ENDPOINTS off, sync paths behave like normal room paths', async () => {
   for (const setting of [{ SYNC_ENDPOINTS: undefined }, { SYNC_ENDPOINTS: '0' }, { SYNC_ENDPOINTS: 'true' }]) {
-    const { env } = syncRoom({ ...setting, ALERTS_ENABLED: '0' });
-    const asToken = await send(env, '/api/sync/state', await serviceToken());
-    assert.equal(asToken.status, 403);
-    assert.match(await asToken.text(), /This room is private/);
-    const asOwner = await send(env, '/api/sync/state', await personToken());
+    const { env, sqlite } = syncRoom({ ...setting, ALERTS_ENABLED: '0' });
+    const personCookie = await seedPersonCookie(sqlite);
+    const asToken = await send(env, '/api/sync/state', { bearer: SYNC_TOKEN });
+    assert.equal(asToken.status, 401);
+    const asOwner = await send(env, '/api/sync/state', { cookie: personCookie });
     assert.equal(asOwner.status, 404);
     assert.deepEqual(await asOwner.json(), { error: 'not_found' });
   }
 });
 
-test('turning the endpoints on leaves the owner\'s own way in as it was', async () => {
-  const { env } = syncRoom({ ALERTS_ENABLED: '0' });
-  assert.equal((await send(env, '/api/documents', await personToken())).status, 200);
+test('turning sync endpoints on leaves normal owner sessions working', async () => {
+  const { env, sqlite } = syncRoom({ ALERTS_ENABLED: '0' });
+  const personCookie = await seedPersonCookie(sqlite);
+  assert.equal((await send(env, '/api/documents', { cookie: personCookie })).status, 200);
 });
 
-test('with no sync audience set, nothing passes', async () => {
-  const { env } = syncRoom({ SYNC_ACCESS_AUD: '' });
-  assert.equal((await send(env, '/api/sync/state', await serviceToken())).status, 403);
-  assert.equal(await verifySyncToken(request('/api/sync/state', await serviceToken()), { TEAM_DOMAIN: '', SYNC_ACCESS_AUD: 'sync-aud' }, getKey), null);
-});
-
-test('a browser request with a good token is refused', async () => {
+test('a browser request carrying Origin or Sec-Fetch-Site is refused', async () => {
   const { env } = syncRoom();
   const headers = { Origin: ORIGIN, 'Sec-Fetch-Site': 'same-origin' };
-  assert.equal((await send(env, '/api/sync/state', await serviceToken(), { headers })).status, 403);
+  assert.equal((await send(env, '/api/sync/state', { bearer: SYNC_TOKEN, init: { headers } })).status, 403);
 });
 
-test('the local development identity works on localhost only', async () => {
-  const dev = { TEAM_DOMAIN: '', SYNC_ACCESS_AUD: '', ALLOW_DEV_IDENTITY: '1', DEV_SYNC_CLIENT_ID: CLIENT };
-  assert.equal(await verifySyncToken(request('/api/sync/state', undefined, {}, 'http://localhost:8789'), dev), CLIENT);
+test('the local development sync identity works on localhost only', async () => {
+  const { env } = syncRoom();
+  const dev = { DB: env.DB, ALLOW_DEV_IDENTITY: '1', DEV_SYNC_CLIENT_ID: CLIENT };
+  assert.equal(await verifySyncToken(request('/api/sync/state', { origin: 'http://localhost:8789' }), dev), CLIENT);
   assert.equal(await verifySyncToken(request('/api/sync/state'), dev), null);
-  assert.equal(await verifySyncToken(request('/api/sync/state', undefined, {}, 'http://localhost:8789'), { ...dev, ALLOW_DEV_IDENTITY: '0' }), null);
-  assert.equal(await verifySyncToken(request('/api/sync/state', undefined, {}, 'http://localhost:8789'), { ...dev, DEV_SYNC_CLIENT_ID: undefined }), null);
+  assert.equal(await verifySyncToken(request('/api/sync/state', { origin: 'http://localhost:8789' }), { ...dev, ALLOW_DEV_IDENTITY: '0' }), null);
+  assert.equal(await verifySyncToken(request('/api/sync/state', { origin: 'http://localhost:8789' }), { ...dev, DEV_SYNC_CLIENT_ID: undefined }), null);
 });

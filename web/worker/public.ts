@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // The front door: the few static files a visitor may load before signing in.
-// Cloudflare Access lets /welcome* through with a Bypass app (README.md, "Front door"); this list is the
-// Worker's own, independent gate. Everything not named here still needs a verified Access identity and
-// a member row (index.ts). The list is exact on purpose: an unknown path must never reach env.ASSETS,
+// Everything not named here still needs a verified post-quantum session and an invited email
+// (worker/room.ts). The list is exact on purpose: an unknown path must never reach env.ASSETS,
 // because not_found_handling would answer with the room's 404 page.
+// /security/ itself is intentionally NOT public (authenticated + invited sessions only); only
+// its standalone CSS and JS files are listed here so pre-MFA sessions can render it without /_astro/.
 import type { Env } from './env.ts';
 import { withSecurityHeaders } from './headers.ts';
 import { errorJson } from './http.ts';
@@ -20,9 +21,15 @@ export const PUBLIC_PATHS: ReadonlySet<string> = new Set([
   '/welcome/seal-access.svg',
   '/welcome/fonts/source-serif-4-latin-wght-normal.woff2',
   '/welcome/fonts/inter-latin-wght-normal.woff2',
+  '/login',
+  '/login/',
+  '/login/login.css',
+  '/login/login.js',
+  '/security/security.css',
+  '/security/security.js',
 ]);
 
-/** Shown on room.cloudflareaccess.com (the Access login page logo), so it must load cross-origin. */
+/** Shown on legacy external login pages if configured, so it may load cross-origin. */
 const CROSS_ORIGIN_PATHS: ReadonlySet<string> = new Set(['/welcome/seal-access.svg']);
 
 /**

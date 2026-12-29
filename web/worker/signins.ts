@@ -10,7 +10,7 @@
 //
 // The email carries no document data: who, when, country and browser, plus a link to /activity/.
 import { clientInfo } from './audit.ts';
-import { findMember, type AccessIdentity } from './auth.ts';
+import { findMember, type RoomIdentity } from './auth.ts';
 import { htmlEmail, textToHtml, type Signature } from './email-signature.ts';
 import type { Env } from './env.ts';
 import { roomSignature } from './extensions.ts';
@@ -21,7 +21,7 @@ import { isCompanyRoom } from './room-shape.ts';
 import { STORED_NAME } from './stored-name.ts';
 
 /** What a sign-in record reads from the identity: never whether it had a second factor. */
-type SignInIdentity = Pick<AccessIdentity, 'email' | 'sub' | 'iat' | 'country'>;
+type SignInIdentity = Pick<RoomIdentity, 'email' | 'sub' | 'iat' | 'country'>;
 
 /** Must match the send_email binding in wrangler.jsonc (config.test.ts checks this). */
 export const ALERT_TO = alertTo;

@@ -5,7 +5,9 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SignJWT, generateKeyPair } from 'jose';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
+import { PQ_SESSION_COOKIE } from './pq-auth.ts';
 import { parseCsv } from '../src/scripts/csv.ts';
 import { docTitle } from '../src/scripts/doc-titles.ts';
 import { resetDocFactsCache } from './doc-facts-serve.ts';
@@ -19,9 +21,6 @@ import { testDb } from './sqlite-d1.ts';
 const HOST = 'http://localhost:8789';
 // A production-shaped host: the dev identity never applies there, so requests carry a locally signed Access token.
 const ROOM_HOST = 'https://legallas.example.test';
-const TEAM = 'https://legallas-test.cloudflareaccess.com';
-const AUD = 'aud-tag-1';
-const { publicKey, privateKey } = await generateKeyPair('RS256');
 const PEOPLE: Record<Role, string> = { owner: 'founder@example.test', counsel: 'ada@firm.example' };
 const KIN = 'kin@mail.example';
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures');
@@ -128,17 +127,21 @@ function room(as: Role, options: RoomOptions = {}) {
   // ALLOW_DEV_IDENTITY stays "1" on the production host too: it must not reopen the dev fallback there.
   const env = {
     ASSETS: { fetch: async () => new Response('shell') }, DB: db, FILES: files, ALERTS_ENABLED: '0',
-    TEAM_DOMAIN: production ? TEAM : '', ACCESS_AUD: production ? AUD : '', ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: signedIn,
+    ALLOW_DEV_IDENTITY: '1', DEV_IDENTITY_EMAIL: signedIn,
     ...(prefix === undefined ? {} : { CONTROL_PREFIX: prefix }),
     ...options.settings,
   } as unknown as Env;
   const ctx = { waitUntil: () => undefined, passThroughOnException() {} } as unknown as ExecutionContext;
   const get = async (headers: Record<string, string> = { 'Sec-Fetch-Site': 'same-origin' }) => {
     if (!production) return handle(new Request(`${HOST}${INDEX_CSV_PATH}`, { headers }), env, ctx);
-    const jwt = await new SignJWT({ email: signedIn, type: 'app', country: 'US' })
-      .setProtectedHeader({ alg: 'RS256' }).setIssuer(TEAM).setAudience(AUD).setIssuedAt().setExpirationTime('5m').sign(privateKey);
-    const request = new Request(`${ROOM_HOST}${INDEX_CSV_PATH}`, { headers: { ...headers, 'Cf-Access-Jwt-Assertion': jwt } });
-    return handle(request, env, ctx, async () => publicKey);
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    const sessionToken = `${randomUUID()}${randomUUID()}`;
+    sqlite.prepare('INSERT OR IGNORE INTO community_members (id, email, email_verified_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), signedIn, nowIso, nowIso, nowIso);
+    const row = sqlite.prepare('SELECT id FROM community_members WHERE email = ?').get(signedIn) as { id: string };
+    sqlite.prepare('INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(await sha256Hex(sessionToken), row.id, nowIso, expiresAt, nowIso);
+    const request = new Request(`${ROOM_HOST}${INDEX_CSV_PATH}`, { headers: { ...headers, cookie: `${PQ_SESSION_COOKIE}=${sessionToken}` } });
+    return handle(request, env, ctx);
   };
   const audits = () => sqlite.prepare('SELECT email, action, document_id, via FROM audit_log').all().map((r) => ({ ...r }));
   return { get, audits };

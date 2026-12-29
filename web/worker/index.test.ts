@@ -32,11 +32,14 @@ function fakeEnv(members: Record<string, string>, devEmail?: string): Env {
 const ctx = {} as ExecutionContext;
 const get = (env: Env, path: string, init?: RequestInit) => handle(new Request(`${HOST}${path}`, init), env, ctx);
 
-test('without a verified identity every path is denied, assets included', async () => {
+test('without a verified identity pages redirect to /login/ and API/assets return 401', async () => {
   const env = fakeEnv({ 'founder@example.test': 'owner' });
-  for (const path of ['/', '/api/me', '/_astro/app.js', '/files/abc']) {
+  const page = await get(env, '/');
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get('Location'), `${HOST}/login/`);
+  for (const path of ['/api/me', '/_astro/app.js', '/files/abc']) {
     const res = await get(env, path);
-    assert.equal(res.status, 403, path);
+    assert.equal(res.status, 401, path);
     assert.doesNotMatch(await res.text(), /APP-SHELL/, `${path} must not serve the app`);
   }
 });
@@ -200,7 +203,7 @@ test('paths near the front door still need a verified member', async () => {
   const env = fakeEnv({ 'founder@example.test': 'owner' });
   for (const path of ['/welcomex', '/welcome/missing', '/Welcome/', '/welcome/%2e%2e/api/me', '/welcome/../api/me']) {
     const res = await get(env, path);
-    assert.equal(res.status, 403, path);
+    assert.equal(res.status, path.includes('/api/') ? 401 : 302, path);
     assert.doesNotMatch(await res.text(), /APP-SHELL/, `${path} must not serve the app`);
   }
 });
@@ -217,8 +220,8 @@ test('/connect sends a member to Connect AI on legallas-mcp, and only after Acce
     }
   }
   const signedOut = await get(fakeEnv({ 'm@example.test': 'owner' }), '/connect');
-  assert.equal(signedOut.status, 403);
-  assert.equal(signedOut.headers.get('Location'), null);
+  assert.equal(signedOut.status, 302);
+  assert.equal(signedOut.headers.get('Location'), `${HOST}/login/?next=%2Fconnect`);
   const stranger = await get(fakeEnv({}, 'stranger@example.test'), '/connect/');
   assert.equal(stranger.status, 403);
   assert.equal(stranger.headers.get('Location'), null);
@@ -229,7 +232,7 @@ test('the 403 page uses only the front door stylesheet, never the room bundle', 
   const res = await get(fakeEnv({}, 'stranger@example.test'), '/');
   const html = await res.text();
   assert.match(html, /<link rel="stylesheet" href="\/welcome\/door\.css">/);
-  assert.match(html, /href="\/cdn-cgi\/access\/logout"/);
+  assert.match(html, /action="\/api\/auth\/logout"/);
   assert.doesNotMatch(html, /\/_astro\//);
   assert.doesNotMatch(html, /<script|style=/);
 });

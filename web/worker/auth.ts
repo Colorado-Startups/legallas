@@ -1,139 +1,164 @@
 // SPDX-License-Identifier: Apache-2.0
-// Two locks: Cloudflare Access proves who you are (a signed JWT), the members table decides whether
-// you are allowed in. Both must pass on every request, including static files.
-//
-// Why not ctx.access: Cloudflare does not pass ctx.access to Workers that serve static assets, so the
-// Worker verifies the Cf-Access-Jwt-Assertion header itself against the team's public keys.
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+// Two locks: self-hosted post-quantum authentication (cs_session in D1, worker/pq-auth.ts) proves
+// who you are, and the members / room_members tables decide whether you are allowed in.
+// Both must pass on every request, including static files outside PUBLIC_PATHS.
+// Sync endpoints (/api/sync/*) accept only scoped bearer tokens (lgsync_...), never person cookies.
+import {
+  readCookie,
+  sha256Hex,
+} from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
 import { normalizeEmail } from './email.ts';
 import type { Env, Member, Role } from './env.ts';
-import { hasSecondFactor } from './mfa.ts';
+import {
+  inspectRoomPqSession,
+  PQ_SESSION_COOKIE,
+  type AuthorizedPrincipal,
+  type SessionMfaMethod,
+} from './pq-auth.ts';
 
-type AuthEnv = Pick<Env, 'TEAM_DOMAIN' | 'ACCESS_AUD' | 'ALLOW_DEV_IDENTITY' | 'DEV_IDENTITY_EMAIL'>;
+type RoomAuthEnv = Pick<Env, 'DB' | 'ROOMS_ENABLED' | 'REQUIRE_MFA' | 'ALLOW_DEV_IDENTITY' | 'DEV_IDENTITY_EMAIL'>;
+type SyncAuthEnv = Pick<Env, 'DB' | 'ALLOW_DEV_IDENTITY' | 'DEV_SYNC_CLIENT_ID'>;
 
 /** Hosts where local-only switches (the dev identity, ASK_MOCK) may take effect. */
 export const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-// One key set per team domain per isolate; jose caches and refreshes the keys itself.
-const keySets = new Map<string, JWTVerifyGetKey>();
-
-function accessKeys(teamDomain: string): JWTVerifyGetKey {
-  let keys = keySets.get(teamDomain);
-  if (!keys) {
-    keys = createRemoteJWKSet(new URL('/cdn-cgi/access/certs', teamDomain));
-    keySets.set(teamDomain, keys);
-  }
-  return keys;
-}
+/** Prefix for scoped laptop sync bearer tokens. */
+export const SYNC_TOKEN_PREFIX = 'lgsync_';
+const SYNC_TOKEN_PATTERN = /^lgsync_[A-Za-z0-9_-]{24,240}$/;
+const CLIENT_ID = /^[A-Za-z0-9._-]{1,128}$/;
+const COUNTRY = /^[A-Z]{2}$/;
 
 /**
- * What the gate learns from a verified Access token. `sub` and `iat` identify the Access session
- * (a new login issues a new token, so a new `iat`); `country` is where the user authenticated from.
- * Only `email` is guaranteed: the others are null when the token lacks them, and always for the
- * localhost dev identity. `secondFactor` says whether the token's `amr` claim names a second factor (mfa.ts); it is
- * null only for the dev identity, which has no token, so REQUIRE_MFA never refuses it.
+ * What the room gate learns from a verified post-quantum session (or localhost dev identity).
+ * `sub` and `iat` identify the session for sign-in alerts (`signins.ts`). Only `email` is guaranteed:
+ * the localhost dev identity carries nulls so REQUIRE_MFA never blocks local dev and it logs no sign-in.
  */
-export interface AccessIdentity {
+export interface RoomIdentity {
   email: string;
   sub: string | null;
   iat: number | null;
   country: string | null;
   secondFactor: boolean | null;
+  memberId: string | null;
+  sessionMfaMethod: SessionMfaMethod | null;
+  mfaVerifiedAt: string | null;
+  principal: AuthorizedPrincipal | null;
 }
 
-const COUNTRY = /^[A-Z]{2}$/;
-const MAX_SUB = 128;
+/** Discriminated verification outcome for room requests. */
+export type RoomIdentityResult =
+  | { status: 'unauthenticated' }
+  | { status: 'not_invited'; memberId: string; email: string }
+  | { status: 'mfa_required'; identity: RoomIdentity }
+  | { status: 'authenticated'; identity: RoomIdentity };
+
+function countryOf(request: Request): string | null {
+  const raw = (request as Request & { cf?: { country?: unknown } }).cf?.country;
+  return typeof raw === 'string' && COUNTRY.test(raw) ? raw : null;
+}
+
+function toRoomIdentity(
+  request: Request,
+  session: {
+    memberId: string;
+    email: string;
+    sessionCreatedAt: string;
+    sessionMfaMethod: SessionMfaMethod | null;
+    mfaVerifiedAt: string | null;
+    principal: AuthorizedPrincipal;
+  },
+): RoomIdentity {
+  const parsedCreated = Date.parse(session.sessionCreatedAt);
+  return {
+    email: session.email,
+    sub: session.memberId,
+    iat: Number.isFinite(parsedCreated) ? Math.floor(parsedCreated / 1000) : null,
+    country: countryOf(request),
+    secondFactor: session.sessionMfaMethod !== null && session.mfaVerifiedAt !== null,
+    memberId: session.memberId,
+    sessionMfaMethod: session.sessionMfaMethod,
+    mfaVerifiedAt: session.mfaVerifiedAt,
+    principal: session.principal,
+  };
+}
 
 /**
- * The caller's verified identity, or null. Fails closed: missing config, a missing, unsigned, forged,
- * expired or wrong-audience token, or a token without an email all return null. `getKey` exists for tests.
+ * Verifies the caller's room identity from the host-only `cs_session` cookie (or localhost dev
+ * identity when `ALLOW_DEV_IDENTITY === "1"`). Fails closed on missing, expired, unverified, or
+ * uninvited sessions, and distinguishes pre-MFA sessions when `mfaRequired(env)` is true.
  */
-export async function verifyAccessIdentity(
+export async function verifyRoomIdentity(
   request: Request,
-  env: AuthEnv,
-  getKey?: JWTVerifyGetKey,
-): Promise<AccessIdentity | null> {
+  env: RoomAuthEnv,
+  now: Date = new Date(),
+): Promise<RoomIdentityResult> {
   const { hostname } = new URL(request.url);
   if (env.ALLOW_DEV_IDENTITY === '1' && LOCAL_HOSTS.has(hostname)) {
     const email = normalizeEmail(env.DEV_IDENTITY_EMAIL);
-    // No token, so no Access session: the dev identity never counts as a sign-in.
-    return email ? { email, sub: null, iat: null, country: null, secondFactor: null } : null;
-  }
-
-  const teamDomain = env.TEAM_DOMAIN?.trim().replace(/\/+$/, '');
-  const audiences = (env.ACCESS_AUD ?? '').split(',').map((aud) => aud.trim()).filter(Boolean);
-  if (!teamDomain || audiences.length === 0) return null;
-
-  const token = request.headers.get('Cf-Access-Jwt-Assertion');
-  if (!token) return null;
-
-  try {
-    const { payload } = await jwtVerify(token, getKey ?? accessKeys(teamDomain), {
-      issuer: teamDomain,
-      audience: audiences,
-      algorithms: ['RS256'],
-      requiredClaims: ['exp', 'iat', 'email'],
-      clockTolerance: 5,
-    });
-    const email = normalizeEmail(payload.email);
-    if (!email) return null;
-    const { sub, iat, country, amr } = payload;
+    if (!email) return { status: 'unauthenticated' };
     return {
-      email,
-      sub: typeof sub === 'string' && sub.length > 0 && sub.length <= MAX_SUB ? sub : null,
-      iat: Number.isSafeInteger(iat) ? (iat as number) : null,
-      country: typeof country === 'string' && COUNTRY.test(country) ? country : null,
-      secondFactor: hasSecondFactor(amr),
+      status: 'authenticated',
+      identity: {
+        email,
+        sub: null,
+        iat: null,
+        country: null,
+        secondFactor: null,
+        memberId: null,
+        sessionMfaMethod: null,
+        mfaVerifiedAt: null,
+        principal: null,
+      },
     };
-  } catch {
-    return null;
   }
+
+  const inspected = await inspectRoomPqSession(request, env, now);
+  if (inspected.status === 'unauthenticated' || inspected.status === 'not_invited') {
+    return inspected;
+  }
+  const identity = toRoomIdentity(request, inspected.session);
+  return inspected.status === 'mfa_required'
+    ? { status: 'mfa_required', identity }
+    : { status: 'authenticated', identity };
 }
 
-type SyncAuthEnv = Pick<Env, 'TEAM_DOMAIN' | 'SYNC_ACCESS_AUD' | 'ALLOW_DEV_IDENTITY' | 'DEV_SYNC_CLIENT_ID'>;
-
-const CLIENT_ID = /^[A-Za-z0-9._-]{1,128}$/;
+/** SHA-256 hex digest of a raw scoped sync bearer token for storage in `sync_tokens.token_hash`. */
+export async function hashSyncBearerToken(rawToken: string): Promise<string> {
+  return sha256Hex(rawToken);
+}
 
 /**
- * The Client ID of the Access service token behind this request, or null. The sync endpoints' check, kept apart from
- * verifyAccessIdentity, which refuses every service token because it requires an email. Fails closed the same way, and:
- * the audience is SYNC_ACCESS_AUD alone, and a token that names a person (an email, or a `sub` that is not empty) is
- * refused, so no one's sign-in reaches sync. Access says a service token carries its Client ID as `common_name`, `sub`
- * empty and `type` "app". `getKey` exists for tests.
+ * Verifies a scoped sync bearer token (`Authorization: Bearer lgsync_...`) for `/api/sync/*`.
+ * Always rejects requests carrying a person's `cs_session` cookie, missing/malformed tokens,
+ * revoked rows, wrong scope, or tokens whose owner is no longer a room owner.
  */
-export async function verifySyncToken(request: Request, env: SyncAuthEnv, getKey?: JWTVerifyGetKey): Promise<string | null> {
+export async function verifySyncToken(request: Request, env: SyncAuthEnv): Promise<string | null> {
+  if (readCookie(request, PQ_SESSION_COOKIE) !== null) return null;
+
   const { hostname } = new URL(request.url);
   if (env.ALLOW_DEV_IDENTITY === '1' && LOCAL_HOSTS.has(hostname)) {
     const id = env.DEV_SYNC_CLIENT_ID ?? '';
     return CLIENT_ID.test(id) ? id : null;
   }
 
-  const teamDomain = env.TEAM_DOMAIN?.trim().replace(/\/+$/, '');
-  const audience = env.SYNC_ACCESS_AUD?.trim();
-  if (!teamDomain || !audience) return null;
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader) return null;
+  const match = /^Bearer (lgsync_[A-Za-z0-9_-]{24,240})$/.exec(authHeader.trim());
+  if (!match) return null;
+  const token = match[1]!;
+  if (!SYNC_TOKEN_PATTERN.test(token)) return null;
 
-  const token = request.headers.get('Cf-Access-Jwt-Assertion');
-  if (!token) return null;
-
-  try {
-    const { payload } = await jwtVerify(token, getKey ?? accessKeys(teamDomain), {
-      issuer: teamDomain,
-      audience,
-      algorithms: ['RS256'],
-      requiredClaims: ['exp', 'iat', 'common_name'],
-      clockTolerance: 5,
-    });
-    if (payload.email !== undefined || (payload.sub ?? '') !== '' || payload.type !== 'app') return null;
-    const { common_name: id } = payload;
-    return typeof id === 'string' && CLIENT_ID.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The caller's verified, normalized email, or null. See verifyAccessIdentity. */
-export async function verifyAccess(request: Request, env: AuthEnv, getKey?: JWTVerifyGetKey): Promise<string | null> {
-  return (await verifyAccessIdentity(request, env, getKey))?.email ?? null;
+  const tokenHash = await hashSyncBearerToken(token);
+  const row = await env.DB.prepare(
+    `SELECT t.client_id AS client_id
+     FROM sync_tokens t
+     JOIN members m ON m.email = t.owner_email
+     WHERE t.token_hash = ?1 AND t.scope = 'sync' AND t.revoked_at IS NULL AND m.role = 'owner'`,
+  )
+    .bind(tokenHash)
+    .first<{ client_id: string }>();
+  if (!row || !CLIENT_ID.test(row.client_id)) return null;
+  return row.client_id;
 }
 
 /**

@@ -1,23 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 // legallas-web's gate and router: the core room. run_worker_first is true, so this runs for every request, static
-// files included. Order: serve the front door's few public files (public.ts), verify the Access JWT, require a second
-// factor in it when REQUIRE_MFA is "1" (mfa.ts), require a member row, note a new sign-in, check write origin, then route
-// or serve assets. With ROOMS_ENABLED, someone with no member
-// row but an active deal-room invitation goes to the guest routes instead (routes/rooms.ts), never to assets. With
-// SYNC_ENDPOINTS, /api/sync/ goes to its own check for a laptop's service token (routes/sync.ts), never to anyone else.
-// Feature modules never see an unauthenticated request; only the static files in PUBLIC_PATHS do.
-// The core's own routes are listed here; packages add theirs through extensions.ts (pro: worker/index.ts, which adds
-// Ask, the research chat, the case manifest and the visual binder), so every added route sits behind the same gate.
-// This file must never import cloudflare:workers or agents: tests load it under plain Node, and the Worker entries
-// export the Durable Object class instead (worker/config.test.ts). Its default export is a whole Worker, the core alone.
-import type { JWTVerifyGetKey } from 'jose';
-import { findMember, verifyAccessIdentity, verifySyncToken } from './auth.ts';
+// files included. Order: check hybrid PQ edge TLS, serve the front door's public files (public.ts), handle
+// self-hosted post-quantum auth routes (/api/auth/*, /logout), handle scoped sync bearer token routes
+// (/api/sync/*), verify the cs_session cookie (auth.ts), enforce per-session MFA when REQUIRE_MFA is "1"
+// (mfa.ts), require an invited member or active room guest, note a new sign-in, check write origin, then route
+// or serve assets. Feature modules never see an unauthenticated request.
+// This file must never import cloudflare:workers or agents: tests load it under plain Node.
+import { findMember, verifyRoomIdentity, verifySyncToken } from './auth.ts';
+import { checklistEnabled, type ChecklistSetting } from './checklist.ts';
 import type { Env } from './env.ts';
 import { extensionRoutes, roomMark } from './extensions.ts';
 import { withSecurityHeaders } from './headers.ts';
 import { errorJson, isSameOriginWrite, isWrite } from './http.ts';
-import { enrollUrl, lacksSecondFactor } from './mfa.ts';
+import { noticeGate } from './notice-gate.ts';
+import { checkPqEdgeTls } from './pq-auth.ts';
+import { proposalsEnabled, type ProposalSetting } from './proposals.ts';
+import { isPublicPath, servePublic } from './public.ts';
+import { redirectFor } from './redirects.ts';
+import { roomNamesOf } from './room-names.ts';
+import { servePage } from './room-shape.ts';
+import { findRoomGuest, roomsEnabled } from './rooms.ts';
 import { matchRoute, type Route } from './router.ts';
+import { routes as adventureAssetRoutes } from './routes/adventure-assets.ts';
+import { routes as changesetRoutes } from './routes/changesets.ts';
 import { routes as checkRoutes } from './routes/checks.ts';
 import { routes as checklistRoutes } from './routes/checklist.ts';
 import { routes as commentRoutes } from './routes/comments.ts';
@@ -25,25 +30,16 @@ import { routes as dataroomRoutes } from './routes/dataroom.ts';
 import { routes as entityMatrixRoutes } from './routes/entity-matrix.ts';
 import { routes as fileRoutes } from './routes/files.ts';
 import { routes as holdRoutes } from './routes/hold.ts';
-import { routes as meRoutes } from './routes/me.ts';
-import { routes as changesetRoutes } from './routes/changesets.ts';
-import { routes as proposalRoutes } from './routes/proposals.ts';
-import { routes as profileRoutes } from './routes/profile.ts';
-import { routes as questRoutes } from './routes/quests.ts';
-import { routes as setupRoutes } from './routes/setup.ts';
-import { routes as adventureAssetRoutes } from './routes/adventure-assets.ts';
-import { routes as versionRoutes } from './routes/versions.ts';
 import { routes as litigationRoutes } from './routes/litigation.ts';
-import { checklistEnabled, type ChecklistSetting } from './checklist.ts';
-import { proposalsEnabled, type ProposalSetting } from './proposals.ts';
-import { noticeGate } from './notice-gate.ts';
-import { isPublicPath, servePublic } from './public.ts';
-import { redirectFor } from './redirects.ts';
-import { roomNamesOf } from './room-names.ts';
-import { servePage } from './room-shape.ts';
-import { findRoomGuest, roomsEnabled } from './rooms.ts';
+import { routes as meRoutes } from './routes/me.ts';
+import { handleAuthRoute, isAuthRoute, type PqAuthRouteOptions } from './routes/pq-auth.ts';
+import { routes as profileRoutes } from './routes/profile.ts';
+import { routes as proposalRoutes } from './routes/proposals.ts';
+import { routes as questRoutes } from './routes/quests.ts';
 import { escapeHtml, handleGuest, OWNER_ROOM_ROUTES } from './routes/rooms.ts';
+import { routes as setupRoutes } from './routes/setup.ts';
 import { handleSync } from './routes/sync.ts';
+import { routes as versionRoutes } from './routes/versions.ts';
 import { trackSignIn } from './signins.ts';
 import { isSyncPath, syncEnabled } from './sync.ts';
 
@@ -53,8 +49,7 @@ export const CORE_ROUTES: readonly Route[] = [...meRoutes, ...fileRoutes, ...com
 /**
  * Every route the room serves: the core's, then the ones packages added (extensions.ts), read per request, then the
  * proposals routes only while the room's PROPOSALS_ENABLED is "1" (worker/proposals.ts), and the checklist's only while
- * its CHECKLIST_ENABLED is "1" (worker/checklist.ts). Without `env`, or with a setting off, the table is exactly what it
- * was before that feature existed, so its paths answer like any unknown path.
+ * its CHECKLIST_ENABLED is "1" (worker/checklist.ts).
  */
 export function roomRoutes(env?: ProposalSetting & ChecklistSetting): readonly Route[] {
   const routes = [...CORE_ROUTES, ...extensionRoutes()];
@@ -62,9 +57,10 @@ export function roomRoutes(env?: ProposalSetting & ChecklistSetting): readonly R
   return [...routes, ...(proposalsEnabled(env) ? [...proposalRoutes, ...changesetRoutes] : []), ...(checklistEnabled(env) ? checklistRoutes : [])];
 }
 
+const SIGN_OUT_FORM = '<form method="post" action="/api/auth/logout"><button class="door-button" type="submit">Sign out</button></form>';
+
 // A refused person must not load the room's scripts or styles, so these pages use only the front door's public
-// stylesheet (/welcome/door.css) and the room's mark inline (extensions.ts roomMark). The title is the room's instance
-// name (room-names.ts), which allows no markup characters. `main` is trusted markup: callers escape what they put in it.
+// stylesheet (/welcome/door.css) and the room's mark inline (extensions.ts roomMark).
 function doorPage(env: Pick<Env, 'INSTANCE_NAME'>, main: string): Response {
   const body =
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
@@ -73,13 +69,14 @@ function doorPage(env: Pick<Env, 'INSTANCE_NAME'>, main: string): Response {
     '<link rel="icon" href="/welcome/favicon.svg" type="image/svg+xml">' +
     `<link rel="stylesheet" href="/welcome/door.css"><title>${escapeHtml(roomNamesOf(env).instanceName)}</title></head>` +
     `<body><main class="door door-compact">${roomMark()(false)}${main}</main></body></html>`;
-  return withSecurityHeaders(
+  const response = withSecurityHeaders(
     new Response(body, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
     'page',
   );
+  // Keep Origin intact on the same-origin POST /api/auth/logout form submit.
+  response.headers.set('Referrer-Policy', 'same-origin');
+  return response;
 }
-
-const SIGN_OUT = '<a class="door-button" href="/cdn-cgi/access/logout">Sign out</a>';
 
 // A signed-in non-member. Same words as /welcome/denied/.
 function denied(env: Pick<Env, 'INSTANCE_NAME'>): Response {
@@ -88,57 +85,138 @@ function denied(env: Pick<Env, 'INSTANCE_NAME'>): Response {
     '<h1 class="door-title door-title-small">This room is private.</h1>' +
       '<p class="door-lede">If you were invited, ask the person who invited you ' +
       'to add the email address you signed in with.</p>' +
-      `<hr class="door-rule">${SIGN_OUT}`,
+      `<hr class="door-rule">${SIGN_OUT_FORM}`,
   );
 }
 
-const ATTRIBUTE_ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;', "'": '&#39;' };
-
 /**
- * A sign-in with no second factor while REQUIRE_MFA is on (mfa.ts): how to add one, then sign in again, since the
- * session that was refused stays without one until it ends. The link is Cloudflare's enrollment page on TEAM_DOMAIN.
+ * A session without per-session strong-factor proof while REQUIRE_MFA is "1" (worker/mfa.ts).
+ * Links to self-hosted /security/ to enroll or verify a passkey, authenticator app code, or recovery code.
  */
-function secondStepNeeded(env: Pick<Env, 'INSTANCE_NAME' | 'TEAM_DOMAIN'>): Response {
-  const enroll = enrollUrl(env.TEAM_DOMAIN);
-  const add = enroll ? `<a class="door-button" href="${enroll.replace(/[&"<>']/g, (c) => ATTRIBUTE_ESCAPES[c]!)}">Add a sign-in step</a> ` : '';
+function secondStepNeeded(env: Pick<Env, 'INSTANCE_NAME'>): Response {
   return doorPage(
     env,
     '<h1 class="door-title door-title-small">Add a second sign-in step.</h1>' +
-      '<p class="door-lede">This room asks for a security key, authenticator app code, Touch ID, Face ID or Windows Hello as well as the emailed code. ' +
-      'Add a second sign-in step, then sign out and sign in again.</p>' +
-      `<hr class="door-rule">${add}${SIGN_OUT}`,
+      '<p class="door-lede">This room asks for a passkey, security key, authenticator app code, or recovery code ' +
+      'as well as your email sign-in link. Open Security to enroll or verify a second step, or sign out and sign in again.</p>' +
+      `<hr class="door-rule"><a class="door-button" href="/security/">Open Security</a> ${SIGN_OUT_FORM}`,
   );
 }
 
-/** `getKey` exists for tests (a locally signed Access token); production uses the team's keys. */
-export async function handle(request: Request, env: Env, ctx: ExecutionContext, getKey?: JWTVerifyGetKey): Promise<Response> {
+function isApiOrAssetPath(pathname: string): boolean {
+  return pathname.startsWith('/api/') || pathname.startsWith('/files/') || pathname.startsWith('/_astro/');
+}
+
+function isSecurityPage(pathname: string): boolean {
+  return pathname === '/security' || pathname === '/security/';
+}
+
+function loginRedirect(url: URL): Response {
+  const target = new URL('/login/', url.origin);
+  if (url.pathname !== '/' || url.search) {
+    target.searchParams.set('next', `${url.pathname}${url.search}`);
+  }
+  return withSecurityHeaders(Response.redirect(target.href, 302), 'page');
+}
+
+/** `authOpts` exists for tests (clock, email dispatch, OIDC fetch). */
+export async function handle(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  authOpts?: PqAuthRouteOptions,
+): Promise<Response> {
   const url = new URL(request.url);
+
+  const tlsMode = env.PQ_TLS_MODE === 'enforce' ? 'enforce' : 'observe';
+  const tls = checkPqEdgeTls(request, { mode: tlsMode });
+  if (!tls.allowed && tls.response) {
+    return withSecurityHeaders(tls.response, 'api');
+  }
 
   // The front door's static files, before any identity check (public.ts holds the exact list).
   if (isPublicPath(url.pathname)) return servePublic(request, env, url.pathname);
 
-  // The laptop's sync endpoints have their own check (routes/sync.ts): a service token, never a person. Off, unset
-  // included, these paths go through the gate below and answer like any unknown path; a service token passes nothing else.
-  if (syncEnabled(env) && isSyncPath(url.pathname)) {
-    return withSecurityHeaders(await handleSync(request, env, url, await verifySyncToken(request, env, getKey)), 'api');
+  // Self-hosted post-quantum authentication endpoints (/api/auth/* and /logout).
+  if (isAuthRoute(url.pathname)) {
+    const kind = url.pathname === '/logout' ? 'page' : 'api';
+    const response = withSecurityHeaders(await handleAuthRoute(request, env, ctx, url, authOpts), kind);
+    if (url.pathname === '/logout') response.headers.set('Referrer-Policy', 'same-origin');
+    return response;
   }
 
-  const identity = await verifyAccessIdentity(request, env, getKey);
-  if (!identity) return denied(env);
-  // REQUIRE_MFA (mfa.ts): before any lookup, so a sign-in with no second factor reaches nothing, guests included, and
-  // counts as no sign-in. The localhost dev identity is never refused.
-  if (lacksSecondFactor(identity, env)) return secondStepNeeded(env);
-  const member = await findMember(env.DB, identity.email);
+  // The laptop's sync endpoints accept only scoped sync bearer tokens (routes/sync.ts), never person cookies.
+  if (syncEnabled(env) && isSyncPath(url.pathname)) {
+    return withSecurityHeaders(await handleSync(request, env, url, await verifySyncToken(request, env)), 'api');
+  }
+
+  const now = authOpts?.now?.() ?? new Date();
+  const auth = await verifyRoomIdentity(request, env, now);
+  if (auth.status === 'unauthenticated') {
+    if ((request.method === 'GET' || request.method === 'HEAD') && !isApiOrAssetPath(url.pathname)) {
+      return loginRedirect(url);
+    }
+    return withSecurityHeaders(errorJson('unauthorized', 401), 'api');
+  }
+
+  if (auth.status === 'not_invited') {
+    return isApiOrAssetPath(url.pathname)
+      ? withSecurityHeaders(errorJson('forbidden', 403), 'api')
+      : denied(env);
+  }
+
+  // /security/ is reachable by any authenticated, invited session (including pre-MFA sessions) so users can enroll
+  // or verify a passkey/TOTP factor. It loads standalone /security/* assets and never touches /_astro/ or room data.
+  if (isSecurityPage(url.pathname)) {
+    if (auth.identity.principal === null) {
+      const invited =
+        (await findMember(env.DB, auth.identity.email)) ??
+        (roomsEnabled(env) ? await findRoomGuest(env.DB, auth.identity.email, now) : null);
+      if (!invited) return denied(env);
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      const refused = errorJson('method_not_allowed', 405);
+      refused.headers.set('Allow', 'GET, HEAD');
+      return withSecurityHeaders(refused, 'api');
+    }
+    if (url.pathname === '/security') {
+      return withSecurityHeaders(Response.redirect(new URL('/security/', url.origin).href, 301), 'page');
+    }
+    return withSecurityHeaders(await env.ASSETS.fetch(request), 'page');
+  }
+
+  // REQUIRE_MFA (mfa.ts): before any room lookup or sign-in record, so a pre-MFA session reaches nothing else.
+  if (auth.status === 'mfa_required') {
+    return isApiOrAssetPath(url.pathname)
+      ? withSecurityHeaders(errorJson('mfa_required', 403), 'api')
+      : secondStepNeeded(env);
+  }
+
+  const { identity } = auth;
+  const member =
+    identity.principal?.kind === 'member'
+      ? identity.principal.member
+      : identity.principal === null
+        ? await findMember(env.DB, identity.email)
+        : null;
   if (!member) {
     // Deal and matter rooms (rooms.ts): with ROOMS_ENABLED, someone invited to a room reaches that room's guest routes
     // and nothing else. Off, or with no active invitation, they are refused exactly like a stranger.
-    const now = new Date();
-    const guest = roomsEnabled(env) ? await findRoomGuest(env.DB, identity.email, now) : null;
-    if (!guest) return denied(env);
+    const guest =
+      identity.principal?.kind === 'guest'
+        ? identity.principal.guest
+        : identity.principal === null && roomsEnabled(env)
+          ? await findRoomGuest(env.DB, identity.email, now)
+          : null;
+    if (!guest) {
+      return isApiOrAssetPath(url.pathname)
+        ? withSecurityHeaders(errorJson('forbidden', 403), 'api')
+        : denied(env);
+    }
     trackSignIn(env, ctx, identity, request);
     return handleGuest(request, env, ctx, url, guest, now);
   }
-  // A member's first request in a new Access session emails the owner (after the response; see signins.ts).
+  // A member's first request in a new session emails the owner (after the response; see signins.ts).
   trackSignIn(env, ctx, identity, request);
 
   if (isWrite(request.method) && !isSameOriginWrite(request)) {

@@ -346,8 +346,11 @@ async function home(c: GuestContext): Promise<Response> {
     `<body><main class="door door-compact">${roomMark()(false)}${notice}${connect}` +
     `${sections.join('<hr class="door-rule">')}<hr class="door-rule">` +
     `<p class="door-help" data-contact>Questions about this room: <a href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a></p>` +
-    '<hr class="door-rule"><a class="door-button" href="/cdn-cgi/access/logout">Sign out</a></main></body></html>';
-  return withSecurityHeaders(new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }), 'page');
+    '<hr class="door-rule"><form method="post" action="/api/auth/logout"><button class="door-button" type="submit">Sign out</button></form></main></body></html>';
+  const response = withSecurityHeaders(new Response(body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }), 'page');
+  // Keep Origin intact on the same-origin POST /api/auth/logout form submit.
+  response.headers.set('Referrer-Policy', 'same-origin');
+  return response;
 }
 
 /**
