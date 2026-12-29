@@ -25,7 +25,7 @@ import {
   verifyKeys,
   verifyKeysJson,
 } from './oauth-fakes.ts';
-import { handleHandoff, MCP_AUTH_COOKIE, parseMcpVerifyKeys } from './pq-handoff.ts';
+import { handleHandoff, MCP_AUTH_COOKIE, MCP_HANDOFF_GET_MIN_REMAINING_SECONDS, MCP_HANDOFF_SESSION_TTL_SECONDS, parseMcpVerifyKeys } from './pq-handoff.ts';
 import type { Env } from '../worker/env.ts';
 import { PQ_SESSION_COOKIE, revokeMemberPqSessions, type SessionMfaMethod } from '../worker/pq-auth.ts';
 import { handle as handleWeb } from '../worker/room.ts';
@@ -69,12 +69,13 @@ async function sharedRoom(overrides: { web?: Record<string, unknown>; mcp?: Reco
       .run(memberId, email, nowIso, nowIso, nowIso);
     const row = sqlite.prepare('SELECT id FROM community_members WHERE email = ?').get(email) as { id: string };
     const raw = `${randomUUID()}${randomUUID()}`;
+    const tokenHash = await sha256Hex(raw);
     sqlite
       .prepare(
         'INSERT INTO member_sessions (token_hash, member_id, created_at, expires_at, last_seen_at, session_mfa_method, mfa_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(await sha256Hex(raw), row.id, nowIso, futureIso, nowIso, mfaMethod, mfaMethod ? nowIso : null);
-    return { memberId: row.id, cookie: `${PQ_SESSION_COOKIE}=${raw}` };
+      .run(tokenHash, row.id, nowIso, futureIso, nowIso, mfaMethod, mfaMethod ? nowIso : null);
+    return { memberId: row.id, tokenHash, cookie: `${PQ_SESSION_COOKIE}=${raw}` };
   };
 
   return { db, sqlite, oauth, webEnv, mcpEnv, ctx, now, issueWebSession };
@@ -268,9 +269,9 @@ test('POST /handoff rejects missing/wrong Origin, open redirects, non-POST metho
   const getRes = await handleHandoff(new Request(`${MCP_ORIGIN}/handoff`, { method: 'GET' }), mcpEnv, { verifyKeys, now });
   assert.equal(getRes.status, 405);
 
-  const valid = await handoffToken(COUNSEL, { mfaVerified: true });
+  const valid = await handoffToken(COUNSEL, { mfaVerified: true, sessionTokenHash: 'a'.repeat(64) });
   for (const origin of [null, 'https://evil.example', MCP_ORIGIN]) {
-    const headers = origin ? { origin } : {};
+    const headers: Record<string, string> = origin ? { origin } : {};
     const badOrigin = await handleHandoff(
       new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', headers, body: new URLSearchParams({ assertion: valid, return_to: '/connections' }) }),
       mcpEnv,
@@ -293,6 +294,147 @@ test('POST /handoff rejects missing/wrong Origin, open redirects, non-POST metho
     { verifyKeys, now },
   );
   assert.equal(noSession.status, 403);
+});
+
+test('single-device logout revokes only that device MCP cookie even when another session stays active', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { sqlite, webEnv, mcpEnv, ctx, now, issueWebSession } = await sharedRoom({
+    web: { REQUIRE_MFA: '1' },
+    mcp: { REQUIRE_MFA: '1' },
+  });
+  const deviceA = await issueWebSession(COUNSEL, 'passkey');
+  const deviceB = await issueWebSession(COUNSEL, 'passkey');
+  assert.notEqual(deviceA.tokenHash, deviceB.tokenHash);
+
+  const webRes = await handleWeb(
+    new Request(`${ROOM_ORIGIN}/api/auth/mcp-handoff?return_to=${encodeURIComponent(AUTHORIZE)}`, {
+      headers: { cookie: deviceA.cookie },
+    }),
+    webEnv,
+    ctx,
+    { now: () => now },
+  );
+  const html = await webRes.text();
+  const handoffRes = await handleHandoff(
+    new Request(`${MCP_ORIGIN}/handoff`, {
+      method: 'POST',
+      headers: { origin: ROOM_ORIGIN },
+      body: new URLSearchParams({ assertion: extractHidden(html, 'assertion'), return_to: extractHidden(html, 'return_to') }),
+    }),
+    mcpEnv,
+    { verifyKeys, now },
+  );
+  assert.equal(handoffRes.status, 303);
+  const cookieA = extractSetCookie(handoffRes, MCP_AUTH_COOKIE);
+  assert.ok(cookieA);
+
+  // Logout device A only; device B remains active.
+  sqlite.prepare('DELETE FROM member_sessions WHERE token_hash = ?').run(deviceA.tokenHash);
+
+  const getRes = await handleAuthorize(
+    new Request(`${MCP_ORIGIN}${AUTHORIZE}`, { headers: { cookie: cookieA } }),
+    mcpEnv,
+    { verifyKeys, now: () => now },
+  );
+  assert.equal(getRes.status, 302);
+  assert.match(getRes.headers.get('set-cookie') ?? '', /Max-Age=0/);
+
+  const postRes = await handleAuthorize(
+    new Request(`${MCP_ORIGIN}/authorize`, {
+      method: 'POST',
+      headers: { cookie: cookieA },
+      body: new URLSearchParams({ handle: 'h1', decision: 'approve' }),
+    }),
+    mcpEnv,
+    { verifyKeys, now: () => now },
+  );
+  assert.equal(postRes.status, 403);
+  assert.match(postRes.headers.get('set-cookie') ?? '', /Max-Age=0/);
+});
+
+test('concurrent POST /handoff replay allows at most one exchange atomically via D1', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { webEnv, mcpEnv, ctx, now, issueWebSession } = await sharedRoom();
+  const session = await issueWebSession(COUNSEL, 'passkey');
+  const webRes = await handleWeb(
+    new Request(`${ROOM_ORIGIN}/api/auth/mcp-handoff?return_to=${encodeURIComponent(AUTHORIZE)}`, {
+      headers: { cookie: session.cookie },
+    }),
+    webEnv,
+    ctx,
+    { now: () => now },
+  );
+  const html = await webRes.text();
+  const body = new URLSearchParams({ assertion: extractHidden(html, 'assertion'), return_to: extractHidden(html, 'return_to') });
+  const makeReq = () =>
+    new Request(`${MCP_ORIGIN}/handoff`, { method: 'POST', headers: { origin: ROOM_ORIGIN }, body });
+
+  const [r1, r2] = await Promise.all([
+    handleHandoff(makeReq(), mcpEnv, { verifyKeys, now }),
+    handleHandoff(makeReq(), mcpEnv, { verifyKeys, now }),
+  ]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [303, 403]);
+});
+
+test('near-expiry MCP cookie refreshes on GET while remaining valid for POST until expiry', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { webEnv, mcpEnv, ctx, now, issueWebSession } = await sharedRoom();
+  const session = await issueWebSession(COUNSEL, 'passkey');
+  const webRes = await handleWeb(
+    new Request(`${ROOM_ORIGIN}/api/auth/mcp-handoff?return_to=${encodeURIComponent(AUTHORIZE)}`, {
+      headers: { cookie: session.cookie },
+    }),
+    webEnv,
+    ctx,
+    { now: () => now },
+  );
+  const html = await webRes.text();
+  const handoffRes = await handleHandoff(
+    new Request(`${MCP_ORIGIN}/handoff`, {
+      method: 'POST',
+      headers: { origin: ROOM_ORIGIN },
+      body: new URLSearchParams({ assertion: extractHidden(html, 'assertion'), return_to: extractHidden(html, 'return_to') }),
+    }),
+    mcpEnv,
+    { verifyKeys, now },
+  );
+  const mcpCookie = extractSetCookie(handoffRes, MCP_AUTH_COOKIE)!;
+
+  // Advance clock so less than MCP_HANDOFF_GET_MIN_REMAINING_SECONDS remains.
+  const nearExpiry = new Date(now.getTime() + (MCP_HANDOFF_SESSION_TTL_SECONDS - MCP_HANDOFF_GET_MIN_REMAINING_SECONDS + 10) * 1000);
+  const getNearExpiry = await handleAuthorize(
+    new Request(`${MCP_ORIGIN}${AUTHORIZE}`, { headers: { cookie: mcpCookie } }),
+    mcpEnv,
+    { verifyKeys, now: () => nearExpiry },
+  );
+  assert.equal(getNearExpiry.status, 302);
+  assert.match(getNearExpiry.headers.get('set-cookie') ?? '', /Max-Age=0/);
+
+  // POST still succeeds while the cookie itself is unexpired.
+  const postNearExpiry = await handleAuthorize(
+    new Request(`${MCP_ORIGIN}/authorize`, {
+      method: 'POST',
+      headers: { cookie: mcpCookie },
+      body: new URLSearchParams({ handle: 'h1', decision: 'deny' }),
+    }),
+    mcpEnv,
+    { verifyKeys, now: () => nearExpiry },
+  );
+  assert.equal(postNearExpiry.status, 400); // passed auth gate, handle missing (not 403)
+
+  // Past expiry, POST fails closed with 403.
+  const expired = new Date(now.getTime() + (MCP_HANDOFF_SESSION_TTL_SECONDS + 5) * 1000);
+  const postExpired = await handleAuthorize(
+    new Request(`${MCP_ORIGIN}/authorize`, {
+      method: 'POST',
+      headers: { cookie: mcpCookie },
+      body: new URLSearchParams({ handle: 'h1', decision: 'approve' }),
+    }),
+    mcpEnv,
+    { verifyKeys, now: () => expired },
+  );
+  assert.equal(postExpired.status, 403);
 });
 
 test('parseMcpVerifyKeys supports JWKS JSON and kid:base64url rotation format, fails closed otherwise', async () => {

@@ -108,8 +108,9 @@ test('the redirect target page serves 200 and reading it consumes the secret', a
 test('a redirect off the allowlist creates nothing and logs only its host', async (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
   const oauth = fakeOAuth();
+  const env = fakeEnv(oauth);
   const request = await post(env, OWNER, { action: 'create', client_name: 'Other', redirect_uris: `${TEAMS}, https://evil.example/cb` });
-  assert.equal((await handleAdminClients(request, fakeEnv(oauth), deps)).status, 400);
+  assert.equal((await handleAdminClients(request, env, deps)).status, 400);
   assert.deepEqual(oauth.names(), []);
   assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [['mcp_redirect_refused', 'evil.example']]);
 });

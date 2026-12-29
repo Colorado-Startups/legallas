@@ -95,7 +95,7 @@ test('a signed-in non-member gets 403 on GET and POST', async () => {
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   assert.equal((await handleAuthorize(await signedRequest(authorizeUrl(), STRANGER, {}, env), env, deps)).status, 403);
-  const post = await signedRequest('/authorize', STRANGER, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }, env) });
+  const post = await signedRequest('/authorize', STRANGER, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env);
   assert.equal((await handleAuthorize(post, env, deps)).status, 403);
   assert.deepEqual(oauth.names(), []);
 });
@@ -107,7 +107,7 @@ test('a family row left from before migration 0010 cannot connect an AI app, on 
   const shown = await handleAuthorize(await signedRequest(authorizeUrl(), 'kin@example.test', {}, env), env, deps);
   assert.equal(shown.status, 403);
   assert.match(await shown.text(), /is not a member of the counsel room/);
-  const post = await signedRequest('/authorize', 'kin@example.test', { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }, env) });
+  const post = await signedRequest('/authorize', 'kin@example.test', { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env);
   assert.equal((await handleAuthorize(post, env, deps)).status, 403);
   assert.deepEqual(oauth.names(), []);
 });
@@ -304,7 +304,7 @@ test("an app's details that cannot be checked report a consent failure, on appro
   t.mock.method(oauth.helpers, 'describeConsent', async () => {
     throw cimd;
   });
-  const post = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }, env) });
+  const post = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env);
   assert.equal((await handleAuthorize(post, env, watching)).status, 502);
   assert.equal((await handleAuthorize(await signedRequest(authorizeUrl(), COUNSEL, {}, env), env, watching)).status, 502);
   const failure: SignInFailure = { where: 'consent', code: 'metadata_resolution_failed', host: 'claude.ai' };
@@ -410,9 +410,9 @@ test('a used or unknown handle gets the expired page', async () => {
   const oauth = fakeOAuth();
   const env = fakeEnv(oauth);
   assert.equal((await consent(env, oauth, COUNSEL, 'approve')).status, 302);
-  const again = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }, env) });
+  const again = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env);
   assert.equal((await handleAuthorize(again, env, deps)).status, 400);
-  const empty = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ decision: 'approve' }, env) });
+  const empty = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ decision: 'approve' }) }, env);
   assert.equal((await handleAuthorize(empty, env, deps)).status, 400);
 });
 
@@ -451,7 +451,7 @@ test('the error pages name the cause and send the lawyer back to their AI app', 
   assert.ok(stranger.includes('Ask the room owner to add it.'));
 
   assert.equal((await consent(env, oauth, COUNSEL, 'approve')).status, 302);
-  const again = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }, env) });
+  const again = await signedRequest('/authorize', COUNSEL, { method: 'POST', body: new URLSearchParams({ handle: 'h1', decision: 'approve' }) }, env);
   const expired = await (await handleAuthorize(again, env, deps)).text();
   assert.ok(expired.includes('<h1>This page has expired</h1>'));
   assert.ok(expired.includes('A sign-in page works once, for 10 minutes, in the browser that opened it. Go back to your AI app and choose Connect again.'));

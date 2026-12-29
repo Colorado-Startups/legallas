@@ -13,7 +13,7 @@ import {
   issueVerifiedMemberAssertionV2,
 } from '@colorado-startups/post-quantum-encrypted-logins/federation';
 import type { AuthRequest, ClientInfo, ConsentDescription } from '@cloudflare/workers-oauth-provider';
-import { MFA_VERIFIED_SCOPE } from '../worker/pq-auth.ts';
+import { MFA_VERIFIED_SCOPE, SESSION_ID_PREFIX_LEN, SESSION_ID_SCOPE_PREFIX } from '../worker/pq-auth.ts';
 import { testDb } from '../worker/sqlite-d1.ts';
 import { MCP_ORIGIN, MCP_RESOURCE, ROOM_ORIGIN, type McpEnv, type OAuthHelpersLike } from './contract.ts';
 import { HANDOFF_SESSION_PREFIX, MCP_AUTH_COOKIE, MCP_HANDOFF_SESSION_TTL_SECONDS } from './pq-handoff.ts';
@@ -41,6 +41,7 @@ export async function handoffToken(
     audience?: string;
     forged?: boolean;
     mfaVerified?: boolean;
+    sessionTokenHash?: string;
     scopes?: readonly string[];
     ttlSeconds?: number;
     nowSeconds?: number;
@@ -48,7 +49,11 @@ export async function handoffToken(
   } = {},
 ): Promise<string> {
   const privateKey = opts.forged ? otherKeys.privateKey : keys.privateKey;
-  const scopes = opts.scopes ?? (opts.mfaVerified ? ['mcp:authorize', MFA_VERIFIED_SCOPE] : ['mcp:authorize']);
+  const scopes = opts.scopes ?? [
+    'mcp:authorize',
+    ...(opts.mfaVerified ? [MFA_VERIFIED_SCOPE] : []),
+    ...(opts.sessionTokenHash ? [`${SESSION_ID_SCOPE_PREFIX}${opts.sessionTokenHash.slice(0, SESSION_ID_PREFIX_LEN)}`] : []),
+  ];
   return issueVerifiedMemberAssertionV2(
     {
       sub: opts.sub ?? `member:${email}`,
@@ -327,6 +332,7 @@ export async function issueTestMcpCookie(
     JSON.stringify({
       email,
       memberId,
+      sessionPrefix: sessionTokenHash.slice(0, SESSION_ID_PREFIX_LEN),
       secondFactor: mfaVerified,
       expiresAt: now.getTime() + MCP_HANDOFF_SESSION_TTL_SECONDS * 1000,
     }),

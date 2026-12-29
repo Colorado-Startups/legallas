@@ -53,6 +53,7 @@ const PINNED: Readonly<Record<string, string>> = {
   '0034_mcp_changesets.sql': '8bde2d3963615228324b38c7287dae5a0b3bf964b11b2b942ab4db7d9fdb90c8',
   '0035_pq_sign_in.sql': 'cf46df1eadd6ab9e514af5f4c18a7f3895a0e40220f0335736c2e9e0cdd8a1e2',
   '0036_sync_scopes.sql': '56bd2d30bcf44b446b12ccf4758c09c52fad8a080ce6a509673e094c55a8086d',
+  '0037_mcp_handoff_jti.sql': '8d87c8fd0d31d64cbe4f5e30c3831c9c6e0cc5f488d6421dfbdaec64f1069b21',
 };
 
 /** Rebuilt a table before this rule existed. Pinned above, so they can't change; no other migration may do it. */

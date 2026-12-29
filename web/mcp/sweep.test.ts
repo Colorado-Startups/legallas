@@ -332,12 +332,21 @@ test('sweepExpiredAuth prunes only expired/consumed PQ auth records and keeps ac
     .prepare('INSERT INTO member_webauthn_challenges (challenge_hash, member_id, ceremony, rp_id, expected_origin, require_post_quantum, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run('2'.repeat(64), memberId, 'authentication', 'room.example.test', 'https://room.example.test', 0, futureIso, null, pastIso);
 
+  sqlite
+    .prepare('INSERT INTO mcp_handoff_jtis (jti, expires_at) VALUES (?, ?)')
+    .run('jti-expired', pastIso);
+  sqlite
+    .prepare('INSERT INTO mcp_handoff_jtis (jti, expires_at) VALUES (?, ?)')
+    .run('jti-live', futureIso);
+
   const result = await sweepExpiredAuth(db, now);
   assert.equal(result.counts.member_sessions, 1);
   assert.equal(result.counts.member_auth_tokens, 2);
   assert.equal(result.counts.member_webauthn_challenges, 2);
+  assert.equal(result.handoffJtisDeleted, 1);
   assert.equal(result.totalDeleted, 5);
   assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM member_sessions').get() as { n: number }).n, 1);
   assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM member_auth_tokens').get() as { n: number }).n, 1);
   assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM member_webauthn_challenges').get() as { n: number }).n, 1);
+  assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM mcp_handoff_jtis').get() as { n: number }).n, 1);
 });

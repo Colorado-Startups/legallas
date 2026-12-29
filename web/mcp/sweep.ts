@@ -189,8 +189,17 @@ export async function sweepOrphanGrants(env: SweepEnv, audit: typeof aiAudit = a
 export async function sweepExpiredAuth(
   db: D1Database,
   now: Date = new Date(),
-): Promise<PruneExpiredAuthRecordsResult> {
+): Promise<PruneExpiredAuthRecordsResult & { handoffJtisDeleted: number }> {
   const result = await pruneExpiredAuthRecords(db as unknown as D1LikeDatabase, now);
-  console.log(JSON.stringify({ event: 'mcp.auth_prune', totalDeleted: result.totalDeleted, counts: result.counts }));
-  return result;
+  const jtiRes = await db.prepare('DELETE FROM mcp_handoff_jtis WHERE expires_at <= ?1').bind(now.toISOString()).run();
+  const handoffJtisDeleted = jtiRes.meta.changes ?? 0;
+  console.log(
+    JSON.stringify({
+      event: 'mcp.auth_prune',
+      totalDeleted: result.totalDeleted,
+      handoffJtisDeleted,
+      counts: result.counts,
+    }),
+  );
+  return { ...result, handoffJtisDeleted };
 }

@@ -21,6 +21,8 @@ import { mfaRequired } from '../worker/mfa.ts';
 import {
   MFA_VERIFIED_SCOPE,
   sanitizeMcpReturnTo,
+  SESSION_ID_PREFIX_LEN,
+  SESSION_ID_SCOPE_PREFIX,
   verifyMcpHandoffAssertion,
 } from '../worker/pq-auth.ts';
 import { findAiGuest } from '../worker/rooms.ts';
@@ -32,14 +34,16 @@ import { htmlResponse, renderMessage } from './pages/index.ts';
 export const MCP_AUTH_COOKIE = `__Host-${STORED_NAME}-mcp-auth`;
 /** Lifetime (seconds) of the exchanged MCP handoff session cookie. */
 export const MCP_HANDOFF_SESSION_TTL_SECONDS = 600;
+/** Minimum remaining cookie lifetime (seconds) required on gated GET before triggering a silent re-handoff. */
+export const MCP_HANDOFF_GET_MIN_REMAINING_SECONDS = 300;
 /** KV prefix for exchanged MCP handoff session records (value keyed by SHA-256 hex of cookie). */
 export const HANDOFF_SESSION_PREFIX = `${STORED_NAME}-mcp-auth:`;
 
-const HANDOFF_JTI_PREFIX = `${STORED_NAME}-handoff-jti:`;
 const HANDOFF_JTI_TTL_SECONDS = 120;
 const MAX_HANDOFF_BODY_BYTES = 16_384;
 const KID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const JTI_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+const SESSION_PREFIX_PATTERN = new RegExp(`^[0-9a-f]{${SESSION_ID_PREFIX_LEN}}$`);
 const COOKIE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const MAX_KEY_CACHE_ENTRIES = 4;
 
@@ -59,6 +63,7 @@ export type McpIdentityResolution =
 interface StoredHandoffSession {
   email: string;
   memberId: string;
+  sessionPrefix: string;
   secondFactor: boolean;
   expiresAt: number;
 }
@@ -136,17 +141,28 @@ async function resolveVerifyKeys(
 async function readLiveSessionMfa(
   db: D1Database,
   memberId: string,
+  sessionPrefix: string,
   nowIso: string,
 ): Promise<{ active: boolean; hasMfa: boolean }> {
-  const { results } = await db
+  const row = await db
     .prepare(
-      'SELECT session_mfa_method, mfa_verified_at FROM member_sessions WHERE member_id = ?1 AND expires_at > ?2',
+      'SELECT session_mfa_method, mfa_verified_at FROM member_sessions WHERE member_id = ?1 AND substr(token_hash, 1, 48) = ?2 AND expires_at > ?3 LIMIT 1',
     )
-    .bind(memberId, nowIso)
-    .all<LiveSessionMfaRow>();
-  if (results.length === 0) return { active: false, hasMfa: false };
-  const hasMfa = results.some((row) => Boolean(row.session_mfa_method) && Boolean(row.mfa_verified_at));
-  return { active: true, hasMfa };
+    .bind(memberId, sessionPrefix, nowIso)
+    .first<LiveSessionMfaRow>();
+  if (!row) return { active: false, hasMfa: false };
+  return { active: true, hasMfa: Boolean(row.session_mfa_method) && Boolean(row.mfa_verified_at) };
+}
+
+function extractSessionPrefix(scopes: readonly string[] | undefined): string | null {
+  if (!scopes) return null;
+  for (const scope of scopes) {
+    if (scope.startsWith(SESSION_ID_SCOPE_PREFIX)) {
+      const value = scope.slice(SESSION_ID_SCOPE_PREFIX.length);
+      return SESSION_PREFIX_PATTERN.test(value) ? value : null;
+    }
+  }
+  return null;
 }
 
 function isStoredHandoffSession(value: unknown): value is StoredHandoffSession {
@@ -156,6 +172,8 @@ function isStoredHandoffSession(value: unknown): value is StoredHandoffSession {
     typeof record.email === 'string' &&
     typeof record.memberId === 'string' &&
     record.memberId.length > 0 &&
+    typeof record.sessionPrefix === 'string' &&
+    SESSION_PREFIX_PATTERN.test(record.sessionPrefix) &&
     typeof record.secondFactor === 'boolean' &&
     typeof record.expiresAt === 'number' &&
     Number.isFinite(record.expiresAt)
@@ -211,18 +229,23 @@ export async function resolveMcpIdentity(
           parsed = null;
         }
         if (isStoredHandoffSession(parsed) && parsed.expiresAt > now.getTime()) {
-          const email = normalizeEmail(parsed.email);
-          if (email) {
-            const live = await readLiveSessionMfa(env.DB, parsed.memberId, nowIso);
-            if (live.active) {
-              return {
-                kind: 'authenticated',
-                identity: {
-                  email,
-                  memberId: parsed.memberId,
-                  secondFactor: parsed.secondFactor && live.hasMfa,
-                },
-              };
+          const nearExpiryGet =
+            request.method === 'GET' &&
+            parsed.expiresAt - now.getTime() < MCP_HANDOFF_GET_MIN_REMAINING_SECONDS * 1000;
+          if (!nearExpiryGet) {
+            const email = normalizeEmail(parsed.email);
+            if (email) {
+              const live = await readLiveSessionMfa(env.DB, parsed.memberId, parsed.sessionPrefix, nowIso);
+              if (live.active) {
+                return {
+                  kind: 'authenticated',
+                  identity: {
+                    email,
+                    memberId: parsed.memberId,
+                    secondFactor: parsed.secondFactor && live.hasMfa,
+                  },
+                };
+              }
             }
           }
         }
@@ -320,12 +343,21 @@ export async function handleHandoff(
     console.warn('mcp_handoff_refused', 'MISSING_JTI');
     return handoffMessage(403, 'Sign in first', 'Your sign-in assertion could not be verified. Start again from your AI app.');
   }
-  const jtiKey = `${HANDOFF_JTI_PREFIX}${jti}`;
-  if ((await env.OAUTH_KV.get(jtiKey)) !== null) {
+  const sessionPrefix = extractSessionPrefix(verified.claims.scopes);
+  if (!sessionPrefix) {
+    console.warn('mcp_handoff_refused', 'MISSING_SID');
+    return handoffMessage(403, 'Sign in first', 'Your sign-in assertion could not be verified. Start again from your AI app.');
+  }
+  const jtiExpiresAt = new Date(now.getTime() + HANDOFF_JTI_TTL_SECONDS * 1000).toISOString();
+  const inserted = await env.DB.prepare(
+    'INSERT INTO mcp_handoff_jtis (jti, expires_at) VALUES (?1, ?2) ON CONFLICT (jti) DO NOTHING',
+  )
+    .bind(jti, jtiExpiresAt)
+    .run();
+  if ((inserted.meta.changes ?? 0) !== 1) {
     console.warn('mcp_handoff_refused', 'REPLAY');
     return handoffMessage(403, 'Link already used', 'That sign-in handoff was already used. Start again from your AI app.');
   }
-  await env.OAUTH_KV.put(jtiKey, '1', { expirationTtl: HANDOFF_JTI_TTL_SECONDS });
 
   const email = normalizeEmail(verified.claims.email);
   if (!email) {
@@ -333,7 +365,7 @@ export async function handleHandoff(
     return handoffMessage(403, 'Sign in first', 'Your sign-in assertion could not be verified. Start again from your AI app.');
   }
   const memberId = verified.claims.sub;
-  const live = await readLiveSessionMfa(env.DB, memberId, nowIso);
+  const live = await readLiveSessionMfa(env.DB, memberId, sessionPrefix, nowIso);
   if (!live.active) {
     console.warn('mcp_handoff_refused', 'SESSION_INACTIVE');
     return handoffMessage(403, 'Sign in first', 'Your counsel room session has ended. Sign in again from your AI app.');
@@ -367,6 +399,7 @@ export async function handleHandoff(
   const record: StoredHandoffSession = {
     email,
     memberId,
+    sessionPrefix,
     secondFactor,
     expiresAt: now.getTime() + MCP_HANDOFF_SESSION_TTL_SECONDS * 1000,
   };

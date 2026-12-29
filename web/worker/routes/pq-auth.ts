@@ -730,6 +730,7 @@ async function handleMcpHandoff(
       issuer: ROOM_ORIGIN,
       audience: MCP_ORIGIN,
       mfaVerified: session.sessionMfaMethod !== null && session.mfaVerifiedAt !== null,
+      sessionTokenHash: session.sessionTokenHash,
       nowSeconds: Math.floor(now.getTime() / 1000),
       ttlSeconds: MCP_HANDOFF_TTL_SECONDS,
     },
