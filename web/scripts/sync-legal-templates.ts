@@ -99,8 +99,11 @@ export function validateProductLock(lockPath: string, expectedVersion: string): 
   if (typeof obj.commit === 'string' && !/^[0-9a-f]{40}$/.test(obj.commit)) {
     errors.push(`product.lock commit must be a 40-char lowercase hex SHA, got "${obj.commit}"`);
   }
-  if (typeof obj.updated_at === 'string' && Number.isNaN(Date.parse(obj.updated_at))) {
-    errors.push(`product.lock updated_at must be a valid ISO-8601 timestamp, got "${obj.updated_at}"`);
+  if (
+    typeof obj.updated_at === 'string' &&
+    (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(obj.updated_at) || Number.isNaN(Date.parse(obj.updated_at)))
+  ) {
+    errors.push(`product.lock updated_at must be a valid ISO-8601 UTC timestamp, got "${obj.updated_at}"`);
   }
   return errors;
 }

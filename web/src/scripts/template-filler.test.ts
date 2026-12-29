@@ -215,3 +215,30 @@ test('chunkPacketItems splits >25 items (e.g. 36 undecided core templates) and l
     assert.ok(Buffer.byteLength(JSON.stringify({ items: chunk }), 'utf8') <= MAX_PACKET_CHUNK_BYTES);
   }
 });
+
+test('all three fillable venture debt templates replace every declared {{FIELD}} placeholder cleanly', () => {
+  for (const rel of [
+    'raise/venture-debt/board-consent-debt-warrant.md',
+    'raise/venture-debt/debt-covenant-reporting-calendar.md',
+    'raise/venture-debt/term-sheet-comparison.md',
+  ]) {
+    const raw = readFileSync(path.join(TEMPLATES_DIR, rel), 'utf8');
+    const declared = parseFrontMatterList(raw, 'fields');
+    assert.ok(declared.length > 0, `${rel} declares fields`);
+
+    const fillable = extractFillableBody(raw);
+    assert.equal(fillable.hasMarkers, true, `${rel} has TEMPLATE START/END markers`);
+
+    const placeholders = extractPlaceholders(fillable.text, declared);
+    assert.deepEqual([...placeholders].sort(), [...declared].sort(), `${rel} placeholders match front matter`);
+
+    const values = Object.fromEntries(declared.map((key) => [key, `Sample ${key}`]));
+    const filled = fillTemplateText(fillable.text, values);
+    assert.deepEqual(filled.remainingKeys, [], `${rel} leaves no remaining keys`);
+    assert.doesNotMatch(filled.markdown, /\{\{/, `${rel} leaves no unfilled braces`);
+    for (const key of declared) {
+      assert.ok(filled.markdown.includes(`Sample ${key}`), `${rel} renders sample value for ${key}`);
+      assert.ok(!filled.markdown.includes(`\`${key}\``), `${rel} leaves no backticked ${key}`);
+    }
+  }
+});

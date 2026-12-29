@@ -22,7 +22,7 @@ interface RawBaseline extends Omit<ChecklistBaseline, 'items' | 'folders'> {
  * too little, or has a licence the card has no plain words for (docs/legal/product-notices.md, A5).
  */
 function readTemplate(relPath: string): ChecklistTemplate | null {
-  if (!/^(?:founders\/|raise\/(?:venture-debt\/)?)[a-z0-9-]+\.md$/.test(relPath)) return null;
+  if (!/^(?:founders\/|raise\/(?:venture-debt\/)?)[a-z0-9][a-z0-9-]{0,80}\.md$/.test(relPath)) return null;
   let text: string;
   try {
     text = readFileSync(path.join(resolveSltTemplatesDir(), relPath), 'utf8');

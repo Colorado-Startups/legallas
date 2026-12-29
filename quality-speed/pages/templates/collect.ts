@@ -81,7 +81,7 @@ export function rightToShip(d: Doc, maySection: string): boolean {
     str(d.fm.licence).startsWith('CC0-1.0') &&
     /^Original (drafting|analysis)\b/.test(source) &&
     !clauses(source).some((c) => unnegated(listJoin(c), ADAPTED));
-  return original || maySection.includes(`(${d.id}.md)`);
+  return original || maySection.includes(`(${d.id}.md)`) || maySection.includes(`(templates/${d.id}.md)`);
 }
 
 export function fieldsWork(d: Doc): boolean {

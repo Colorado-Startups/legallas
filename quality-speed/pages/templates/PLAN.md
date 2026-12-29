@@ -59,7 +59,7 @@ Each check belongs to one metric, and each metric's `goal_source` in `manifest.j
 | Id | Lens | Checks | Floor | Goal | Weight |
 |---|---|---|---|---|---|
 | `coverage` | quality | Needed items covered, % | 0 | 100 | 4 |
-| `right_to_ship` | quality | `licence` is CC0-1.0 and `source` begins "Original drafting for Legallas" or "Original analysis for Legallas" and never says, unnegated, that it was adapted, copied, derived, based on or modified, or `bundled-forms.md` links the file, as `(<id>.md)`, under May ship, % | 0 | 100 | 2 |
+| `right_to_ship` | quality | `licence` is CC0-1.0 and `source` begins "Original drafting" or "Original analysis" and never says, unnegated, that it was adapted, copied, derived, based on or modified, or `bundled-forms.md` links the file as `(<id>.md)` or `(templates/<id>.md)` under May ship, % | 0 | 100 | 2 |
 | `fields_work` | quality | Of files with template markers or `{{` in the body: `fields` (a list or a map) equals the fields used, option blocks pair up, and a sample fill leaves no `{{` or option marker, % | 0 | 100 | 2 |
 | `wording` | quality | The A2 line, "No lawyer has reviewed", the A5 footer with the file's id and date when it has fields, and no banned claim, % | 0 | 100 | 2 |
 | `fill_ms_p95` | speed | Daily: each template read, parsed, every `{{field}}` filled with an invented sample value ("Sample <field>") and option markers dropped, timed; 95th percentile, nearest rank, of all 53. One failed render reads `missing` for the run | 1000 | 100 | 1 |

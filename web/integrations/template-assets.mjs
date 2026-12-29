@@ -1,25 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // All 81 non-README templates across founders/, raise/ (including raise/venture-debt/), and investors/(angels|fights|funds|groups)/, served under
 // /templates/ behind the room's gate from @colorado-startups/startup-legal-templates. Symlinks, READMEs, held-back/, nested subdirectories, and traversal are rejected.
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { copyFileSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveSltTemplatesDir } from '../scripts/legal-templates-pkg.ts';
 import { templatePath } from '../src/scripts/template-page-model.ts';
-
-const require = createRequire(import.meta.url);
-
-function resolveSltRoot() {
-  let dir = dirname(require.resolve('@colorado-startups/startup-legal-templates'));
-  while (!existsSync(join(dir, 'package.json'))) {
-    const parent = dirname(dir);
-    if (parent === dir) {
-      throw new Error('Could not locate package.json for @colorado-startups/startup-legal-templates');
-    }
-    dir = parent;
-  }
-  return dir;
-}
 
 /** True only for the 81 non-README templates in the three allowed directory tiers. */
 export function isAllowedTemplatePath(relativePath) {
@@ -61,7 +47,7 @@ export default function templateAssets() {
     hooks: {
       'astro:build:done': ({ dir }) => {
         copyTemplateAssets(
-          join(resolveSltRoot(), 'templates'),
+          resolveSltTemplatesDir(),
           fileURLToPath(new URL('templates/', dir)),
         );
       },

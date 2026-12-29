@@ -57,13 +57,14 @@ test('validateProductLock rejects unexpected keys, wrong schema, and mismatched 
         repo: 'Colorado-Startups/startup-legal-templates',
         ref: 'v0.2.1',
         commit: 'not-a-sha',
-        updated_at: '2026-12-29T20:47:15Z',
+        updated_at: '2026-12-29',
         extra: 'nope',
       }),
     );
     const errors = validateProductLock(lockPath, '0.2.1').join('\n');
     assert.match(errors, /unexpected key "extra"/);
     assert.match(errors, /40-char lowercase hex SHA/);
+    assert.match(errors, /valid ISO-8601 UTC timestamp/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
