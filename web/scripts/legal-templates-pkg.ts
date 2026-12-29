@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Resolves paths inside the installed @colorado-startups/startup-legal-templates package.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -10,7 +10,16 @@ export const SLT_REPO = 'Colorado-Startups/startup-legal-templates';
 const require = createRequire(import.meta.url);
 
 export function resolveSltRoot(): string {
-  return path.dirname(require.resolve(`${SLT_PACKAGE_NAME}/package.json`));
+  // Walk up from the exported entry point because the package does not export ./package.json.
+  let dir = path.dirname(require.resolve(SLT_PACKAGE_NAME));
+  while (!existsSync(path.join(dir, 'package.json'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      throw new Error(`Could not locate package.json for ${SLT_PACKAGE_NAME}`);
+    }
+    dir = parent;
+  }
+  return dir;
 }
 
 export function resolveSltTemplatesDir(): string {
