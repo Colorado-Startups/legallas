@@ -1,0 +1,156 @@
+---
+// Self-hosted post-quantum security management page (/security/).
+// Authenticated and invited sessions only (including pre-MFA sessions so users can enroll or verify).
+// Loads standalone /welcome/door.css, /login/login.css, /security/security.css, and /security/security.js (never /_astro/).
+import DoorSeal from '../../components/DoorSeal.astro';
+import { names } from '../../scripts/room-config.ts';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="same-origin" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#faf7f0" />
+    <link rel="icon" href="/welcome/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/welcome/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/welcome/door.css" />
+    <link rel="stylesheet" href="/login/login.css" />
+    <link rel="stylesheet" href="/security/security.css" />
+    <title>Security | {names.instanceName}</title>
+    <script type="module" src="/security/security.js"></script>
+  </head>
+  <body>
+    <main class="door door-compact auth-shell auth-shell-wide">
+      <div class="sec-header">
+        <div class="sec-brand">
+          <DoorSeal />
+          <div>
+            <p class="door-eyebrow sec-eyebrow" data-case-only>Counsel room</p>
+            <p class="door-eyebrow sec-eyebrow" data-company-only hidden>Private room</p>
+            <h1 class="door-title door-title-small">Security</h1>
+          </div>
+        </div>
+        <div class="sec-header-actions">
+          <a class="door-button auth-button-secondary" href="/" data-back-link hidden>Back to room</a>
+          <form method="post" action="/api/auth/logout">
+            <button type="submit" class="door-button auth-button-secondary">Sign out</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="auth-status" data-sec-message role="status" aria-live="polite" hidden></div>
+
+      <section class="auth-card" aria-labelledby="posture-heading">
+        <h2 id="posture-heading" class="auth-heading">Session posture</h2>
+        <dl class="sec-facts">
+          <div>
+            <dt>Signed in as</dt>
+            <dd data-sec-email>Loading...</dd>
+          </div>
+          <div>
+            <dt>Role</dt>
+            <dd data-sec-role>-</dd>
+          </div>
+          <div>
+            <dt>Session MFA</dt>
+            <dd><span class="sec-badge" data-sec-mfa-badge>Checking...</span></dd>
+          </div>
+          <div>
+            <dt>Edge TLS</dt>
+            <dd><span class="sec-badge" data-sec-tls-badge>Checking...</span></dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="auth-card" aria-labelledby="passkeys-heading">
+        <div class="auth-row">
+          <h2 id="passkeys-heading" class="auth-heading">Passkeys (WebAuthn L3)</h2>
+          <button type="button" class="door-button auth-button-secondary" data-passkey-verify hidden>
+            Verify this session
+          </button>
+        </div>
+        <p class="auth-hint">Hardware keys and platform biometrics advertising post-quantum ML-DSA-65 (COSE -49) with EdDSA/ES256 fallback.</p>
+        <ul class="sec-list" data-passkey-list>
+          <li class="sec-empty">Loading passkeys...</li>
+        </ul>
+        <hr class="auth-divider" />
+        <form class="sec-inline-form" data-passkey-add-form>
+          <div class="sec-field">
+            <label class="auth-label" for="passkey-nickname">Passkey label (optional)</label>
+            <input id="passkey-nickname" class="auth-input" name="nickname" maxlength="64" placeholder="Work laptop or security key" />
+          </div>
+          <button type="submit" class="door-button" data-passkey-add-btn>Add passkey</button>
+        </form>
+      </section>
+
+      <section class="auth-card" aria-labelledby="totp-heading">
+        <h2 id="totp-heading" class="auth-heading">Authenticator app (ML-KEM-768 encrypted TOTP)</h2>
+        <p class="auth-hint" data-totp-state>Checking authenticator status...</p>
+
+        <div class="auth-section sec-gap" data-totp-unavailable hidden>
+          <p class="auth-hint">Authenticator app enrollment is not configured on this room (missing PQ_KEM_PRIVATE_SEED_V1).</p>
+        </div>
+
+        <div class="auth-section sec-gap" data-totp-start hidden>
+          <button type="button" class="door-button" data-totp-enroll-btn>Set up authenticator app</button>
+        </div>
+
+        <div class="auth-section sec-gap" data-totp-setup hidden>
+          <p class="auth-hint">Add this key to your authenticator app manually or via its URI, then enter the 6-digit code to confirm.</p>
+          <div class="sec-secret-box">
+            <p class="auth-label">Setup key (Base32)</p>
+            <div class="sec-copy-row">
+              <code class="auth-mono" data-totp-secret></code>
+              <button type="button" class="door-button auth-button-secondary sec-small-btn" data-copy-secret>Copy</button>
+            </div>
+            <p class="auth-label sec-mt">otpauth URI</p>
+            <code class="auth-mono" data-totp-uri></code>
+          </div>
+          <form class="sec-inline-form" data-totp-confirm-form>
+            <div class="sec-field">
+              <label class="auth-label" for="totp-confirm-code">Confirmation code</label>
+              <input id="totp-confirm-code" class="auth-input auth-code-input" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required />
+            </div>
+            <button type="submit" class="door-button" data-totp-confirm-btn>Confirm and generate recovery codes</button>
+          </form>
+        </div>
+
+        <div class="auth-section sec-gap" data-recovery-display hidden>
+          <h3 class="auth-subheading">Save your one-time recovery codes</h3>
+          <p class="auth-hint">Each code works once and is stored pepper-hashed. Save them in a password manager now.</p>
+          <ul class="sec-codes" data-recovery-list></ul>
+          <button type="button" class="door-button auth-button-secondary sec-small-btn" data-copy-codes>Copy all codes</button>
+        </div>
+
+        <div class="auth-section sec-gap" data-totp-manage hidden>
+          <p class="auth-hint" data-recovery-remaining></p>
+          <form class="sec-inline-form" data-totp-verify-form>
+            <div class="sec-field">
+              <label class="auth-label" for="totp-verify-code" data-totp-verify-label>Verify code (satisfies session MFA &amp; step-up)</label>
+              <input id="totp-verify-code" class="auth-input auth-code-input" name="code" autocomplete="one-time-code" placeholder="123456" required />
+            </div>
+            <button type="submit" class="door-button" data-totp-verify-btn>Verify</button>
+          </form>
+          <div class="sec-btn-row">
+            <button type="button" class="auth-link-button" data-totp-toggle-recovery>Use a recovery code instead</button>
+            <button type="button" class="door-button auth-button-secondary sec-small-btn" data-rotate-codes>Rotate recovery codes</button>
+            <button type="button" class="door-button auth-button-danger sec-small-btn" data-disable-totp>Disable authenticator</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="auth-card" data-oidc-card hidden aria-labelledby="linked-oidc-heading">
+        <h2 id="linked-oidc-heading" class="auth-heading">Linked identity providers</h2>
+        <p class="auth-hint">Optional OIDC providers verified against this room's invite list.</p>
+        <ul class="sec-list" data-oidc-identities></ul>
+        <div class="sec-btn-row sec-mt" data-oidc-link-buttons></div>
+      </section>
+
+      <p class="door-footer">Sessions are host-only and encrypted with post-quantum primitives. Every sign-in is logged.</p>
+    </main>
+  </body>
+</html>

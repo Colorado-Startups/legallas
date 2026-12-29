@@ -41,22 +41,50 @@ export interface Env extends LawBindings, ProposalSetting, ChecklistSetting, Pub
    */
   RESEARCH: DurableObjectNamespace;
 
-  /** https://<team>.cloudflareaccess.com (no trailing slash needed). Empty means deny everything. */
-  TEAM_DOMAIN: string;
-  /** Access application AUD tag; several may be comma-separated. Empty means deny everything. */
-  ACCESS_AUD: string;
+  /** Optional legacy Access team domain (kept optional until PQ-Auth-3 cuts over legallas-mcp). */
+  TEAM_DOMAIN?: string;
+  /** Optional legacy Access application AUD tag (kept optional until PQ-Auth-3 cuts over legallas-mcp). */
+  ACCESS_AUD?: string;
   /**
-   * "1": refuse a person whose Access sign-in shows no second factor (worker/mfa.ts), with a page saying how to add one.
-   * Anything else, unset included, leaves sign-in as Access decides. Set it the same in wrangler.mcp.jsonc.
+   * "1": refuse a person whose session shows no per-session strong factor (worker/mfa.ts, worker/pq-auth.ts).
+   * Anything else, unset included, allows email magic-link sign-in alone. Set it the same in wrangler.mcp.jsonc.
    */
   REQUIRE_MFA?: string;
+  /** Post-quantum signing seed (ML-DSA-65, raw-seed base64url) for step-up proofs and MCP handoff assertions. */
+  PQ_SIGNING_SEED_V2?: string;
+  /** Key identifier for PQ_SIGNING_SEED_V2. */
+  PQ_SIGNING_KID?: string;
+  /** Post-quantum KEM private seed (ML-KEM-768, raw-seed base64url) for encrypted TOTP secrets. */
+  PQ_KEM_PRIVATE_SEED_V1?: string;
+  /** Key identifier for PQ_KEM_PRIVATE_SEED_V1. */
+  PQ_KEM_KID?: string;
+  /** Pepper secret for recovery-code and password hashing. */
+  PASSWORD_PEPPER?: string;
+  /** Hybrid PQ edge TLS check mode ("observe" default, or "enforce" returning 426). */
+  PQ_TLS_MODE?: 'observe' | 'enforce';
+  /** Optional rate-limit binding for /api/auth/* endpoints. */
+  AUTH_RATE_LIMIT?: RateLimit;
+  /** Optional Resend API key for magic-link delivery (never uses env.EMAIL.send). */
+  RESEND_API_KEY?: string;
+  /** Optional verified From address for magic-link delivery via Resend. */
+  AUTH_EMAIL_FROM?: string;
+  /** HMAC signing secret for short-lived OAuth state cookies (optional OIDC providers). */
+  OAUTH_STATE_SECRET?: string;
+  /** Optional OIDC provider credentials matching @colorado-startups/post-quantum-encrypted-logins OAuthEnv. */
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  MICROSOFT_OAUTH_CLIENT_ID?: string;
+  MICROSOFT_OAUTH_CLIENT_SECRET?: string;
+  APPLE_CLIENT_ID?: string;
+  APPLE_TEAM_ID?: string;
+  APPLE_KEY_ID?: string;
+  APPLE_PRIVATE_KEY?: string;
+  GITHUB_OAUTH_CLIENT_ID?: string;
+  GITHUB_OAUTH_CLIENT_SECRET?: string;
+  LINKEDIN_OAUTH_CLIENT_ID?: string;
+  LINKEDIN_OAUTH_CLIENT_SECRET?: string;
   LEGALLAS_MODEL: string;
   DAILY_QUESTION_CAP: string;
-  /**
-   * The AUD tag of the Access application over /api/sync/, the one whose only policy is Service Auth. Never ACCESS_AUD:
-   * a token for the people's application is no sync token. Empty means deny.
-   */
-  SYNC_ACCESS_AUD?: string;
   /** Optional: lowers the gigabytes a sync token may add to legallas-files in a month (worker/sync-rules.ts MONTHLY_UPLOAD_GB). */
   SYNC_MONTHLY_GB?: string;
   /** "0" turns sign-in emails off (local dev). Anything else, or unset, sends them. */
@@ -121,7 +149,7 @@ export interface Member {
   name: string | null;
 }
 
-/** Everything a route handler needs. Built only after the caller passed Access and is a member. */
+/** Everything a route handler needs. Built only after the caller passed authentication and is a member. */
 export interface RequestContext {
   request: Request;
   env: Env;
@@ -129,4 +157,6 @@ export interface RequestContext {
   url: URL;
   member: Member;
   params: Record<string, string>;
+  /** Verified PQ session expiry timestamp (ISO-8601), null for localhost dev identity. */
+  sessionExpiresAt?: string | null;
 }

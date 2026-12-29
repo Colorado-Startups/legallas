@@ -33,7 +33,8 @@ test('the Account <details> holds who is signed in, Connect AI, Activity and Sig
   assert.match(menu, /<span data-me-email><\/span>/);
   assert.match(menu, /<a [^>]*data-needs="connect"[^>]*>Connect AI<\/a>/);
   assert.match(menu, /<a class="[^"]*\bc-header__owner\b[^"]*" href="\/activity\/"/);
-  assert.match(menu, /<a [^>]*href="\/cdn-cgi\/access\/logout"[^>]*>Sign out<\/a>/);
+  assert.match(menu, /<a [^>]*href="\/security\/"[^>]*>Security<\/a>/);
+  assert.match(menu, /<a [^>]*href="\/logout"[^>]*>Sign out<\/a>/);
 });
 
 test('Ask stays a button that opens the drawer, with its shortcut', () => {

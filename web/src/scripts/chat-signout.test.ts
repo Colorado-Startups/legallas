@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RESEARCH_PATHS } from '../../worker/agent/protocol.ts';
-import { LOGOUT, researchSignout, signOut, type SignoutSteps } from './chat-signout.ts';
+import { LOGIN_AFTER_LOGOUT, LOGOUT, pqSessionLogout, researchSignout, signOut, type SignoutSteps } from './chat-signout.ts';
 
 test('the research sign-out is a same-origin keepalive POST to the protocol path', async () => {
   const calls: [string, RequestInit][] = [];
@@ -55,4 +55,18 @@ test('a research sign-out that never answers gives way to the timeout', async ()
   await signOut(s, 20);
   assert.deepEqual(went, [LOGOUT]);
   assert.ok(Date.now() - started < 1000, 'logout came at the timeout');
+});
+
+test('pqSessionLogout posts same-origin to /api/auth/logout and navigates to /login/', async () => {
+  const calls: [string, RequestInit][] = [];
+  await pqSessionLogout((async (url: string, init: RequestInit) => {
+    calls.push([url, init]);
+    return new Response(null, { status: 200 });
+  }) as typeof fetch);
+  assert.deepEqual(calls, [
+    ['/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, keepalive: true }],
+  ]);
+  const went: string[] = [];
+  await signOut({ clear: async () => undefined, research: async () => undefined, logout: async () => undefined, go: (url) => went.push(url) }, 1000);
+  assert.deepEqual(went, [LOGIN_AFTER_LOGOUT]);
 });

@@ -60,8 +60,10 @@ export class LeaseHeld extends Error {
 
 export interface RoomSyncOptions {
   origin: string;
-  clientId: string;
-  clientSecret: string;
+  /** Scoped bearer token (`lgsync_...`, PQ-Auth-2). Preferred over legacy clientId/clientSecret. */
+  syncToken?: string;
+  clientId?: string;
+  clientSecret?: string;
   /** What another device is told when this one holds the lease. The same name takes a crashed run's lease straight back. */
   device: string;
   takeOver?: boolean;
@@ -174,11 +176,13 @@ interface Transport {
 function roomTransport(options: RoomSyncOptions): Transport {
   const fetcher = options.fetcher ?? fetch;
   const retryDelay = options.retryDelayMs ?? RETRY_DELAY_MS;
-  const access = { 'CF-Access-Client-Id': options.clientId, 'CF-Access-Client-Secret': options.clientSecret };
+  const authHeaders: Record<string, string> = options.syncToken
+    ? { Authorization: `Bearer ${options.syncToken}` }
+    : { 'CF-Access-Client-Id': options.clientId ?? '', 'CF-Access-Client-Secret': options.clientSecret ?? '' };
   let lease: string | null = null;
 
   const once = async (call: Call): Promise<Response> => {
-    const headers: Record<string, string> = { ...access, ...call.headers, ...(lease ? { [LEASE_HEADER]: lease } : {}) };
+    const headers: Record<string, string> = { ...authHeaders, ...call.headers, ...(lease ? { [LEASE_HEADER]: lease } : {}) };
     const body = call.body?.();
     // A redirect here is Access sending the client to a sign-in page: that is a refusal, not somewhere to follow.
     return fetcher(`${options.origin}${call.path}`, { method: call.method, headers, redirect: 'manual', ...(body !== undefined ? { body } : {}) });

@@ -169,9 +169,14 @@ test('after conversion each investor is refused on view, search, download, API, 
   for (const email of INVESTORS) {
     for (const room of [ROOM_A, ROOM_B]) {
       for (const route of routes) {
-        const res = await as(email, pathOf(route, room), route.method);
+        const target = pathOf(route, room);
+        const res = await as(email, target, route.method);
         assert.equal(res.status, 403, `${email} ${route.method} ${route.path}`);
-        assert.match(await res.text(), /This room is private\./);
+        if (target.startsWith('/api/') || target.startsWith('/files/') || target.startsWith('/_astro/')) {
+          assert.deepEqual(await res.json(), { error: 'forbidden' });
+        } else {
+          assert.match(await res.text(), /This room is private\./);
+        }
       }
     }
     for (const path of oldLinks) assert.equal((await as(email, path)).status, 403, `${email} ${path}`);

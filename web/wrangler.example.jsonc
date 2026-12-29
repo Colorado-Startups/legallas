@@ -43,19 +43,21 @@
   // every host under it (worker/headers.ts).
   "routes": [{ "pattern": "room.example.com", "custom_domain": true }],
 
-  // TEAM_DOMAIN is https://<team>.cloudflareaccess.com and ACCESS_AUD is the Access application's AUD tag.
-  // Empty values make the Worker deny every request (fail closed) until Access is configured.
+  // Self-hosted post-quantum sign-in (worker/pq-auth.ts, worker/routes/pq-auth.ts) replaced Cloudflare Access in
+  // PQ-Auth-2. Set these secrets with `wrangler secret put` before opening a production room:
+  //   PQ_SIGNING_SEED_V2      ML-DSA-65 raw seed for step-up proofs and MCP handoff assertions
+  //   PQ_KEM_PRIVATE_SEED_V1  ML-KEM-768 private seed for encrypted TOTP MFA secrets at rest
+  //   PASSWORD_PEPPER         pepper secret for recovery-code hashing
+  //   RESEND_API_KEY          optional, for magic-link delivery (never uses env.EMAIL.send)
+  //   OAUTH_STATE_SECRET      optional, for OIDC sign-in providers
   // ALLOW_DEV_IDENTITY must never appear here: it belongs in .dev.vars only (worker/config.test.ts enforces this).
   // CONTROL_PREFIX is a secret (wrangler secret put CONTROL_PREFIX): it names the matter.
   // LEGALLAS_MODEL is a Workers AI (@cf/) model with an entry in REASONING_EFFORT (worker/ask.ts), none in
   // DEPRECATED_MODELS (worker/budget.ts); chosen with scripts/ask-replica.ts. gpt-oss-120b since 2026-11-05: Workers AI retires
   // glm-5.3-flash, the model before it, on 2026-11-15 (web/ASK-MODEL.md).
   "vars": {
-    "TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
-    // "1": refuse a sign-in whose Access token shows no second factor (a security key or a biometric; never an app code), with a
-    // page linking Cloudflare's enrollment (worker/mfa.ts). Turn on Access's own MFA too (web/README.md, "Security
-    // model"). Set it the same in wrangler.mcp.jsonc. Rollback: "0" and deploy.
+    // "1": refuse a session with no per-session strong factor proof (passkey, TOTP, or recovery code) and redirect
+    // to /security/ (worker/mfa.ts, worker/pq-auth.ts). Set it the same in wrangler.mcp.jsonc. Rollback: "0" and deploy.
     "REQUIRE_MFA": "0",
     "LEGALLAS_MODEL": "@cf/openai/gpt-oss-120b",
     "DAILY_QUESTION_CAP": "100",

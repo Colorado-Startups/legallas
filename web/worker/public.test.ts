@@ -33,6 +33,8 @@ test('near misses stay private', () => {
     '/_astro/door.css',
     '/api/me',
     '/favicon.svg',
+    '/security',
+    '/security/',
   ];
   for (const raw of near) {
     assert.equal(isPublicPath(raw), false, `${raw} as written`);

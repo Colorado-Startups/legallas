@@ -3,7 +3,7 @@
 // | Member                    | Pages           | Anything else       |
 // | No row for NOTICE_VERSION | 303 to /notice/ | 403 notice_required |
 // | Ticked                    | as before       | as before           |
-// Sign-out is Access's /cdn-cgi/access/logout. Owner view: GET /api/activity/notice. Guests: rooms.ts.
+// Sign-out posts to /api/auth/logout. Owner view: GET /api/activity/notice. Guests: rooms.ts.
 // AI sign-in and tool calls: mcp/authorize.ts, mcp/server.ts (tickedCurrent).
 import { clientInfo } from './audit.ts';
 import { canPerform } from './auth.ts';
@@ -72,7 +72,7 @@ function noticePage(env: Pick<Env, 'INSTANCE_NAME'>, next: string, state: PageSt
     `<ul>${cautions.map((c) => `<li>${inlineHtml(c.replace(/^- /, ''))}</li>`).join('')}</ul></section>` +
     action +
     `<p class="door-help">Notice version ${NOTICE_VERSION}.</p>` +
-    '<hr class="door-rule"><a class="door-button" href="/cdn-cgi/access/logout">Sign out</a></main></body></html>';
+    '<hr class="door-rule"><form method="post" action="/api/auth/logout"><button class="door-button" type="submit">Sign out</button></form></main></body></html>';
   const response = withSecurityHeaders(
     new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }),
     'page',

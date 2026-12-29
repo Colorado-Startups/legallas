@@ -386,11 +386,19 @@ function describeFailure(error: unknown): string {
 
 /** The room client for --room, from the environment. Refuses before any file is read when something is missing. */
 export function roomSyncOptions(env: NodeJS.ProcessEnv, host: string | null, device: string, takeOver: boolean): RoomSyncOptions {
-  const { ROOM_SYNC_CLIENT_ID: clientId, ROOM_SYNC_CLIENT_SECRET: clientSecret, ROOM_SYNC_ORIGIN: origin } = env;
-  if (!clientId || !clientSecret) throw new Error('--room needs the service token in ROOM_SYNC_CLIENT_ID and ROOM_SYNC_CLIENT_SECRET.');
+  const { ROOM_SYNC_TOKEN: syncToken, ROOM_SYNC_CLIENT_ID: clientId, ROOM_SYNC_CLIENT_SECRET: clientSecret, ROOM_SYNC_ORIGIN: origin } = env;
+  if (!syncToken && (!clientId || !clientSecret)) {
+    throw new Error('--room needs the scoped sync bearer token in ROOM_SYNC_TOKEN (or legacy ROOM_SYNC_CLIENT_ID and ROOM_SYNC_CLIENT_SECRET).');
+  }
   const address = origin || host;
   if (!address) throw new Error('--room needs the room address: set ROOM_SYNC_ORIGIN, or host in the room config.');
-  return { origin: roomOrigin(address), clientId, clientSecret, device, takeOver, log: (line) => process.stdout.write(`${line}\n`) };
+  return {
+    origin: roomOrigin(address),
+    ...(syncToken ? { syncToken } : { clientId, clientSecret }),
+    device,
+    takeOver,
+    log: (line) => process.stdout.write(`${line}\n`),
+  };
 }
 
 async function main(): Promise<void> {

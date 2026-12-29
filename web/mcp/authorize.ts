@@ -5,7 +5,8 @@
 // tokens go; POST approves or declines, then records the connection.
 import type { JWTVerifyGetKey } from 'jose';
 import type { AuthRequest, ConsentDescription } from '@cloudflare/workers-oauth-provider';
-import { canPerform, findMember, ROOM_READER, verifyAccessIdentity } from '../worker/auth.ts';
+import { canPerform, findMember, ROOM_READER } from '../worker/auth.ts';
+import { verifyAccessIdentity } from './access-legacy.ts';
 import type { Member } from '../worker/env.ts';
 import { tickedCurrent } from '../worker/full-notice.ts';
 import { enrollUrl, lacksSecondFactor } from '../worker/mfa.ts';

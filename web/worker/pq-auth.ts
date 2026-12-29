@@ -95,19 +95,24 @@ export async function isAuthorizedEmail(
   return guest ? { kind: 'guest', email, guest } : null;
 }
 
+/** Discriminated result of inspecting a host-only `cs_session` cookie against D1 and invite-only tables. */
+export type PqSessionInspection =
+  | { status: 'unauthenticated' }
+  | { status: 'not_invited'; memberId: string; email: string }
+  | { status: 'mfa_required'; session: PqSessionIdentity }
+  | { status: 'authenticated'; session: PqSessionIdentity };
+
 /**
- * Reads and verifies the host-only `cs_session` cookie against D1, re-checking invite-only
- * membership on every request. Fails closed when missing, expired, unverified, or not invited.
- * When `mfaRequired(env)` is true (`REQUIRE_MFA="1"`), requires per-session strong-factor proof
- * (`session_mfa_method` and `mfa_verified_at` set on this session row), not mere account enrollment.
+ * Inspects the host-only `cs_session` cookie against D1 and re-checks invite-only membership on
+ * every request, distinguishing unauthenticated, signed-in non-invited, pre-MFA, and full sessions.
  */
-export async function verifyRoomPqSession(
+export async function inspectRoomPqSession(
   request: Request,
   env: Pick<PqAuthEnv, 'DB' | 'ROOMS_ENABLED' | 'REQUIRE_MFA'>,
   now: Date = new Date(),
-): Promise<PqSessionIdentity | null> {
+): Promise<PqSessionInspection> {
   const rawToken = readCookie(request, PQ_SESSION_COOKIE);
-  if (!rawToken || rawToken.length < 16 || rawToken.length > 256) return null;
+  if (!rawToken || rawToken.length < 16 || rawToken.length > 256) return { status: 'unauthenticated' };
   const tokenHash = await sha256Hex(rawToken);
   const nowIso = now.toISOString();
   const row = await env.DB.prepare(
@@ -125,19 +130,19 @@ export async function verifyRoomPqSession(
   )
     .bind(tokenHash, nowIso)
     .first<SessionRow>();
-  if (!row || !row.email_verified_at) return null;
+  if (!row || !row.email_verified_at) return { status: 'unauthenticated' };
 
-  const principal = await isAuthorizedEmail(env.DB, row.email, env.ROOMS_ENABLED, now);
-  if (!principal) return null;
+  const normalized = normalizeEmail(row.email);
+  if (!normalized) return { status: 'unauthenticated' };
+  const principal = await isAuthorizedEmail(env.DB, normalized, env.ROOMS_ENABLED, now);
+  if (!principal) return { status: 'not_invited', memberId: row.member_id, email: normalized };
 
   const sessionMfaMethod =
     row.session_mfa_method && SESSION_MFA_METHODS.has(row.session_mfa_method)
       ? (row.session_mfa_method as SessionMfaMethod)
       : null;
   const mfaVerifiedAt = sessionMfaMethod && row.mfa_verified_at ? row.mfa_verified_at : null;
-  if (mfaRequired(env) && (!sessionMfaMethod || !mfaVerifiedAt)) return null;
-
-  return {
+  const session: PqSessionIdentity = {
     memberId: row.member_id,
     email: principal.email,
     emailVerified: true,
@@ -147,6 +152,85 @@ export async function verifyRoomPqSession(
     mfaVerifiedAt,
     principal,
   };
+  if (mfaRequired(env) && (!sessionMfaMethod || !mfaVerifiedAt)) {
+    return { status: 'mfa_required', session };
+  }
+  return { status: 'authenticated', session };
+}
+
+/**
+ * Reads and verifies the host-only `cs_session` cookie against D1, re-checking invite-only
+ * membership on every request. Fails closed when missing, expired, unverified, or not invited.
+ * When `mfaRequired(env)` is true (`REQUIRE_MFA="1"`), requires per-session strong-factor proof
+ * (`session_mfa_method` and `mfa_verified_at` set on this session row), not mere account enrollment.
+ */
+export async function verifyRoomPqSession(
+  request: Request,
+  env: Pick<PqAuthEnv, 'DB' | 'ROOMS_ENABLED' | 'REQUIRE_MFA'>,
+  now: Date = new Date(),
+): Promise<PqSessionIdentity | null> {
+  const inspected = await inspectRoomPqSession(request, env, now);
+  return inspected.status === 'authenticated' ? inspected.session : null;
+}
+
+/**
+ * Ensures an invited email has a `community_members` row for magic-link or OIDC first sign-in.
+ * Returns null immediately for strangers or revoked/expired guests without writing to D1.
+ */
+export async function ensureInvitedCommunityMember(
+  db: D1Database,
+  rawEmail: string,
+  roomsFlag: string | undefined,
+  now: Date = new Date(),
+): Promise<{ id: string; email: string; displayName: string | null; principal: AuthorizedPrincipal } | null> {
+  const principal = await isAuthorizedEmail(db, rawEmail, roomsFlag, now);
+  if (!principal) return null;
+  const existing = await db
+    .prepare('SELECT id, email, display_name FROM community_members WHERE email = ?1')
+    .bind(principal.email)
+    .first<{ id: string; email: string; display_name: string | null }>();
+  if (existing) {
+    return { id: existing.id, email: existing.email, displayName: existing.display_name, principal };
+  }
+  const nowIso = now.toISOString();
+  const displayName = principal.kind === 'member' ? principal.member.name : null;
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      'INSERT INTO community_members (id, email, display_name, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (email) DO NOTHING',
+    )
+    .bind(id, principal.email, displayName, nowIso)
+    .run();
+  const row = await db
+    .prepare('SELECT id, email, display_name FROM community_members WHERE email = ?1')
+    .bind(principal.email)
+    .first<{ id: string; email: string; display_name: string | null }>();
+  return row ? { id: row.id, email: row.email, displayName: row.display_name, principal } : null;
+}
+
+/**
+ * Records per-session strong-factor proof on `member_sessions` and ensures `email_verified_at` is set
+ * on the owning `community_members` row.
+ */
+export async function stampSessionMfa(
+  db: D1Database,
+  sessionTokenHash: string,
+  method: SessionMfaMethod,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const nowIso = now.toISOString();
+  const res = await db
+    .prepare('UPDATE member_sessions SET session_mfa_method = ?1, mfa_verified_at = ?2 WHERE token_hash = ?3')
+    .bind(method, nowIso, sessionTokenHash)
+    .run();
+  if ((res.meta.changes ?? 0) === 0) return false;
+  await db
+    .prepare(
+      'UPDATE community_members SET email_verified_at = COALESCE(email_verified_at, ?1), updated_at = ?1 WHERE id = (SELECT member_id FROM member_sessions WHERE token_hash = ?2)',
+    )
+    .bind(nowIso, sessionTokenHash)
+    .run();
+  return true;
 }
 
 /** Input for issuing a short-lived ML-DSA-65 room-to-MCP handoff assertion. */
