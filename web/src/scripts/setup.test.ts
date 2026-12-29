@@ -13,10 +13,11 @@ import {
   type StartupProfileView,
 } from '../../worker/startup-profile.ts';
 import { testDb } from '../../worker/sqlite-d1.ts';
+import { resolveSltTemplatesDir } from '../../scripts/legal-templates-pkg.ts';
 import { TEMPLATES } from '../../worker/templates.generated.ts';
 import { baselineFromProfile, fillEntry, founderNamesText, founderRowsFromProfile, readFormPayload } from './setup.ts';
 
-const TEMPLATES_DIR = path.join(import.meta.dirname, '..', '..', '..', 'templates');
+const TEMPLATES_DIR = resolveSltTemplatesDir();
 const makeProfile = (details: StartupProfileView['details'] = {}): StartupProfileView => ({
   companyName: 'Harbor Labs, Inc.', entityType: 'delaware-c-corporation', formationDate: '2026-01-15', reportMonth: 1,
   registeredAgentName: 'Harbor Registered Agent LLC', registeredAgentStreet: '100 Pine Street, Denver, CO 80202',

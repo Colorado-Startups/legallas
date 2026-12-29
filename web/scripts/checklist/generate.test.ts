@@ -12,7 +12,12 @@ const source = read('../../../docs/checklist/baseline.toml');
 
 test('README.md and worker/checklist-baseline.ts match baseline.toml (run npm run checklist in web/)', () => {
   for (const [path, text] of expectedFiles()) assert.equal(readFileSync(path, 'utf8'), text, path);
-  assert.deepEqual(BASELINE, parseBaseline(source), 'installed @colorado-startups/startup-legal-templates/checklist matches baseline.toml');
+  // smol-toml returns null-prototype tables; normalize before deep-equality comparison.
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(BASELINE)),
+    JSON.parse(JSON.stringify(parseBaseline(source))),
+    'installed @colorado-startups/startup-legal-templates/checklist matches baseline.toml',
+  );
 });
 
 test('the list carries the product notice, word for word', () => {

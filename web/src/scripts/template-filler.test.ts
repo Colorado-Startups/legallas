@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { resolveSltTemplatesDir } from '../../scripts/legal-templates-pkg.ts';
 import { TEMPLATES } from '../../worker/templates.generated.ts';
 import {
   chunkPacketItems,
@@ -21,7 +22,7 @@ import {
   targetFolderForTemplate,
 } from './template-filler.ts';
 
-const TEMPLATES_DIR = path.join(import.meta.dirname, '..', '..', '..', 'templates');
+const TEMPLATES_DIR = resolveSltTemplatesDir();
 
 test('parseFrontMatterList and extractFillableBody handle real Delaware Certificate template', () => {
   const raw = readFileSync(path.join(TEMPLATES_DIR, 'founders', 'delaware-corporation-certificate.md'), 'utf8');
