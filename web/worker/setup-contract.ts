@@ -101,7 +101,7 @@ export const EMAIL_DELIVERY_CONTRACT = {
   requiredWhenNoOidc: true,
   secretBinding: 'RESEND_API_KEY',
   fromBinding: 'AUTH_EMAIL_FROM',
-  note: 'Required on legallas-web for /api/auth/magic-link/request when no OIDC provider is configured.',
+  note: 'Required on legallas-web for email sign-in links when no OIDC provider is configured.',
 } as const;
 
 export interface WebHealthEnv {
