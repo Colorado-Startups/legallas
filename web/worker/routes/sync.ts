@@ -29,7 +29,6 @@
 // Every route but state needs the lease, named in X-Sync-Lease. Errors are short codes, never a path or a name.
 import { readCookie } from '@colorado-startups/post-quantum-encrypted-logins/cloudflare-d1';
 import { clientInfo } from '../audit.ts';
-import { PQ_SESSION_COOKIE } from '../pq-auth.ts';
 import { ingestTokensFor, limitOf, periodOf } from '../budget.ts';
 import type { Env } from '../env.ts';
 import { MAX_UPLOAD_BYTES } from '../files-upload.ts';
@@ -573,9 +572,12 @@ export const SYNC_ROUTES: readonly SyncRoute[] = [
  * so room.ts has one thing to call. Person session cookies (`cs_session`) and browser requests (Origin / Sec-Fetch-Site)
  * are always refused on sync endpoints.
  */
+/** Mirrors PQ_SESSION_COOKIE in ../pq-auth.ts without pulling the web/rooms graph into sync-only jobs. */
+const SESSION_COOKIE = 'cs_session';
+
 export async function handleSync(request: Request, env: Env, url: URL, clientId: string | null): Promise<Response> {
   if (!clientId) return errorJson('forbidden', 403);
-  if (readCookie(request, PQ_SESSION_COOKIE) !== null) return errorJson('forbidden', 403);
+  if (readCookie(request, SESSION_COOKIE) !== null) return errorJson('forbidden', 403);
   if (request.headers.get('Origin') !== null || request.headers.get('Sec-Fetch-Site') !== null) return errorJson('forbidden', 403);
   const owner = await syncTokenOwner(env.DB, clientId);
   if (!owner) return errorJson('forbidden', 403);

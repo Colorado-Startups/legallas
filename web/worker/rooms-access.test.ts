@@ -38,7 +38,11 @@ test('R1: someone with an Access session but no invitation is refused on every p
   for (const path of ['/', '/api/rooms', `/api/rooms/${ROOM_A}/documents`, `/api/rooms/${ROOM_A}/files/${DOC.term.id}`, '/documents/', '/_astro/app.js', '/api/me']) {
     const res = await as(STRANGER, path);
     assert.equal(res.status, 403, path);
-    assert.match(await res.text(), DENIED, path);
+    if (path.startsWith('/api/') || path.startsWith('/files/') || path.startsWith('/_astro/')) {
+      assert.deepEqual(await res.json(), { error: 'forbidden' }, path);
+    } else {
+      assert.match(await res.text(), DENIED, path);
+    }
   }
   assert.deepEqual(assets, []);
 });
@@ -228,7 +232,11 @@ test('R9: a revoke takes effect at the next request; a guest with another room k
   for (const path of ['/', `/api/rooms/${ROOM_A}/documents`, `/api/rooms/${ROOM_A}/files/${DOC.term.id}`]) {
     const res = await as(OTTO, path, { headers: VIEWER });
     assert.equal(res.status, 403, path);
-    assert.match(await res.text(), DENIED);
+    if (path.startsWith('/api/')) {
+      assert.deepEqual(await res.json(), { error: 'forbidden' }, path);
+    } else {
+      assert.match(await res.text(), DENIED, path);
+    }
   }
   sqlite.exec(revokeSql(IVY, new Date(), ROOM_C));
   assert.equal((await as(IVY, `/api/rooms/${ROOM_C}/documents`)).status, 404);

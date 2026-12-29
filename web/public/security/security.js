@@ -615,8 +615,8 @@ for (const logoutForm of document.querySelectorAll('form[action="/api/auth/logou
     event.preventDefault();
     if (logoutForm.dataset.clearing === 'pending') return;
     logoutForm.dataset.clearing = 'pending';
-    const clear = indexedDB
-      .databases()
+    const clear = Promise.resolve()
+      .then(() => indexedDB.databases())
       .then((dbs) => {
         const removals = dbs
           .filter((db) => db.name && db.name.endsWith('-chat'))
