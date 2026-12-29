@@ -26,7 +26,7 @@
   // fetch() (only the Access certs) always goes out over the public internet, never to another route on
   // the room's own zone, the same as legallas-mcp. Ask's outside model backends (Groq, the room's own host), when the
   // room turns them on, go out the same way. A flag change needs `npm run types`.
-  "compatibility_flags": ["nodejs_compat", "nodejs_compat_do_not_populate_process_env", "global_fetch_strictly_public"],
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_do_not_populate_process_env", "global_fetch_strictly_public", "webcrypto_modern_algorithms"],
 
   "assets": {
     "directory": "./dist",

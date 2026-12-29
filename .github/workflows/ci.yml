@@ -215,7 +215,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.changed.outputs.web == 'true' || steps.changed.outputs.quality_speed == 'true' || steps.changed.outputs.workflows == 'true'
         with:
-          node-version: 24
+          node-version: 26
       - name: App lanes tests
         if: steps.changed.outputs.workflows == 'true'
         run: node --test .github/scripts/app-lanes.test.ts
@@ -341,11 +341,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The same node as `checks`, 24, as web/package.json's engines say; it
+      # The same node as `checks`, 26, as web/package.json's engines say; it
       # runs the .ts test directly (type stripping).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       # A missing textutil fails here, so the tests never skip silently.
       - name: Toolchain
         run: |
@@ -377,7 +377,7 @@ jobs:
       # The same node as `checks`; it runs the .ts tests directly.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       # For pdf.js, which reads a PDF's text layer here. No install scripts, as in `checks`.
       - name: Install
         working-directory: web

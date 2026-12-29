@@ -56,6 +56,7 @@ test('the OAuth library gets its KV binding and can fetch client metadata docume
   assert.ok(config.kv_namespaces.some((kv: { binding: string }) => kv.binding === 'OAUTH_KV'));
   assert.ok(config.compatibility_flags.includes('nodejs_compat_do_not_populate_process_env'));
   assert.ok(config.compatibility_flags.includes('global_fetch_strictly_public'));
+  assert.ok(config.compatibility_flags.includes('webcrypto_modern_algorithms'));
 });
 
 test('alerts can only go from one sender to one address', () => {
