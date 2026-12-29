@@ -7,11 +7,12 @@
 //
 // CLI:
 //   npm run bundle:room -- --dry-run [--include-backup]
-//   npm run bundle:room -- --out <dir> [--include-backup]
+//   npm run bundle:room -- --out <dir> --web-dir <dir> --mcp-dir <dir> [--include-backup --backup-dir <dir>]
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  EMAIL_DELIVERY_CONTRACT,
   LEGALLAS_INVITES_SCHEMA,
   LEGALLAS_ROOM_BUNDLE_SCHEMA,
   LEGALLAS_SETUP_SCHEMA,
@@ -78,6 +79,7 @@ export interface RoomBundleManifest {
   workers: WorkerBundleSummary[];
   pqSecrets: typeof PQ_SECRET_SCHEMA;
   oauthProviders: typeof OAUTH_ENV_CONTRACT;
+  emailDelivery: typeof EMAIL_DELIVERY_CONTRACT;
   shareApi: {
     schema: typeof LEGALLAS_INVITES_SCHEMA;
     list: 'GET /api/invites';
@@ -233,10 +235,18 @@ interface WranglerShape {
   name?: string;
   compatibility_date?: string;
   compatibility_flags?: string[];
+  assets?: { binding?: string };
   d1_databases?: { binding: string; database_name?: string }[];
   kv_namespaces?: { binding: string }[];
   r2_buckets?: { binding: string; bucket_name?: string }[];
   ai?: { binding: string };
+  ratelimits?: { name: string; namespace_id: string; simple: { limit: number; period: number } }[];
+  durable_objects?: { bindings?: { name: string; class_name: string }[] };
+  migrations?: Record<string, unknown>[];
+  services?: { binding: string; service: string; entrypoint?: string }[];
+  ai_search?: { binding: string; instance_name: string }[];
+  send_email?: { name: string }[];
+  workflows?: { name: string; binding: string; class_name: string }[];
 }
 
 function readExampleWrangler(filePath: string): WranglerShape {
@@ -251,6 +261,9 @@ function metadataFromWrangler(cfg: WranglerShape, mainModule: string): {
   aiBinding: string | null;
 } {
   const bindings: Record<string, unknown>[] = [];
+  if (cfg.assets?.binding) {
+    bindings.push({ type: 'assets', name: cfg.assets.binding });
+  }
   const d1 = cfg.d1_databases ?? [];
   for (const entry of d1) {
     bindings.push({ type: 'd1', name: entry.binding, id: PLACEHOLDER_D1_ID });
@@ -266,18 +279,73 @@ function metadataFromWrangler(cfg: WranglerShape, mainModule: string): {
   if (cfg.ai?.binding) {
     bindings.push({ type: 'ai', name: cfg.ai.binding });
   }
+  for (const rl of cfg.ratelimits ?? []) {
+    bindings.push({ type: 'ratelimit', name: rl.name, namespace_id: rl.namespace_id, simple: rl.simple });
+  }
+  for (const dob of cfg.durable_objects?.bindings ?? []) {
+    bindings.push({ type: 'durable_object_namespace', name: dob.name, class_name: dob.class_name });
+  }
+  for (const svc of cfg.services ?? []) {
+    bindings.push({
+      type: 'service',
+      name: svc.binding,
+      service: svc.service,
+      ...(svc.entrypoint ? { entrypoint: svc.entrypoint } : {}),
+    });
+  }
+  for (const search of cfg.ai_search ?? []) {
+    bindings.push({ type: 'ai_search', name: search.binding, instance_name: search.instance_name });
+  }
+  for (const mail of cfg.send_email ?? []) {
+    bindings.push({ type: 'send_email', name: mail.name });
+  }
+  for (const wf of cfg.workflows ?? []) {
+    bindings.push({ type: 'workflow', name: wf.binding, workflow_name: wf.name, class_name: wf.class_name });
+  }
+  const metadata: Record<string, unknown> = {
+    main_module: mainModule,
+    compatibility_date: cfg.compatibility_date ?? '2026-11-17',
+    compatibility_flags: cfg.compatibility_flags ?? [],
+    bindings,
+  };
+  if (cfg.migrations && cfg.migrations.length > 0) {
+    metadata.migrations = cfg.migrations;
+  }
   return {
-    metadata: {
-      main_module: mainModule,
-      compatibility_date: cfg.compatibility_date ?? '2026-11-17',
-      compatibility_flags: cfg.compatibility_flags ?? [],
-      bindings,
-    },
+    metadata,
     d1Binding: d1[0]?.binding ?? null,
     kvBindings: kvs.map((k) => k.binding),
     r2Buckets: r2.map((b) => b.bucket_name ?? b.binding.toLowerCase()),
     aiBinding: cfg.ai?.binding ?? null,
   };
+}
+
+function contentTypeForModule(name: string): string | null {
+  if (name.endsWith('.js') || name.endsWith('.mjs')) return 'application/javascript+module';
+  if (name.endsWith('.wasm')) return 'application/wasm';
+  if (name.endsWith('.txt')) return 'text/plain';
+  return null;
+}
+
+/** Reads flat Worker module files (.js, .mjs, .wasm, .txt) from dir without traversing symlinks or subdirs. */
+export function readModulesFromDir(dir: string, mainModule: string): BundleModuleInput[] {
+  const entries = readdirSync(dir).sort();
+  const out: BundleModuleInput[] = [];
+  for (const name of entries) {
+    const contentType = contentTypeForModule(name);
+    if (!contentType) continue;
+    validateEntryName(name, 'module');
+    const fullPath = path.join(dir, name);
+    const st = lstatSync(fullPath);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new Error(`Module entry must be a regular file: ${name}`);
+    }
+    out.push({ name, contentType, bytes: readFileSync(fullPath) });
+  }
+  if (!out.some((m) => m.name === mainModule)) {
+    throw new Error(`main_module missing from ${dir}: ${mainModule}`);
+  }
+  return out;
 }
 
 function placeholderModule(mainModule: string, role: RoomWorkerRole): BundleModuleInput[] {
@@ -293,6 +361,7 @@ function generatedSecretsFor(role: RoomWorkerRole): string[] {
 export function buildRoomDeployContract(opts: {
   webDir: string;
   includeBackup?: boolean;
+  allowDryRunStubs?: boolean;
   version?: string;
   webModules?: readonly BundleModuleInput[];
   mcpModules?: readonly BundleModuleInput[];
@@ -349,6 +418,9 @@ export function buildRoomDeployContract(opts: {
   for (const spec of specs) {
     const cfg = readExampleWrangler(path.join(opts.webDir, spec.configFile));
     const extracted = metadataFromWrangler(cfg, spec.mainModule);
+    if (!spec.modules && opts.allowDryRunStubs !== true) {
+      throw new Error(`Missing built modules for legallas-${spec.role}; pass modules or allowDryRunStubs: true for dry-run inspection.`);
+    }
     const bundle = buildWorkerBundle({
       mainModule: spec.mainModule,
       modules: spec.modules ?? placeholderModule(spec.mainModule, spec.role),
@@ -384,6 +456,7 @@ export function buildRoomDeployContract(opts: {
     workers,
     pqSecrets: PQ_SECRET_SCHEMA,
     oauthProviders: OAUTH_ENV_CONTRACT,
+    emailDelivery: EMAIL_DELIVERY_CONTRACT,
     shareApi: {
       schema: LEGALLAS_INVITES_SCHEMA,
       list: 'GET /api/invites',
@@ -393,38 +466,49 @@ export function buildRoomDeployContract(opts: {
     },
   };
 
-  const manifestIntegrityInput = {
-    schema: unsignedManifest.schema,
-    setupSchema: unsignedManifest.setupSchema,
-    product: unsignedManifest.product,
-    version: unsignedManifest.version,
-    migrations: unsignedManifest.migrations,
-    workers: unsignedManifest.workers,
-    shareApi: unsignedManifest.shareApi,
-    pqSecretCount: PQ_SECRET_SCHEMA.length,
-    oauthProviderIds: OAUTH_ENV_CONTRACT.providers.map((p) => p.provider),
-  };
-
   return {
     manifest: {
       ...unsignedManifest,
-      manifestSha256: canonicalSha256(manifestIntegrityInput),
+      manifestSha256: canonicalSha256(unsignedManifest),
     },
     bundles,
   };
 }
 
+function readFlagValue(argv: readonly string[], flag: string): string | undefined {
+  const idx = argv.indexOf(flag);
+  if (idx < 0) return undefined;
+  const val = argv[idx + 1];
+  if (!val || val.startsWith('-')) {
+    throw new Error(`Flag ${flag} requires a value`);
+  }
+  return val;
+}
+
 function main(argv: readonly string[]): void {
   const dryRun = argv.includes('--dry-run');
   const includeBackup = argv.includes('--include-backup');
-  const outIdx = argv.indexOf('--out');
-  const outDir = outIdx >= 0 ? argv[outIdx + 1] : undefined;
-  if ((!dryRun && !outDir) || (outIdx >= 0 && (!outDir || outDir.startsWith('-')))) {
-    console.error('Usage: bundle-room.ts (--dry-run | --out <dir>) [--include-backup]');
+  const outDir = readFlagValue(argv, '--out');
+  const webModulesDir = readFlagValue(argv, '--web-dir');
+  const mcpModulesDir = readFlagValue(argv, '--mcp-dir');
+  const backupModulesDir = readFlagValue(argv, '--backup-dir');
+  if (!dryRun && !outDir) {
+    console.error('Usage: bundle-room.ts (--dry-run | --out <dir> --web-dir <dir> --mcp-dir <dir> [--backup-dir <dir>]) [--include-backup]');
+    process.exit(1);
+  }
+  if (outDir && !dryRun && (!webModulesDir || !mcpModulesDir || (includeBackup && !backupModulesDir))) {
+    console.error('--out requires --web-dir and --mcp-dir (plus --backup-dir when --include-backup is set)');
     process.exit(1);
   }
   const webDir = path.resolve(import.meta.dirname, '..');
-  const built = buildRoomDeployContract({ webDir, includeBackup });
+  const built = buildRoomDeployContract({
+    webDir,
+    includeBackup,
+    allowDryRunStubs: dryRun,
+    webModules: webModulesDir ? readModulesFromDir(webModulesDir, 'index.js') : undefined,
+    mcpModules: mcpModulesDir ? readModulesFromDir(mcpModulesDir, 'index.js') : undefined,
+    backupModules: backupModulesDir ? readModulesFromDir(backupModulesDir, 'index.js') : undefined,
+  });
   if (outDir && !dryRun) {
     mkdirSync(outDir, { recursive: true });
     for (const [file, bundle] of Object.entries(built.bundles)) {

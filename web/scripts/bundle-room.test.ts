@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   buildRoomDeployContract,
@@ -10,6 +12,7 @@ import {
   collectD1Migrations,
   PLACEHOLDER_D1_ID,
   PLACEHOLDER_KV_ID,
+  readModulesFromDir,
 } from './bundle-room.ts';
 import { LEGALLAS_ROOM_BUNDLE_SCHEMA } from '../worker/setup-contract.ts';
 
@@ -31,12 +34,21 @@ test('collectD1Migrations reads all real web/migrations in sorted order with val
   }
 });
 
-test('buildRoomDeployContract is deterministic and matches CK-8 secret least privilege', () => {
-  const a = buildRoomDeployContract({ webDir: WEB_DIR, includeBackup: true });
-  const b = buildRoomDeployContract({ webDir: WEB_DIR, includeBackup: true });
+test('buildRoomDeployContract refuses stubs unless allowDryRunStubs is true', () => {
+  assert.throws(() => buildRoomDeployContract({ webDir: WEB_DIR }), /Missing built modules/);
+});
+
+test('buildRoomDeployContract is deterministic, preserves required bindings, and matches CK-8 secret least privilege', () => {
+  const a = buildRoomDeployContract({ webDir: WEB_DIR, includeBackup: true, allowDryRunStubs: true });
+  const b = buildRoomDeployContract({ webDir: WEB_DIR, includeBackup: true, allowDryRunStubs: true });
   assert.equal(a.manifest.schema, LEGALLAS_ROOM_BUNDLE_SCHEMA);
   assert.equal(a.manifest.manifestSha256, b.manifest.manifestSha256);
   assert.equal(JSON.stringify(a), JSON.stringify(b));
+
+  const { manifestSha256, ...unsignedManifest } = a.manifest;
+  assert.equal(manifestSha256, canonicalSha256(unsignedManifest));
+  assert.equal(a.manifest.emailDelivery.secretBinding, 'RESEND_API_KEY');
+  assert.equal(a.manifest.emailDelivery.requiredWhenNoOidc, true);
 
   const byRole = Object.fromEntries(a.manifest.workers.map((w) => [w.role, w]));
   assert.deepEqual(byRole.web?.generatedSecrets, [
@@ -51,6 +63,16 @@ test('buildRoomDeployContract is deterministic and matches CK-8 secret least pri
   assert.equal(byRole.mcp?.healthPath, '/health');
   assert.equal(byRole.backup?.healthPath, null);
 
+  const namesOf = (file: string) =>
+    ((a.bundles[file]?.metadata.bindings ?? []) as { name: string }[]).map((entry) => entry.name);
+  for (const required of ['ASSETS', 'DB', 'ASK_LIMIT', 'RESEARCH', 'MCP_GRANTS', 'AI', 'EMAIL']) {
+    assert.ok(namesOf('web.bundle.json').includes(required), `web missing ${required}`);
+  }
+  for (const required of ['OAUTH_KV', 'REGISTER_LIMIT', 'TOKEN_LIMIT', 'PACKAGE_LIMIT', 'TOOL_LIMIT', 'DB', 'EMAIL']) {
+    assert.ok(namesOf('mcp.bundle.json').includes(required), `mcp missing ${required}`);
+  }
+  assert.ok(namesOf('backup.bundle.json').includes('BACKUP_FLOW'), 'backup missing BACKUP_FLOW');
+
   const webBindings = (a.bundles['web.bundle.json']?.metadata.bindings ?? []) as { type: string; id?: string }[];
   assert.equal(webBindings.find((entry) => entry.type === 'd1')?.id, PLACEHOLDER_D1_ID);
   assert.doesNotMatch(PLACEHOLDER_D1_ID, /^[0-9a-f-]{36}$/i);
@@ -62,6 +84,20 @@ test('buildRoomDeployContract is deterministic and matches CK-8 secret least pri
     ['google', 'microsoft', 'apple', 'github', 'linkedin'],
   );
   assert.equal(a.manifest.oauthProviders.sharedSecret, 'OAUTH_STATE_SECRET');
+});
+
+test('readModulesFromDir loads real modules and rejects missing main_module', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'legallas-bundle-'));
+  try {
+    assert.throws(() => readModulesFromDir(dir, 'index.js'), /main_module missing/);
+    writeFileSync(path.join(dir, 'index.js'), 'export default { fetch() { return new Response("ok"); } };\n');
+    const mods = readModulesFromDir(dir, 'index.js');
+    assert.equal(mods.length, 1);
+    assert.equal(mods[0]?.name, 'index.js');
+    assert.equal(mods[0]?.contentType, 'application/javascript+module');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('buildWorkerBundle rejects unsafe module names and missing main_module', () => {

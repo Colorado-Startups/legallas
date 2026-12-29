@@ -432,13 +432,13 @@ Each has a safe default in place, so none blocks the slice.
 ## Colympus Desktop Setup Contract (LG-3)
 
 Schema: `colorado-startups.legallas-room-bundle/v1`, `colorado-startups.legallas-setup/v1`, `colorado-startups.legallas-invites/v1`.
-Builder: `npm run bundle:room -- --dry-run [--include-backup]` (`web/scripts/bundle-room.ts`).
+Builder: `npm run bundle:room -- --dry-run [--include-backup]` (or `--out <dir> --web-dir <dir> --mcp-dir <dir> [--backup-dir <dir>]` with real built modules; refuses stub output on `--out`).
 
 ```mermaid
 flowchart LR
   B["bundle-room.ts (--dry-run / --out)"] --> M["room-bundle.manifest.json + Worker Bundles"]
   M --> CK["character-kit-core cf_deploy_room (CK-8)"]
-  CK --> W["legallas-web (/health, PQ seeds, optional OIDC)"]
+  CK --> W["legallas-web (/health, PQ seeds, RESEND_API_KEY / optional OIDC)"]
   CK --> MCP["legallas-mcp (/health, PQ_VERIFY_KEYS_V2 only)"]
   CK --> BK["legallas-backup (optional, 0 PQ secrets)"]
   W --> I["Owner /api/invites (deal->investor, matter->counsel)"]
@@ -446,7 +446,7 @@ flowchart LR
 
 | Worker | Bundle | Health probe | PQ secrets (CK-8 least privilege) |
 | --- | --- | --- | --- |
-| `legallas-web` | `web.bundle.json` (with `web/migrations/*.sql`) | `GET/HEAD /health` | `PQ_SIGNING_SEED_V2`, `PQ_KEM_PRIVATE_SEED_V1`, `PASSWORD_PEPPER`, `PQ_VERIFY_KEYS_V2` |
+| `legallas-web` | `web.bundle.json` (with `web/migrations/*.sql`) | `GET/HEAD /health` | `PQ_SIGNING_SEED_V2`, `PQ_KEM_PRIVATE_SEED_V1`, `PASSWORD_PEPPER`, `PQ_VERIFY_KEYS_V2` (`RESEND_API_KEY` + optional `AUTH_EMAIL_FROM` required for magic-link delivery when no OIDC provider is configured) |
 | `legallas-mcp` | `mcp.bundle.json` | `GET/HEAD /health` | `PQ_VERIFY_KEYS_V2` (public-only JWKS) |
 | `legallas-backup` | `backup.bundle.json` (optional) | None | None |
 

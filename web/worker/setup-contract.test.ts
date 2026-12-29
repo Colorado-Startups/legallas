@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   buildMcpHealthPayload,
   buildWebHealthPayload,
+  hasValidVerifyKeys,
   healthResponse,
   LEGALLAS_SETUP_SCHEMA,
   OAUTH_ENV_CONTRACT,
@@ -20,7 +21,8 @@ test('buildWebHealthPayload reports readiness booleans without leaking secret va
     PQ_SIGNING_SEED_V2: 'secret-sign-value',
     PQ_KEM_PRIVATE_SEED_V1: 'secret-kem-value',
     PASSWORD_PEPPER: 'secret-pepper-value',
-    PQ_VERIFY_KEYS_V2: '{"keys":[{"kid":"k1"}]}',
+    PQ_VERIFY_KEYS_V2: '{"keys":[{"kid":"k1","x":"abc"}]}',
+    RESEND_API_KEY: 're_secret_value',
     REQUIRE_MFA: '1',
     ROOMS_ENABLED: '1',
     OAUTH_STATE_SECRET: 'state-secret-value',
@@ -34,16 +36,26 @@ test('buildWebHealthPayload reports readiness booleans without leaking secret va
   assert.equal(payload.auth.kem_ready, true);
   assert.equal(payload.auth.pepper_ready, true);
   assert.equal(payload.auth.verify_keys_ready, true);
+  assert.equal(payload.auth.magic_link_ready, true);
   assert.equal(payload.auth.mfa_required, true);
   assert.deepEqual(payload.auth.oauth_providers, ['google']);
   assert.equal(payload.rooms_enabled, true);
-  for (const leaked of ['secret-sign-value', 'secret-kem-value', 'secret-pepper-value', 'state-secret-value', 'google-secret']) {
+  for (const leaked of ['secret-sign-value', 'secret-kem-value', 'secret-pepper-value', 're_secret_value', 'state-secret-value', 'google-secret']) {
     assert.equal(text.includes(leaked), false, leaked);
   }
 });
 
+test('hasValidVerifyKeys rejects empty or malformed keyrings and accepts usable JWKS/compact keys', () => {
+  for (const bad of [undefined, '', '   ', '{"keys":[]}', '{bad', 'k1:', ':abc', 'k1:abc:def']) {
+    assert.equal(hasValidVerifyKeys(bad), false, String(bad));
+  }
+  assert.equal(hasValidVerifyKeys('{"keys":[{"kid":"k1","x":"abc"}]}'), true);
+  assert.equal(hasValidVerifyKeys('k1:abc_def-1'), true);
+  assert.equal(buildMcpHealthPayload({ PQ_VERIFY_KEYS_V2: '{"keys":[]}' }).auth.verify_keys_ready, false);
+});
+
 test('buildMcpHealthPayload reports verify key readiness only', () => {
-  const payload = buildMcpHealthPayload({ PQ_VERIFY_KEYS_V2: '{"keys":[{"kid":"k1"}]}', REQUIRE_MFA: '0' });
+  const payload = buildMcpHealthPayload({ PQ_VERIFY_KEYS_V2: '{"keys":[{"kid":"k1","x":"abc"}]}', REQUIRE_MFA: '0' });
   assert.deepEqual(payload, {
     ok: true,
     service: 'legallas-mcp',
