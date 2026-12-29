@@ -70,6 +70,7 @@ function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
   if (kit.remoteConfigKind === 'mcpServers' && kit.remoteCliTemplate?.includes('-s user')) {
     rank = 0;
     ov = {
+      name: `${kit.name} Desktop`,
       configPath: `${kit.configPath} or %APPDATA%\\${kit.id}\\mcp_config.json`,
       matchTerms: [kit.id],
       notes: 'Streamable HTTP transport ("transport": "http") under mcpServers.',
@@ -79,7 +80,7 @@ function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
     rank = 1;
     ov = {
       id: kit.aliases[0] ?? 'claude-desktop',
-      name: kit.name.split(' / ')[0]!,
+      name: `${kit.name.split(' / ')[0]!} Desktop`,
       auth: 'Custom Connector UI or Bearer token',
       configPath: `~/Library/Application Support/Claude/${kit.configPath} or %APPDATA%\\Claude\\${kit.configPath}`,
       matchTerms: [kit.id],
@@ -105,6 +106,7 @@ function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
       auth: 'Bearer token or CLI',
       matchTerms: [kit.id, 'agy'],
       notes: 'Uses mcpServers.<name>.{url, headers}. Legacy ~/.gemini/antigravity/mcp_config.json builds also accept "serverUrl".',
+      configPath: '~/.gemini/config/mcp_config.json',
       cliCommand: cliFromTemplate(kit),
       renderSnippet: (token) => stdJson(token),
     };
