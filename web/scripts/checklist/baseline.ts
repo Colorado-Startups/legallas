@@ -4,7 +4,6 @@
 // show (docs/legal/product-notices.md, A1).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parse } from 'smol-toml';
 import type { ChecklistBaseline, ChecklistFolder, ChecklistItem, ChecklistTemplate } from '../../worker/checklist-types.ts';
 import { resolveSltTemplatesDir } from '../legal-templates-pkg.ts';
@@ -39,7 +38,7 @@ function readTemplate(relPath: string): ChecklistTemplate | null {
   const entityTypes = entities.replace(/[[\]\s]/g, '').split(',').map((word) => (word === 'delaware-corporation' ? 'delaware-c-corporation' : word));
   const version = /^Legallas template \S+ version (\S+?)\./m.exec(text)?.[1] ?? null;
   if (field('kind') === 'template' && !version) return null;
-  return { title, path, source, version, law_checked: lawChecked, entity_types: entityTypes };
+  return { title, path: relPath, source, version, law_checked: lawChecked, entity_types: entityTypes };
 }
 
 /** The checklist in the toml. Throws, listing every problem, when the product couldn't rely on it. */

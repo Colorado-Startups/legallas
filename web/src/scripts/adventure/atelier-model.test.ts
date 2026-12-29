@@ -21,10 +21,9 @@ import {
   runSeedVcDiligenceAudit,
 } from './audit-sim.ts';
 import { buildAtelierBlueprintSvgDescriptor } from './blueprint-svg.ts';
-import { resolveSltTemplatesDir } from '../../scripts/legal-templates-pkg.ts';
+import { resolveSltTemplatesDir } from '../../../scripts/legal-templates-pkg.ts';
 
 const ADVENTURE_DIR = import.meta.dirname;
-const REPO_ROOT = join(ADVENTURE_DIR, '..', '..', '..', '..');
 const SOURCE_FILES = [
   'atelier-model.ts',
   'clause-deck.ts',
