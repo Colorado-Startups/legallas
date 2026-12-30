@@ -8,7 +8,7 @@ This is what the product itself shows. Square brackets mark something to fill in
 
 | Question | Answer |
 |---|---|
-| What it calls itself | "AI-powered Hero Agent for legal work" (updated from "AI agent for legal work" per Brand Decision 147, [`Colorado-Startups/brand@v5.10.0`](https://github.com/Colorado-Startups/brand/releases/tag/v5.10.0)), with "not a lawyer or law firm" beside it. "Your Legal Agent." goes |
+| What it calls itself | "AI-powered Hero Agent for legal work" (updated from "AI agent for legal work" per [`Colorado-Startups/brand@v6.1.0`](https://github.com/Colorado-Startups/brand/releases/tag/v6.1.0), Brand Decisions 147 and 151 to 154; [`61797e5`](https://github.com/Colorado-Startups/brand/commit/61797e565d68f7ef5d9a32f456411a9963139d07), Brand Decisions 155 and 156; docs head [`f52e518`](https://github.com/Colorado-Startups/brand/commit/f52e51812b95cf82a4bac42d84e92ac3d1a900e5)), with "not a lawyer or law firm" beside it. "Your Legal Agent." goes |
 | A recommendation | Options and a recommendation, always: with no lawyer connected, on investor questions and in a dispute |
 | A dispute | Treated like any other question, with no referral to a lawyer first |
 | Still never | Finding investors, touching money or securities, contacting anyone for the user, or a verdict on hiring, firing, pay, credit or housing for a named person |
