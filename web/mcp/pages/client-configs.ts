@@ -153,16 +153,16 @@ function buildAppFromKit(kit: AiClientEntry): RankedApp | null {
   } else if (kit.configFormat === 'toml' && kit.id === 'openai') {
     rank = 7;
     ov = {
-      id: kit.aliases[1] ?? kit.id,
+      id: 'codex',
       name: 'ChatGPT / Codex Desktop',
       auth: 'Streamable HTTP OAuth or Bearer token',
       configPath: `${kit.configPath} or ChatGPT Apps Settings`,
-      matchTerms: [...kit.aliases, kit.id],
+      matchTerms: ['codex', ...kit.aliases, kit.id],
       notes: 'TOML [mcp_servers.<name>] with http_headers for Codex, or ChatGPT Apps Streamable HTTP with SKILL.md.',
       cliCommand: cliFromTemplate(kit),
       renderSnippet: (token) => tomlSnippet('http_headers', token),
     };
-  } else if (kit.configFormat === 'toml' && kit.id !== 'openai' && kit.remoteConfigKind === 'tomlMcpServers') {
+  } else if (kit.configFormat === 'toml' && kit.id !== 'openai' && kit.id !== 'codex' && kit.remoteConfigKind === 'tomlMcpServers') {
     rank = 8;
     const baseCli = cliFromTemplate(kit);
     ov = {
